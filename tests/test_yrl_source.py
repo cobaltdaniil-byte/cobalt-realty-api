@@ -44,8 +44,11 @@ def test_parse_yrl_room_uses_marketable_room_area():
     assert item.seller.source_seller_label=="владелец"
 
 def test_yrl_parser_returns_per_offer_errors_and_rejects_unsafe_xml():
-    result=parse_yrl_feed(APARTMENT.replace('internal-id="А-1245"','internal-id=""')+APARTMENT,"avito")
-    assert result.total_offers==2 and len(result.items)==1 and result.errors[0]["index"]==0
+    invalid_offer = APARTMENT.split("<offer", 1)[1].split("</offer>", 1)[0]
+    invalid_offer = '<offer' + invalid_offer.replace('internal-id="А-1245"', 'internal-id=""') + '</offer>'
+    combined_feed = APARTMENT.replace("</realty-feed>", invalid_offer + "</realty-feed>")
+    result=parse_yrl_feed(combined_feed,"avito")
+    assert result.total_offers==2 and len(result.items)==1 and result.errors[0]["index"]==1
     with pytest.raises(YRLFeedError,match="DTD and entity"):
         parse_yrl_feed('<!DOCTYPE x [<!ENTITY x "boom">]><realty-feed/>',"avito")
     with pytest.raises(YRLFeedError,match="root element"):

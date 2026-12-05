@@ -81,6 +81,7 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - The parser rejects DTD/entity declarations, non-YRL roots, non-Russian locations, unsupported categories, invalid URLs/dates, feeds over 5 MiB and batches over 100 offers. Invalid individual offers are returned as per-row errors while valid offers remain available.
 - It performs no network access and imports no listings by itself. A future protected upload endpoint/UI step will connect this parser to a registered partner feed.
 - Source format is based on Yandex's published YRL documentation: `https://www.yandex.ru/support/realty/ru/feed/content-requirements` and `https://yandex.ru/support/realty/ru/feed/requirements-sale-housing`.
+- Initial CI run 47512468098 passed 68 tests but exposed a malformed test fixture that concatenated two standalone XML documents; the parser correctly rejected it. The fixture is being corrected to include both offers under one `realty-feed` root.
 - Parser tests cover apartments, rooms, land, price-per-area conversion, seller fingerprint privacy, per-offer errors, XML hardening and size/count bounds. CI/Render status pending.
 
 ## Partner-feed management browser UI — 0.3.15-dev
