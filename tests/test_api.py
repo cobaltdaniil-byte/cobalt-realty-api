@@ -1601,6 +1601,32 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
     assert malformed_preview.json()["valid"] is False
     assert malformed_preview.json()["valid_count"] == 0
 
+    # Confirmation of the exact previewed file now imports the valid row.
+    confirmed = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs/yrl",
+        json={"source": "yandex_realty", "xml": xml},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    run = confirmed.json()["run"]
+    assert run["status"] == "partial"
+    assert run["total_items"] == 2
+    assert run["created_count"] == 1
+    assert run["updated_count"] == 0
+    assert run["rejected_count"] == 1
+
+    db = TestingSessionLocal()
+    try:
+        feed = db.get(PartnerFeed, UUID(feed_id))
+        assert feed.last_status == "partial"
+        assert db.query(SourceListing).filter(
+            SourceListing.source == "yandex_realty"
+        ).count() == 1
+        assert db.query(PartnerFeedIngestionRun).filter(
+            PartnerFeedIngestionRun.feed_id == UUID(feed_id)
+        ).count() == 1
+    finally:
+        db.close()
+
 
 
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():

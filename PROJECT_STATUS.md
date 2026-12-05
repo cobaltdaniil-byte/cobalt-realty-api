@@ -102,15 +102,15 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - GitHub Actions run 47516079250 for commit `9b1e9c48e9162c26ac15c3e1c9c11cecc340b15c` passed: **84 passed, 5 warnings**.
 - Render deployment `dep-dc9virfpdutc73fufjtg` for the same commit reached **live** at 2026-12-05 11:47:32 UTC.
 
-## Non-destructive YRL preview — 0.3.24-dev
+## Non-destructive YRL preview — 0.3.24
 
 - Added moderator-protected `POST /api/v1/moderation/feeds/{feed_id}/runs/yrl/preview`. It validates the active feed, allowed source key and partner XML, then returns valid/rejected counts and up to 10 sample rows.
 - Preview performs no writes: it creates no ingestion run, does not update feed status and does not create/update listings.
 - The `/moderation/feeds` page now shows valid/rejected counts and sample rows, followed by a separate confirmation button. Confirmation sends the exact XML text and source value which were previewed.
-- Added API regressions for moderator session, source allow-list, malformed XML and the no-side-effects guarantee, plus browser test for both preview and confirmation controls. GitHub Actions run 47515560851 passed: 83 passed, 5 warnings. Render deploy dep-dc9vh28jp5vs739tma20 reached live at 2026-12-05 11:43:09 UTC.
-- No partner has been connected and no external listings have been collected.
-- A preview cannot be confirmed after the selected file or source changes. The UI removes the old confirmation action and checks that the original file and source are still selected immediately before import.
-- Regression assertions cover the confirmation action and stale-preview invalidation. GitHub Actions run 47515628802 for commit `0900607882de4914d672ac4cd9fbd7edc360b57a` completed successfully: **83 passed, 5 warnings**. Render deployment dep-dc9vh28jp5vs739tma20, containing YRL preview and stale-preview invalidation, reached live at 2026-12-05 11:43:09 UTC.
+- Added API regressions for moderator session, source allow-list, malformed XML and the no-side-effects guarantee, plus browser test for both preview and confirmation controls.
+- GitHub Actions run 47515560851 passed: **83 passed, 5 warnings**. Render includes the preview/confirmation flow in live deployment `dep-dc9vhen3idrs7387g3vg`.
+- Stale previews are invalidated when the selected file or source changes. The UI checks the original file and source immediately before import.
+- No partner has been connected and no external listings have been collected; the full confirm-after-preview flow is covered by an API end-to-end test.
 
 ## YRL address and cadastral identity — 0.3.19-dev
 
