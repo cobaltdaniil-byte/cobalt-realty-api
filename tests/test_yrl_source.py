@@ -85,6 +85,8 @@ def test_yrl_ambiguous_address_is_not_used_for_cross_source_merge():
         "<address>улица Ленина, 10</address>",
         "<address>Уфа, Советский район, 10</address>",
     )
+    feed = feed.replace("<latitude>54.7355</latitude>", "")
+    feed = feed.replace("<longitude>55.9587</longitude>", "")
     item = parse_yrl_feed(feed, "cian").items[0]
     assert item.address_raw == "Уфа, Советский район, 10"
     assert item.street is None
