@@ -7,7 +7,14 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.database import Base
-from app.models import (\n    ListingPriceHistory,\n    PropertyObject,\n    SellerActivitySnapshot,\n    SellerClassificationEvidence,\n    SellerEntity,\n    SourceListing,\n)
+from app.models import (
+    ListingPriceHistory,
+    PropertyObject,
+    SellerActivitySnapshot,
+    SellerClassificationEvidence,
+    SellerEntity,
+    SourceListing,
+)
 from app.persistence import (
     create_or_update_listing,
     listing_to_dict,
