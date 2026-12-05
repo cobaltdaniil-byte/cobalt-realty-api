@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.28 — public coordinate privacy and end-to-end YRL preview→confirm import; **84 tests pass**; Render deployment is live; no partner connected  
+**Checkpoint:** 0.3.29-dev — rate limits on operator API_ADMIN_KEY and API_WRITE_KEY; security regressions pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -92,6 +92,14 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Catalogue cards now show structured street and house number when those fields are present.
 - The map includes OpenStreetMap attribution, a link to open the view on OpenStreetMap, and a map-issue link.
 - Static bundle cache version advanced to 0.3.19. GitHub Actions run 47515761050 for commit `42d42463f033ad8b5b055e23b839daf00ea2a295` completed successfully: **83 passed, 5 warnings**. Render deployment dep-dc9vh28jp5vs739tma20 reached live at 2026-12-05 11:43:09 UTC.
+
+## Operator credential rate limiting — 0.3.29-dev
+
+- Applied the existing 8-failures-per-15-minutes limiter to both `X-Admin-Key` and `X-API-Key` endpoints. The moderator browser login shares the same admin-key/IP bucket as `X-Admin-Key`, so switching entry points cannot bypass the limit.
+- Failed-attempt identifiers remain HMACs; no raw credential or IP address is added to the database.
+- A successful authentication clears failures for that credential scope and client IP.
+- Reuses the existing `login_attempts` table; no migration or schema change.
+- Added tests for cross-entrypoint admin throttling, write-key throttling, Retry-After and successful-reset behavior. CI/Render verification pending.
 
 ## Public coordinate precision — 0.3.27
 

@@ -63,7 +63,7 @@ The same endpoint accepts `Authorization: Bearer cbr_live_...`. Optional search 
 - `GET/POST /api/v1/account/api-keys` — list or create named integration keys.
 - `DELETE /api/v1/account/api-keys/{id}` — revoke a key.
 
-Passwords are stored as PBKDF2-HMAC-SHA256 hashes with per-user random salts. Browser sessions use opaque random tokens; only token hashes are persisted. Session cookies are HttpOnly and SameSite=Strict, with Secure enabled for HTTPS requests. Customer sign-in is rate-limited to 8 failed attempts per 15 minutes for each normalized email/client-IP pair; a blocked request returns HTTP 429 with `Retry-After`. Only a keyed HMAC digest is stored for rate-limit tracking, not the raw email or IP.
+Passwords are stored as PBKDF2-HMAC-SHA256 hashes with per-user random salts. Browser sessions use opaque random tokens; only token hashes are persisted. Session cookies are HttpOnly and SameSite=Strict, with Secure enabled for HTTPS requests. Customer sign-in, moderator administrator-key login, and internal `X-Admin-Key`/`X-API-Key` credentials are limited to 8 failed attempts per 15 minutes per client-IP/credential scope; successful authentication clears the corresponding failures; a blocked request returns HTTP 429 with `Retry-After`. Only a keyed HMAC digest is stored for rate-limit tracking, not the raw email or IP.
 
 ## Listing scope and data model
 

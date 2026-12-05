@@ -91,6 +91,14 @@ def _record_failed_login(db: Session, key_hash: str) -> None:
     db.commit()
 
 
+def _clear_failed_login(db: Session, key_hash: str) -> None:
+    """Forget previous failures for one client/credential scope after success."""
+    db.query(LoginAttempt).filter(
+        LoginAttempt.key_hash == key_hash
+    ).delete(synchronize_session=False)
+    db.commit()
+
+
 def _moderator_token(secret: str) -> str:
     payload = str(int(_now().timestamp())) + "." + secrets.token_urlsafe(24)
     signature = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
@@ -660,6 +668,7 @@ def register_web_routes(app: FastAPI) -> None:
         payload: ModeratorLoginPayload,
         request: Request,
         response: Response,
+        db: Session = Depends(get_db),
     ) -> dict:
         secret = os.getenv("API_ADMIN_KEY")
         if not secret:
@@ -667,8 +676,12 @@ def register_web_routes(app: FastAPI) -> None:
                 status_code=503,
                 detail="Seller moderation is disabled until API_ADMIN_KEY is configured.",
             )
+        attempt_key = _login_attempt_key("api-admin-key", request)
+        _enforce_login_limit(db, attempt_key)
         if not hmac.compare_digest(payload.admin_key, secret):
+            _record_failed_login(db, attempt_key)
             raise HTTPException(status_code=401, detail="Invalid administrator key.")
+        _clear_failed_login(db, attempt_key)
         response.set_cookie(
             MODERATOR_COOKIE,
             _moderator_token(secret),

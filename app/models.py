@@ -287,7 +287,7 @@ class DeveloperAPIKey(Base):
 
 
 class LoginAttempt(Base):
-    """One failed sign-in attempt; the client identifier is stored only as an HMAC."""
+    """One failed credential attempt; the client/credential scope is stored only as an HMAC."""
     __tablename__ = "login_attempts"
     __table_args__ = (
         Index("login_attempts_key_time_idx", "key_hash", "attempted_at"),

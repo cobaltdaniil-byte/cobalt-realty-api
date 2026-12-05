@@ -1641,3 +1641,93 @@ def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     assert "Подтвердить импорт" in bundle.text
     assert "yrl-confirm-import" in bundle.text
     assert "Файл или площадка изменились" in bundle.text
+
+
+
+def test_admin_key_attempts_are_rate_limited_across_header_and_moderator_login(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.models import LoginAttempt
+
+    client.cookies.delete("cobalt_moderator")
+    monkeypatch.setenv("API_ADMIN_KEY", "shared-admin-rate-limit-secret")
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(web_module, "_now", lambda: now)
+
+    for _ in range(4):
+        response = client.get(
+            "/api/v1/admin/sellers/review-queue",
+            headers={"X-Admin-Key": "wrong"},
+        )
+        assert response.status_code == 401
+
+    for _ in range(4):
+        response = client.post(
+            "/api/v1/moderation/session",
+            json={"admin_key": "wrong"},
+        )
+        assert response.status_code == 401
+
+    blocked_browser = client.post(
+        "/api/v1/moderation/session",
+        json={"admin_key": "shared-admin-rate-limit-secret"},
+    )
+    assert blocked_browser.status_code == 429
+    assert int(blocked_browser.headers["Retry-After"]) > 0
+
+    blocked_header = client.get(
+        "/api/v1/admin/sellers/review-queue",
+        headers={"X-Admin-Key": "shared-admin-rate-limit-secret"},
+    )
+    assert blocked_header.status_code == 429
+
+    now = now + timedelta(minutes=16)
+    successful_login = client.post(
+        "/api/v1/moderation/session",
+        json={"admin_key": "shared-admin-rate-limit-secret"},
+    )
+    assert successful_login.status_code == 200, successful_login.text
+
+    db = TestingSessionLocal()
+    try:
+        assert db.query(LoginAttempt).count() == 0
+    finally:
+        db.close()
+
+
+def test_write_api_key_attempts_are_rate_limited_and_success_clears_them(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.models import LoginAttempt
+
+    monkeypatch.setenv("API_WRITE_KEY", "shared-write-rate-limit-secret")
+    now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(web_module, "_now", lambda: now)
+
+    for _ in range(8):
+        response = client.post(
+            "/api/v1/listings",
+            json=listing_payload(source_listing_id="bad-write-key"),
+            headers={"X-API-Key": "wrong"},
+        )
+        assert response.status_code == 401
+
+    blocked = client.post(
+        "/api/v1/listings",
+        json=listing_payload(source_listing_id="blocked-write-key"),
+        headers={"X-API-Key": "shared-write-rate-limit-secret"},
+    )
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+
+    now = now + timedelta(minutes=16)
+    successful = client.post(
+        "/api/v1/listings",
+        json=listing_payload(source_listing_id="valid-write-after-window"),
+        headers={"X-API-Key": "shared-write-rate-limit-secret"},
+    )
+    assert successful.status_code == 200, successful.text
+
+    db = TestingSessionLocal()
+    try:
+        assert db.query(LoginAttempt).count() == 0
+    finally:
+        db.close()

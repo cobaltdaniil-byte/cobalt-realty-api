@@ -9,16 +9,16 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.classification import classify_seller
 from app.database import DATABASE_URL, SessionLocal, get_db, init_db
-from app.models import PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
+from app.models import LoginAttempt, PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 from app.smoke_test import run_database_persistence_smoke_test, run_runtime_smoke_test
-from app.web import register_web_routes
+from app.web import _clear_failed_login, _enforce_login_limit, _login_attempt_key, _record_failed_login, register_web_routes
 from app.schemas import (
     APIHealth,
     ListingBatchRequest,
@@ -184,7 +184,9 @@ app = FastAPI(
 
 
 def require_write_key(
+    request: Request,
     x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
+    db: Session = Depends(get_db),
 ) -> None:
     """Writes remain disabled until an API_WRITE_KEY secret is configured."""
     expected = os.getenv("API_WRITE_KEY")
@@ -193,12 +195,18 @@ def require_write_key(
             status_code=503,
             detail="Listing writes are disabled until API_WRITE_KEY is configured.",
         )
+    attempt_key = _login_attempt_key("api-write-key", request)
+    _enforce_login_limit(db, attempt_key)
     if not x_api_key or not secrets.compare_digest(x_api_key, expected):
+        _record_failed_login(db, attempt_key)
         raise HTTPException(status_code=401, detail="Invalid or missing API key.")
+    _clear_failed_login(db, attempt_key)
 
 
 def require_admin_key(
+    request: Request,
     x_admin_key: Annotated[str | None, Header(alias="X-Admin-Key")] = None,
+    db: Session = Depends(get_db),
 ) -> None:
     """Manual classification decisions require a separate administrator secret."""
     expected = os.getenv("API_ADMIN_KEY")
@@ -207,8 +215,12 @@ def require_admin_key(
             status_code=503,
             detail="Seller review is disabled until API_ADMIN_KEY is configured.",
         )
+    attempt_key = _login_attempt_key("api-admin-key", request)
+    _enforce_login_limit(db, attempt_key)
     if not x_admin_key or not secrets.compare_digest(x_admin_key, expected):
+        _record_failed_login(db, attempt_key)
         raise HTTPException(status_code=401, detail="Invalid or missing admin key.")
+    _clear_failed_login(db, attempt_key)
 
 
 @app.get("/health", response_model=APIHealth, tags=["system"])
