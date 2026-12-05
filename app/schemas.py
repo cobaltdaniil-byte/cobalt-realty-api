@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -145,7 +146,7 @@ class ListingValidateRequest(BaseModel):
 class APIHealth(BaseModel):
     status: str = "ok"
     service: str = "cobalt-realty-api"
-    version: str = "0.1.0"
+    version: str = "0.2.0"
 
 
 class ListingValidationResult(BaseModel):
@@ -175,7 +176,7 @@ class ListingCreateRequest(ListingValidateRequest):
 
 
 class PropertySummary(BaseModel):
-    id: str
+    id: UUID
     property_type: PropertyType
     country_code: str
     region: str | None = None
@@ -198,7 +199,7 @@ class PropertySummary(BaseModel):
 
 
 class SellerSummary(BaseModel):
-    id: str
+    id: UUID
     source: str
     source_account_id: str | None = None
     display_name: str | None = None
@@ -219,7 +220,7 @@ class PriceHistoryItem(BaseModel):
 
 
 class ListingResponse(BaseModel):
-    id: str
+    id: UUID
     property: PropertySummary | None = None
     seller: SellerSummary | None = None
     source: str
