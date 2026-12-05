@@ -114,10 +114,14 @@ class APIKeyCreatePayload(BaseModel):
 
 class SavedSearchFilters(BaseModel):
     city: str | None = Field(default=None, max_length=120)
+    district: str | None = Field(default=None, max_length=120)
     property_type: Literal["apartment", "house", "land", "commercial"] | None = None
     deal_type: Literal["sale", "rent"] | None = None
     min_price: float | None = Field(default=None, gt=0)
     max_price: float | None = Field(default=None, gt=0)
+    min_area: float | None = Field(default=None, gt=0)
+    max_area: float | None = Field(default=None, gt=0)
+    rooms: int | None = Field(default=None, ge=1, le=50)
     private_owner_only: bool = False
     sort_by: Literal["recent", "price_asc", "price_desc"] = "recent"
 
@@ -125,6 +129,8 @@ class SavedSearchFilters(BaseModel):
     def validate_filter_combinations(self):
         if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
             raise ValueError("Minimum price cannot exceed maximum price.")
+        if self.min_area is not None and self.max_area is not None and self.min_area > self.max_area:
+            raise ValueError("Minimum area cannot exceed maximum area.")
         if self.property_type == "land" and self.deal_type == "rent":
             raise ValueError("Land listings can be filtered for sale only.")
         return self
@@ -170,8 +176,12 @@ def _apply_filters(
     property_type: str | None,
     deal_type: str | None,
     city: str | None,
+    district: str | None,
     min_price: float | None,
     max_price: float | None,
+    min_area: float | None,
+    max_area: float | None,
+    rooms: int | None,
     private_owner_only: bool,
 ):
     query = query.join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
@@ -181,10 +191,18 @@ def _apply_filters(
         query = query.filter(SourceListing.deal_type == deal_type)
     if city:
         query = query.filter(PropertyObject.city.ilike("%{}%".format(city.strip())))
+    if district:
+        query = query.filter(PropertyObject.district.ilike("%{}%".format(district.strip())))
     if min_price is not None:
         query = query.filter(SourceListing.price >= min_price)
     if max_price is not None:
         query = query.filter(SourceListing.price <= max_price)
+    if min_area is not None:
+        query = query.filter(PropertyObject.area_total_m2 >= min_area)
+    if max_area is not None:
+        query = query.filter(PropertyObject.area_total_m2 <= max_area)
+    if rooms is not None:
+        query = query.filter(PropertyObject.rooms == rooms)
     if private_owner_only:
         query = query.outerjoin(SellerEntity, SourceListing.seller_entity_id == SellerEntity.id)
         query = query.filter(
@@ -223,6 +241,9 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 .filter-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
 .filter-field{display:grid;gap:6px;color:#526078;font-size:12px;font-weight:700}
 .filter-field input,.filter-field select{width:100%;min-width:0;border:1px solid #dfe5ee;border-radius:9px;padding:11px 12px;color:var(--ink);background:#fff;font-size:14px}
+.advanced-filter-group{margin-top:13px;border-top:1px solid #edf0f5;padding-top:10px}
+.advanced-filter-group summary{cursor:pointer;color:#34445f;font-size:13px;font-weight:700;user-select:none;padding:5px 0}
+.advanced-filter-grid{margin-top:10px}
 .filter-bottom{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:14px}
 .toggle{display:flex;align-items:center;gap:9px;color:#526078;font-size:13px}.toggle input{width:17px;height:17px;accent-color:var(--blue)}
 .filter-actions,.saved-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -254,7 +275,7 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.8"></script></body></html>"""
+<script src="/static/product.js?v=0.3.9"></script></body></html>"""
 
 
 def register_web_routes(app: FastAPI) -> None:
@@ -451,8 +472,12 @@ def register_web_routes(app: FastAPI) -> None:
         property_type: str | None = None,
         deal_type: str | None = None,
         city: str | None = Query(default=None, max_length=120),
+        district: str | None = Query(default=None, max_length=120),
         min_price: float | None = Query(default=None, gt=0),
         max_price: float | None = Query(default=None, gt=0),
+        min_area: float | None = Query(default=None, gt=0),
+        max_area: float | None = Query(default=None, gt=0),
+        rooms: int | None = Query(default=None, ge=1, le=50),
         private_owner_only: bool = False,
         sort_by: Literal["recent", "price_asc", "price_desc"] = "recent",
         limit: int = Query(default=30, ge=1, le=100),
@@ -461,11 +486,13 @@ def register_web_routes(app: FastAPI) -> None:
     ) -> dict:
         if min_price is not None and max_price is not None and min_price > max_price:
             raise HTTPException(status_code=422, detail="Minimum price cannot exceed maximum price.")
+        if min_area is not None and max_area is not None and min_area > max_area:
+            raise HTTPException(status_code=422, detail="Minimum area cannot exceed maximum area.")
         if property_type == "land" and deal_type == "rent":
             raise HTTPException(status_code=422, detail="Land listings can be filtered for sale only.")
         query = _apply_filters(
-            db.query(SourceListing), property_type, deal_type, city,
-            min_price, max_price, private_owner_only,
+            db.query(SourceListing), property_type, deal_type, city, district,
+            min_price, max_price, min_area, max_area, rooms, private_owner_only,
         )
         total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
         if sort_by == "price_asc":

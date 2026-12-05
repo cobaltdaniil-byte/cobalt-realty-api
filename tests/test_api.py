@@ -562,8 +562,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.8" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.8")
+    assert "/static/product.js?v=0.3.9" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.9")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -574,6 +574,9 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert "Собственник подтверждён" in browser_bundle.text
     assert "photo-count-badge" in browser_bundle.text
     assert "activeFilters = readForm()" in browser_bundle.text
+    assert 'name="district"' in browser_bundle.text
+    assert 'name="min_area"' in browser_bundle.text
+    assert 'name="rooms"' in browser_bundle.text
 
     registered = client.post(
         "/api/v1/account/register",
@@ -735,6 +738,12 @@ def test_saved_search_validation_and_limit_fields():
     })
     assert inverted_range.status_code == 422
 
+    invalid_area = client.post("/api/v1/account/saved-searches", json={
+        "name": "Неверная площадь",
+        "filters": {"min_area": 100, "max_area": 40},
+    })
+    assert invalid_area.status_code == 422
+
     land_rent = client.post("/api/v1/account/saved-searches", json={
         "name": "Аренда земли",
         "filters": {"property_type": "land", "deal_type": "rent"},
@@ -742,13 +751,15 @@ def test_saved_search_validation_and_limit_fields():
     assert land_rent.status_code == 422
 
 
-def test_catalogue_supports_price_filter_and_price_sorting(monkeypatch):
+def test_catalogue_supports_price_area_room_district_filters_and_sorting(monkeypatch):
     monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
     expensive = create_listing(listing_payload(
-        source_listing_id="catalog-price-high", price=12000000, unit_number="101"
+        source_listing_id="catalog-price-high", price=12000000, unit_number="101",
+        district="Центр", area_total_m2=78, rooms=3,
     ))
     affordable = create_listing(listing_payload(
-        source_listing_id="catalog-price-low", price=8000000, unit_number="102"
+        source_listing_id="catalog-price-low", price=8000000, unit_number="102",
+        district="Сипайлово", area_total_m2=42, rooms=1,
     ))
     assert expensive.status_code == 200, expensive.text
     assert affordable.status_code == 200, affordable.text
@@ -761,16 +772,26 @@ def test_catalogue_supports_price_filter_and_price_sorting(monkeypatch):
         "min_price": 9000000,
         "max_price": 13000000,
         "private_owner_only": "true",
+        "district": "Цент",
+        "min_area": 70,
+        "max_area": 90,
+        "rooms": 3,
     })
     assert ranged.status_code == 200, ranged.text
     assert ranged.json()["total"] == 1
     assert ranged.json()["items"][0]["price"] == 12000000
+    assert ranged.json()["items"][0]["property"]["district"] == "Центр"
 
-    invalid_range = client.get("/web/listings", params={
+    invalid_price = client.get("/web/listings", params={
         "min_price": 13000000,
         "max_price": 9000000,
     })
-    assert invalid_range.status_code == 422
+    assert invalid_price.status_code == 422
+    invalid_area = client.get("/web/listings", params={
+        "min_area": 90,
+        "max_area": 50,
+    })
+    assert invalid_area.status_code == 422
 
 
 def test_duplicate_registration_and_invalid_password_are_rejected():

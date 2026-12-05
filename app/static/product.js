@@ -81,6 +81,12 @@
       '<label class="filter-field">Цена от, ₽<input name="min_price" type="number" min="1" step="1" inputmode="numeric" placeholder="Без минимума"></label>' +
       '<label class="filter-field">Цена до, ₽<input name="max_price" type="number" min="1" step="1" inputmode="numeric" placeholder="Без максимума"></label>' +
       '</div>' +
+      '<details class="advanced-filter-group"><summary>Площадь, комнаты и район</summary><div class="filter-grid advanced-filter-grid">' +
+      '<label class="filter-field">Район<input name="district" maxlength="120" placeholder="Например, Центр"></label>' +
+      '<label class="filter-field">Комнаты<select name="rooms"><option value="">Любое количество</option><option value="1">1 комната</option><option value="2">2 комнаты</option><option value="3">3 комнаты</option><option value="4">4 комнаты</option><option value="5">5 и более</option></select></label>' +
+      '<label class="filter-field">Площадь от, м²<input name="min_area" type="number" min="1" step="0.1" inputmode="decimal" placeholder="От"></label>' +
+      '<label class="filter-field">Площадь до, м²<input name="max_area" type="number" min="1" step="0.1" inputmode="decimal" placeholder="До"></label>' +
+      '</div></details>' +
       '<div class="filter-bottom"><label class="toggle"><input name="private_owner_only" type="checkbox" value="true"><span>Только подтверждённые частные собственники</span></label>' +
       '<div class="filter-actions"><button class="btn" type="submit">Найти объекты</button><button class="btn ghost" type="button" id="saveSearch">Сохранить поиск</button><button class="btn text-btn" type="button" id="resetSearch">Сбросить</button></div></div>' +
       '<div id="searchMessage" class="notice hidden" aria-live="polite"></div></form></div></section>' +
@@ -95,7 +101,7 @@
     const count = document.getElementById("count");
     const loadMore = document.getElementById("loadMore");
     const searchMessage = document.getElementById("searchMessage");
-    const allowedKeys = ["city", "property_type", "deal_type", "min_price", "max_price", "private_owner_only", "sort_by"];
+    const allowedKeys = ["city", "district", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "private_owner_only", "sort_by"];
     let activeFilters = {};
     let loaded = 0;
     let total = 0;
