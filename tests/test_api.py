@@ -562,7 +562,12 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js" in home.text
+    assert "/static/product.js?v=0.3.6" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.6")
+    assert browser_bundle.status_code == 200
+    assert "Сохранить поиск" in browser_bundle.text
+    assert "Показать ещё" in browser_bundle.text
+    assert "Сохранённые поиски" in browser_bundle.text
 
     registered = client.post(
         "/api/v1/account/register",
@@ -669,9 +674,21 @@ def test_saved_searches_are_account_scoped_and_persistent():
     forbidden_delete = client.delete("/api/v1/account/saved-searches/" + search_id)
     assert forbidden_delete.status_code == 404
 
-    deleted = client.delete("/api/v1/account/saved-searches/" + search_id)
-    # The current user is not the owner, so the object remains private.
-    assert deleted.status_code == 404
+    deleted_by_other = client.delete("/api/v1/account/saved-searches/" + search_id)
+    assert deleted_by_other.status_code == 404
+
+    # The original owner can still sign in, see and delete the saved search.
+    assert client.post("/api/v1/account/logout").status_code == 200
+    owner_login = client.post("/api/v1/account/login", json={
+        "email": "search-owner@example.test",
+        "password": "secure-test-password",
+    })
+    assert owner_login.status_code == 200
+    owner_list = client.get("/api/v1/account/saved-searches")
+    assert [item["id"] for item in owner_list.json()["items"]] == [search_id]
+    deleted_by_owner = client.delete("/api/v1/account/saved-searches/" + search_id)
+    assert deleted_by_owner.status_code == 200
+    assert client.get("/api/v1/account/saved-searches").json()["items"] == []
 
 
 def test_saved_search_validation_and_limit_fields():
