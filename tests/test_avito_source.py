@@ -5,6 +5,9 @@ from app.sources.avito import (
     _title_attributes,
     card_to_payload,
     parse_search_html,
+    parse_next_search_page_url,
+    import_avito_search_page,
+    AvitoSourceError,
     parse_search_rss,
     parse_sitemap_index,
     select_realty_item_sitemap_url,
@@ -206,3 +209,89 @@ def test_select_realty_item_sitemap_prefers_housing_item_map():
     ]
     assert select_realty_item_sitemap_url(urls) == urls[1]
     assert select_realty_item_sitemap_url([]) is None
+
+
+
+def _avito_page_with_listing(listing_id: str, next_page: str | None = None) -> str:
+    next_link = f'<a href="{next_page}">Следующая</a>' if next_page else ""
+    return f"""
+    <html><body>
+      <div data-marker="item" data-item-id="{listing_id}">
+        <a href="/ufa/kvartiry/prodam/flat-{listing_id}">
+          <h3 data-marker="item-title">2-к квартира, 45 м²</h3>
+        </a>
+        <span data-marker="item-price">5 700 000 ₽</span>
+      </div>
+      {next_link}
+    </body></html>
+    """
+
+
+def test_parse_next_search_page_url_accepts_only_same_search_path_and_forward_page():
+    html = """
+    <a href="?p=1">Previous</a>
+    <a href="?p=3">Page 3</a>
+    <a href="https://example.com/ufa/kvartiry/prodam?p=4">External</a>
+    <a href="/ufa/kvartiry/arenda?p=5">Other search</a>
+    """
+    assert parse_next_search_page_url(
+        html,
+        "https://www.avito.ru/ufa/kvartiry/prodam?p=2",
+    ) == "https://www.avito.ru/ufa/kvartiry/prodam?p=3"
+
+
+def test_import_avito_search_page_follows_bounded_pagination(monkeypatch):
+    first_url = "https://www.avito.ru/ufa/kvartiry/prodam"
+    second_url = first_url + "?p=2"
+    documents = {
+        first_url: _avito_page_with_listing("12345678901", "?p=2"),
+        second_url: _avito_page_with_listing("12345678902"),
+    }
+    fetched = []
+
+    def fetch(url: str, timeout: int) -> str:
+        fetched.append(url)
+        return documents[url]
+
+    monkeypatch.setattr("app.sources.avito._fetch_html", fetch)
+    monkeypatch.setattr("app.sources.avito.card_to_payload", lambda *args: None)
+    monkeypatch.setattr("app.sources.avito.time.sleep", lambda _seconds: None)
+
+    result = import_avito_search_page(
+        None,
+        AvitoSearchConfig(search_url=first_url, max_pages=5, page_delay_seconds=0),
+    )
+
+    assert fetched == [first_url, second_url]
+    assert result["status"] == "ok"
+    assert result["pages_requested"] == 2
+    assert result["found"] == 2
+    assert result["skipped"] == 2
+
+
+def test_import_avito_search_page_keeps_first_page_when_next_page_is_blocked(monkeypatch):
+    first_url = "https://www.avito.ru/ufa/kvartiry/prodam"
+    second_url = first_url + "?p=2"
+    fetched = []
+
+    def fetch(url: str, timeout: int) -> str:
+        fetched.append(url)
+        if url == second_url:
+            raise AvitoSourceError("blocked", "Avito returned HTTP 429", 429)
+        return _avito_page_with_listing("12345678901", "?p=2")
+
+    monkeypatch.setattr("app.sources.avito._fetch_html", fetch)
+    monkeypatch.setattr("app.sources.avito.card_to_payload", lambda *args: None)
+    monkeypatch.setattr("app.sources.avito.time.sleep", lambda _seconds: None)
+
+    result = import_avito_search_page(
+        None,
+        AvitoSearchConfig(search_url=first_url, max_pages=5, page_delay_seconds=0),
+    )
+
+    assert fetched == [first_url, second_url]
+    assert result["status"] == "partial"
+    assert result["pages_requested"] == 1
+    assert result["found"] == 1
+    assert result["stop_reason"] == "blocked"
+    assert result["failed_url"] == second_url
