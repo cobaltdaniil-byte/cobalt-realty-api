@@ -1,0 +1,339 @@
+"""Transaction helpers for persistent property/listing ingestion and search."""
+from __future__ import annotations
+
+import hashlib
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.classification import classify_seller
+from app.models import (
+    ListingPriceHistory,
+    PropertyObject,
+    SellerActivitySnapshot,
+    SellerClassificationEvidence,
+    SellerEntity,
+    SourceListing,
+)
+from app.schemas import (
+    ListingCreateRequest,
+    SellerActivity,
+    SellerClassificationRequest,
+)
+
+
+def _clean(value: str | None) -> str:
+    if not value:
+        return ""
+    value = value.casefold().replace("ё", "е")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", value)).strip()
+
+
+def _canonical_property_key(payload: ListingCreateRequest) -> str | None:
+    """Conservative cross-source key; no address/coordinates means no automatic merge."""
+    address = ""
+    if payload.street and payload.house_number:
+        address = f"{payload.street} {payload.house_number}"
+    elif payload.address_raw and re.search(r"\d", payload.address_raw):
+        address = payload.address_raw
+
+    if address:
+        location = _clean("|".join((payload.country_code, payload.region or "", payload.city or "", address)))
+    elif payload.latitude is not None and payload.longitude is not None:
+        location = f"{payload.country_code}|{payload.latitude:.5f}|{payload.longitude:.5f}"
+    else:
+        return None
+
+    # Physical-property fields reduce accidental merges of different units in one building.
+    details = "|".join((
+        payload.property_type.value,
+        location,
+        str(round(payload.area_total_m2, 1)) if payload.area_total_m2 is not None else "",
+        str(payload.rooms) if payload.rooms is not None else "",
+        str(payload.floor) if payload.floor is not None else "",
+        str(round(payload.land_area_sotka, 2)) if payload.land_area_sotka is not None else "",
+    ))
+    return hashlib.sha256(details.encode("utf-8")).hexdigest()
+
+
+def _upsert_property(
+    db: Session,
+    payload: ListingCreateRequest,
+    existing_listing: SourceListing | None,
+) -> PropertyObject:
+    key = _canonical_property_key(payload)
+    property_obj = db.query(PropertyObject).filter(PropertyObject.canonical_key == key).one_or_none() if key else None
+
+    if property_obj is None and existing_listing and existing_listing.property_object_id:
+        property_obj = db.get(PropertyObject, existing_listing.property_object_id)
+
+    if property_obj is None:
+        property_obj = PropertyObject(
+            canonical_key=key,
+            property_type=payload.property_type.value,
+            country_code=payload.country_code.upper(),
+            attributes=payload.attributes.model_dump(exclude_none=True),
+        )
+        db.add(property_obj)
+        db.flush()
+
+    if key and property_obj.canonical_key is None:
+        property_obj.canonical_key = key
+
+    for field in (
+        "region", "city", "district", "street", "house_number", "address_raw",
+        "latitude", "longitude", "area_total_m2", "area_living_m2", "area_kitchen_m2",
+        "land_area_sotka", "rooms", "floor", "floors_total", "year_built",
+    ):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(property_obj, field, value)
+    property_obj.country_code = payload.country_code.upper()
+    property_obj.attributes = payload.attributes.model_dump(exclude_none=True)
+    property_obj.updated_at = datetime.now(timezone.utc)
+    db.flush()
+    return property_obj
+
+
+def _upsert_seller(
+    db: Session, payload: ListingCreateRequest, existing_listing: SourceListing | None
+) -> SellerEntity:
+    source = payload.source
+    incoming = payload.seller
+    seller = None
+    if incoming.source_account_id:
+        seller = (
+            db.query(SellerEntity)
+            .filter(
+                SellerEntity.source == source,
+                SellerEntity.source_account_id == incoming.source_account_id,
+            )
+            .one_or_none()
+        )
+    elif existing_listing and existing_listing.seller_entity_id:
+        seller = db.get(SellerEntity, existing_listing.seller_entity_id)
+
+    if seller is None:
+        seller = SellerEntity(source=source, source_account_id=incoming.source_account_id)
+        db.add(seller)
+        db.flush()
+
+    seller.display_name = incoming.profile_name or seller.display_name
+    seller.legal_entity_name = incoming.legal_entity_name or seller.legal_entity_name
+    seller.description = incoming.description or seller.description
+    seller.contact_fingerprint = incoming.contact_fingerprint or seller.contact_fingerprint
+    seller.last_seen_at = datetime.now(timezone.utc)
+    return seller
+
+
+def _refresh_seller_classification(
+    db: Session,
+    seller: SellerEntity,
+    payload: ListingCreateRequest,
+) -> None:
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    activity_rows = (
+        db.query(PropertyObject)
+        .join(SourceListing, SourceListing.property_object_id == PropertyObject.id)
+        .filter(
+            SourceListing.seller_entity_id == seller.id,
+            SourceListing.last_seen_at >= since,
+        )
+        .distinct()
+        .all()
+    )
+    unique_properties = len({item.id for item in activity_rows})
+    unique_addresses = {
+        _clean(item.address_raw or " ".join(
+            value for value in (item.city, item.street, item.house_number) if value
+        ))
+        for item in activity_rows
+        if item.address_raw or item.street or item.house_number
+    }
+    unique_regions = {item.region for item in activity_rows if item.region}
+
+    seller_request = SellerClassificationRequest(
+        source=payload.source,
+        source_seller_label=payload.seller.source_seller_label,
+        profile_name=payload.seller.profile_name,
+        legal_entity_name=payload.seller.legal_entity_name,
+        description=payload.seller.description,
+        activity=SellerActivity(
+            unique_properties_30d=unique_properties,
+            unique_addresses_30d=len(unique_addresses),
+            unique_regions_30d=len(unique_regions),
+        ),
+    )
+    result = classify_seller(seller_request)
+    seller.seller_type = result.seller_type.value
+    seller.classification_confidence = result.confidence
+    seller.needs_review = result.needs_review
+    seller.classifier_version = result.classifier_version
+    seller.classification_reasons = result.reasons
+    db.add(SellerActivitySnapshot(
+        seller_entity_id=seller.id,
+        window_days=30,
+        unique_properties=unique_properties,
+        unique_addresses=len(unique_addresses),
+        unique_regions=len(unique_regions),
+    ))
+
+    for item in result.evidence:
+        db.add(SellerClassificationEvidence(
+            seller_entity_id=seller.id,
+            evidence_kind=item.kind.value,
+            detail=item.detail,
+            classifier_version=result.classifier_version,
+        ))
+
+
+def create_or_update_listing(db: Session, payload: ListingCreateRequest) -> SourceListing:
+    """Idempotently upsert a source ad and append price history only for real changes."""
+    now = datetime.now(timezone.utc)
+    listing = None
+    if payload.source_listing_id:
+        listing = (
+            db.query(SourceListing)
+            .filter(
+                SourceListing.source == payload.source,
+                SourceListing.source_listing_id == payload.source_listing_id,
+            )
+            .one_or_none()
+        )
+
+    old_price = float(listing.price) if listing else None
+    old_currency = listing.currency if listing else None
+
+    seller = _upsert_seller(db, payload, listing)
+    property_obj = _upsert_property(db, payload, listing)
+
+    if listing is None:
+        listing = SourceListing(
+            source=payload.source,
+            source_listing_id=payload.source_listing_id,
+            first_seen_at=now,
+        )
+        db.add(listing)
+
+    listing.property_object_id = property_obj.id
+    listing.seller_entity_id = seller.id
+    listing.source_url = payload.source_url
+    listing.deal_type = payload.deal_type.value
+    listing.status = payload.status.value
+    listing.title = payload.title
+    listing.description = payload.description
+    listing.price = payload.price
+    listing.currency = payload.currency.upper()
+    listing.photo_refs = payload.photos
+    listing.source_published_at = payload.source_published_at
+    listing.last_seen_at = now
+    listing.removed_at = None
+    listing.raw_attributes = payload.attributes.model_dump(exclude_none=True)
+    db.flush()
+
+    if old_price is None:
+        db.add(ListingPriceHistory(
+            source_listing_id=listing.id,
+            price=payload.price,
+            currency=payload.currency.upper(),
+            observed_at=now,
+            change_kind="initial",
+        ))
+    elif old_price != float(payload.price) or old_currency != payload.currency.upper():
+        db.add(ListingPriceHistory(
+            source_listing_id=listing.id,
+            price=payload.price,
+            currency=payload.currency.upper(),
+            observed_at=now,
+            change_kind="price_change",
+        ))
+
+    db.flush()
+    _refresh_seller_classification(db, seller, payload)
+    db.commit()
+    db.refresh(listing)
+    return listing
+
+
+def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
+    property_obj = db.get(PropertyObject, listing.property_object_id) if listing.property_object_id else None
+    seller = db.get(SellerEntity, listing.seller_entity_id) if listing.seller_entity_id else None
+    history = (
+        db.query(ListingPriceHistory)
+        .filter(ListingPriceHistory.source_listing_id == listing.id)
+        .order_by(ListingPriceHistory.observed_at.desc(), ListingPriceHistory.id.desc())
+        .all()
+    )
+    property_data: dict[str, Any] | None = None
+    if property_obj:
+        property_data = {
+            "id": property_obj.id,
+            "property_type": property_obj.property_type,
+            "country_code": property_obj.country_code,
+            "region": property_obj.region,
+            "city": property_obj.city,
+            "district": property_obj.district,
+            "street": property_obj.street,
+            "house_number": property_obj.house_number,
+            "address_raw": property_obj.address_raw,
+            "latitude": property_obj.latitude,
+            "longitude": property_obj.longitude,
+            "area_total_m2": property_obj.area_total_m2,
+            "area_living_m2": property_obj.area_living_m2,
+            "area_kitchen_m2": property_obj.area_kitchen_m2,
+            "land_area_sotka": property_obj.land_area_sotka,
+            "rooms": property_obj.rooms,
+            "floor": property_obj.floor,
+            "floors_total": property_obj.floors_total,
+            "year_built": property_obj.year_built,
+            "attributes": property_obj.attributes or {},
+        }
+
+    seller_data: dict[str, Any] | None = None
+    if seller:
+        seller_data = {
+            "id": seller.id,
+            "source": seller.source,
+            "source_account_id": seller.source_account_id,
+            "display_name": seller.display_name,
+            "legal_entity_name": seller.legal_entity_name,
+            "seller_type": seller.seller_type,
+            "confidence": float(seller.classification_confidence),
+            "needs_review": seller.needs_review,
+            "exclude_from_private_only_filter": (
+                seller.seller_type != "private_owner" or seller.needs_review
+            ),
+            "classifier_version": seller.classifier_version,
+            "reasons": seller.classification_reasons or [],
+        }
+
+    return {
+        "id": listing.id,
+        "property": property_data,
+        "seller": seller_data,
+        "source": listing.source,
+        "source_listing_id": listing.source_listing_id,
+        "source_url": listing.source_url,
+        "deal_type": listing.deal_type,
+        "status": listing.status,
+        "title": listing.title,
+        "description": listing.description,
+        "price": float(listing.price),
+        "currency": listing.currency,
+        "photos": listing.photo_refs or [],
+        "source_published_at": listing.source_published_at,
+        "first_seen_at": listing.first_seen_at,
+        "last_seen_at": listing.last_seen_at,
+        "price_history": [
+            {
+                "price": float(item.price),
+                "currency": item.currency,
+                "observed_at": item.observed_at,
+                "change_kind": item.change_kind,
+            }
+            for item in history
+        ],
+    }
