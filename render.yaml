@@ -1,9 +1,3 @@
-databases:
-  - name: cobalt-realty-api-test-db
-    plan: free
-    region: frankfurt
-    postgresMajorVersion: "18"
-
 services:
   - type: web
     name: cobalt-realty-api-test
