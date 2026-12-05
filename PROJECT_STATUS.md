@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.26 — approximate OpenStreetMap location on listing details; 83 tests pass; Render deployment is live; YRL preview is live; no partner connected  
+**Checkpoint:** 0.3.27-dev — server-side coordinate rounding for public listing reads; CI/Render verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -92,6 +92,14 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Catalogue cards now show structured street and house number when those fields are present.
 - The map includes OpenStreetMap attribution, a link to open the view on OpenStreetMap, and a map-issue link.
 - Static bundle cache version advanced to 0.3.19. GitHub Actions run 47515761050 for commit `42d42463f033ad8b5b055e23b839daf00ea2a295` completed successfully: **83 passed, 5 warnings**. Render deployment dep-dc9vh28jp5vs739tma20 reached live at 2026-12-05 11:43:09 UTC.
+
+## Public coordinate precision — 0.3.27-dev
+
+- Public unauthenticated listing reads (REST list/detail and web catalogue list/detail) now use a dedicated serializer that rounds valid coordinates to three decimal places.
+- Internal write responses and customer integration endpoints authenticated by personal API key are unchanged.
+- Missing, partial or invalid coordinate pairs are returned as absent; no geocoding or coordinate inference is performed.
+- Regression tests cover all four public read routes and confirm ingestion responses still retain the original coordinate precision.
+- GitHub Actions and Render verification pending.
 
 ## Non-destructive YRL preview — 0.3.24-dev
 
@@ -327,7 +335,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 ## Product roadmap
 
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
-2. Catalogue search, account-owned saved searches, listing detail gallery and seller-review badges are implemented. Approximate coordinate-based map and structured location details are in progress in 0.3.26; only source-provided coordinates may be used, with no geocoding of missing addresses.
+2. Catalogue search, account-owned saved searches, listing detail gallery, seller-review badges and approximate coordinate-based map are implemented. Public read APIs now round coordinates server-side in 0.3.27; only source-provided coordinates are used, with no geocoding of missing addresses.
 3. Seller moderation workspace, duplicate-property matching, manual merge API, audit storage and browser controls are implemented. The candidate queue deliberately requires a complete structured address.
 3a. Customer sign-in now has a persistent failed-attempt limit; email verification and password reset remain blocked on selecting a transactional email provider.
 4. Partner-feed registry/admin UI, JSON batch import, YRL/XML parser and protected file-upload UI are implemented in 0.3.14–0.3.18. YRL address/cadastral normalization, required-field validation, room-area fallback and city-qualified property identity are verified in 0.3.19–0.3.23. Next validate one genuinely authorized partner file end to end; do not activate any source without documented rights and a real partner-supplied file. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.

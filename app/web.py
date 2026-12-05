@@ -24,7 +24,7 @@ from app.sources.yrl import YRLFeedError, parse_yrl_feed
 
 from app.database import get_db
 from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
-from app.persistence import create_or_update_listing, listing_to_dict, save_seller_review, seller_to_dict
+from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
 SESSION_TTL = timedelta(days=14)
@@ -1390,7 +1390,7 @@ def register_web_routes(app: FastAPI) -> None:
             ordering = (SourceListing.last_seen_at.desc(), SourceListing.id.desc())
         items = query.order_by(*ordering).offset(offset).limit(limit).all()
         return {
-            "items": [listing_to_dict(db, item) for item in items],
+            "items": [listing_to_public_dict(db, item) for item in items],
             "total": total, "limit": limit, "offset": offset,
             "sort_by": sort_by,
         }
@@ -1400,7 +1400,7 @@ def register_web_routes(app: FastAPI) -> None:
         item = db.get(SourceListing, listing_id)
         if item is None:
             raise HTTPException(status_code=404, detail="Listing not found.")
-        return listing_to_dict(db, item)
+        return listing_to_public_dict(db, item)
 
     @app.get("/api/v1/integrations/listings", tags=["customer integrations"])
     def integration_search(

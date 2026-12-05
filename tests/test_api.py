@@ -843,12 +843,40 @@ def test_listing_detail_api_exposes_photo_gallery_seller_review_and_price_histor
     assert detail.status_code == 200, detail.text
     data = detail.json()
     assert data["photos"] == payload["photos"]
-    assert data["property"]["latitude"] == 54.7355
-    assert data["property"]["longitude"] == 55.9587
+    assert created.json()["property"]["latitude"] == 54.7355
+    assert created.json()["property"]["longitude"] == 55.9587
+    assert data["property"]["latitude"] == 54.736
+    assert data["property"]["longitude"] == 55.959
     assert data["seller"]["seller_type"] == "private_owner"
     assert data["seller"]["needs_review"] is False
     assert data["seller"]["display_name"] == "Иван"
     assert len(data["price_history"]) == 1
+
+
+def test_public_listing_reads_round_coordinates_on_server(monkeypatch):
+    payload = listing_payload(
+        source_listing_id="public-location-precision-001",
+        latitude=54.7355,
+        longitude=55.9587,
+    )
+    created = create_listing(payload)
+    assert created.status_code == 200, created.text
+    listing_id = created.json()["id"]
+
+    public_responses = [
+        client.get("/api/v1/listings", params={"city": "Уфа"}),
+        client.get("/api/v1/listings/" + listing_id),
+        client.get("/web/listings", params={"city": "Уфа"}),
+        client.get("/web/listings/" + listing_id),
+    ]
+    for response in public_responses:
+        assert response.status_code == 200, response.text
+        body = response.json()
+        listing = body["items"][0] if "items" in body else body
+        assert listing["property"]["latitude"] == 54.736
+        assert listing["property"]["longitude"] == 55.959
+        assert listing["property"]["latitude"] != payload["latitude"]
+        assert listing["property"]["longitude"] != payload["longitude"]
 
 
 def test_saved_searches_are_account_scoped_and_persistent():

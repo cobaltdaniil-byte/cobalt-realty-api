@@ -449,3 +449,36 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
             for item in history
         ],
     }
+
+
+def listing_to_public_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
+    """Serialize a listing for unauthenticated readers without exposing exact coordinates."""
+    data = listing_to_dict(db, listing)
+    property_data = data.get("property")
+    if property_data is None:
+        return data
+
+    latitude = property_data.get("latitude")
+    longitude = property_data.get("longitude")
+    if latitude is None or longitude is None:
+        property_data["latitude"] = None
+        property_data["longitude"] = None
+        return data
+
+    try:
+        latitude = float(latitude)
+        longitude = float(longitude)
+    except (TypeError, ValueError):
+        property_data["latitude"] = None
+        property_data["longitude"] = None
+        return data
+
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        property_data["latitude"] = None
+        property_data["longitude"] = None
+        return data
+
+    # About 100 m of precision: enough to show an area, not a residential entrance.
+    property_data["latitude"] = round(latitude, 3)
+    property_data["longitude"] = round(longitude, 3)
+    return data

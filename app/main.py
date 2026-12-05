@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.classification import classify_seller
 from app.database import DATABASE_URL, SessionLocal, get_db, init_db
 from app.models import PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
-from app.persistence import create_or_update_listing, listing_to_dict, save_seller_review, seller_to_dict
+from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 from app.smoke_test import run_database_persistence_smoke_test, run_runtime_smoke_test
 from app.web import register_web_routes
 from app.schemas import (
@@ -402,7 +402,7 @@ def search_listings(
         .all()
     )
     return ListingSearchResponse(
-        items=[listing_to_dict(db, record) for record in records],
+        items=[listing_to_public_dict(db, record) for record in records],
         total=total,
         limit=limit,
         offset=offset,
@@ -477,7 +477,7 @@ def get_listing(listing_id: UUID, db: Session = Depends(get_db)) -> dict:
     listing = db.get(SourceListing, listing_id)
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found.")
-    return listing_to_dict(db, listing)
+    return listing_to_public_dict(db, listing)
 
 
 register_web_routes(app)
