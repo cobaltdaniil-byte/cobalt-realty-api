@@ -1,9 +1,22 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.29-dev — rate limits on operator API_ADMIN_KEY and API_WRITE_KEY; security regressions pending; no partner connected  
+**Checkpoint:** 0.3.30-dev — Avito bounded public-search pagination; **89 tests pass**; no Avito listings imported yet  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
+
+
+
+## Avito bounded public-search pagination — 0.3.30-dev
+
+- `app/sources/avito.py` now follows the next numbered `p=` result link only when it stays on the same HTTPS Avito host and the exact same search path. External links, other searches, previous pages and duplicate URLs are ignored.
+- The collector defaults to at most 10 result pages, configurable with `AVITO_MAX_PAGES` (hard-capped at 50), and waits 3 seconds between pages by default (`AVITO_PAGE_DELAY_SECONDS` can adjust the delay).
+- Each page is normalized and saved through the existing idempotent persistence path. If a later page returns a block/challenge/network error, the run is marked `partial` and earlier successfully saved listings remain; a block on page one is still surfaced as an error. RSS remains a one-document import.
+- Added regression tests for safe next-page URL selection, bounded multi-page import and preserving the first page when page two returns HTTP 429.
+- Code commit: `a526e707be58f33408273b9c14d9bcca381ede90`. Test commit: `13ce7dee344b0ecf03a878993ce4ab0d81bc5230`.
+- GitHub Actions run 47517296689 completed successfully: **89 passed, 5 warnings**.
+- This is a parser/collector improvement, not proof of live access. The earlier real Render probes returned HTTP 429 for the public HTML search and a security challenge instead of XML for RSS. No new Avito network probe was made in this checkpoint; **no real Avito listings have been imported and no demo listings were inserted**.
+- Next step: perform a single controlled live import only when an ordinary first-page request is permitted/reachable; stop immediately on HTTP 429 or a challenge rather than retrying or evading the restriction.
 
 ## Product direction (confirmed)
 
