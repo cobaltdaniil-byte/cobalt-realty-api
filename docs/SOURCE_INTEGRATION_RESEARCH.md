@@ -200,7 +200,7 @@ Each adapter should:
 ### YRL/XML partner file format
 
 - Yandex's official real-estate feed documentation identifies the residential format as YRL (XML), with a `realty-feed` root and one `offer` per property, using `internal-id`, `type`, `category`, `location`, `sales-agent`, `price`, and property-detail elements.
-- Cobalt's bounded residential YRL parser, protected partner-feed upload endpoint and browser file picker are verified in checkpoints 0.3.18–0.3.23. Later checkpoints add conservative street/house extraction, cadastral land identity, required YRL field checks, room `living-space` fallback and city-qualified property identity. They process only files a partner is permitted to provide, not a crawler or an automatic Yandex connection. CI at 0.3.23: 81 passed; Render deployment is live.
+- Cobalt's bounded residential YRL parser, protected partner-feed upload endpoint, browser file picker and preview-before-import flow are verified in checkpoints 0.3.18–0.3.24. Later checkpoints add conservative street/house extraction, cadastral land identity, required YRL field checks, room `living-space` fallback and city-qualified property identity. They process only files a partner is permitted to provide, not a crawler or an automatic Yandex connection. CI at 0.3.23: 81 passed; Render deployment is live.
 - The YRL residential specification permits room offers to provide `living-space` instead of `area`; Cobalt now supports this fallback and prefers `room-space` when present.
 - References: https://www.yandex.ru/support/realty/ru/feed/content-requirements ; https://yandex.ru/support/realty/ru/feed/requirements-sale-housing
 

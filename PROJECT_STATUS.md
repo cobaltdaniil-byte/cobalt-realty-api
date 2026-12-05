@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.24-dev — non-destructive YRL file preview before import; CI/Render verification pending; no partner connected  
+**Checkpoint:** 0.3.24-dev — non-destructive YRL preview and explicit import confirmation; CI/Render verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -87,8 +87,8 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 
 - Added moderator-protected `POST /api/v1/moderation/feeds/{feed_id}/runs/yrl/preview`. It validates the active feed, allowed source key and partner XML, then returns valid/rejected counts and up to 10 sample rows.
 - Preview performs no writes: it creates no ingestion run, does not update feed status and does not create/update listings.
-- The admin UI confirmation step will be added next; for now the endpoint is ready for integration.
-- Added API regressions for moderator session, source allow-list, malformed XML and the no-side-effects guarantee. CI/Render verification pending.
+- The `/moderation/feeds` page now shows valid/rejected counts and sample rows, followed by a separate confirmation button. Confirmation sends the exact XML text and source value which were previewed.
+- Added API regressions for moderator session, source allow-list, malformed XML and the no-side-effects guarantee, plus browser test for both preview and confirmation controls. CI/Render verification pending.
 - No partner has been connected and no external listings have been collected.
 ## YRL address and cadastral identity — 0.3.19-dev
 
