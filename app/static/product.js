@@ -37,6 +37,22 @@
   function card(item) {
     const p = item.property || {};
     const image = safeUrl((item.photos || [])[0]);
+    const seller = item.seller || null;
+    const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
+    const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
+    const sellerLabels = {
+      private_owner: sellerIsConfirmed ? "Собственник подтверждён" : "Тип продавца уточняется",
+      agent: "Агент",
+      agency: "Агентство",
+      developer: "Застройщик",
+      unknown: "Тип продавца уточняется"
+    };
+    const photoCount = (item.photos || []).map(safeUrl).filter(Boolean).length;
+    const badges = [
+      '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' +
+        esc(sellerLabels[sellerType] || sellerLabels.unknown) + '</span>',
+      photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : ""
+    ].filter(Boolean).join("");
     const address = [p.city, p.district].filter(Boolean).join(", ") || "Местоположение уточняется";
     const details = [
       p.area_total_m2 ? p.area_total_m2 + " м²" : "",
@@ -44,7 +60,8 @@
       p.floor ? p.floor + (p.floors_total ? "/" + p.floors_total : "") + " эт." : ""
     ].filter(Boolean).map(esc).join(" · ");
     return '<a class="card" href="/listing/' + encodeURIComponent(item.id) + '">' +
-      '<div class="cover">' + (image ? '<img loading="lazy" src="' + esc(image) + '" alt="">' : "") + '</div>' +
+      '<div class="cover">' + (image ? '<img loading="lazy" src="' + esc(image) + '" alt="">' : "") +
+      (badges ? '<div class="card-badges">' + badges + '</div>' : "") + '</div>' +
       '<div class="body"><div class="price">' + money(item.price, item.currency) + '</div>' +
       '<div class="title">' + esc(titleOf(item)) + '</div><div class="muted">' + esc(address) + '</div>' +
       '<div class="spec">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") +
@@ -172,6 +189,7 @@
     });
 
     document.getElementById("saveSearch").addEventListener("click", async () => {
+      activeFilters = readForm();
       const name = window.prompt("Как назвать этот поиск?");
       if (name === null) return;
       if (name.trim().length < 2) {

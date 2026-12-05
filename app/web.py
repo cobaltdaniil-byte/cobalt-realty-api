@@ -232,6 +232,11 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 .detail-panel{max-width:none}.detail-gallery{display:grid;gap:10px}.gallery-main{position:relative}
 .detailphoto{display:block;width:100%;height:440px;object-fit:cover;background:#e6ecf4;border-radius:14px}
 .photo-counter{position:absolute;right:13px;bottom:13px;padding:5px 10px;border-radius:20px;background:rgba(16,28,54,.78);color:#fff;font-size:12px}
+.card-badges{position:absolute;left:11px;right:11px;top:11px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.listing-badge{display:inline-flex;align-items:center;padding:5px 9px;border-radius:30px;font-size:10px;font-weight:750;box-shadow:0 2px 8px rgba(16,28,54,.12);backdrop-filter:blur(8px)}
+.seller-confirmed{background:rgba(231,247,239,.96);color:#087b52}
+.seller-neutral{background:rgba(255,255,255,.94);color:#526078}
+.photo-count-badge{background:rgba(16,28,54,.78);color:white;margin-left:auto}
 .photo-thumbs{display:flex;gap:9px;overflow-x:auto;padding:2px 1px 8px}
 .photo-thumb{width:82px;height:66px;flex:0 0 82px;padding:0;border:2px solid transparent;border-radius:9px;overflow:hidden;background:#e6ecf4;cursor:pointer}
 .photo-thumb.active{border-color:var(--blue)}.photo-thumb img{width:100%;height:100%;object-fit:cover}
@@ -249,7 +254,7 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.7"></script></body></html>"""
+<script src="/static/product.js?v=0.3.8"></script></body></html>"""
 
 
 def register_web_routes(app: FastAPI) -> None:

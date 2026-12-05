@@ -562,8 +562,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.7" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.7")
+    assert "/static/product.js?v=0.3.8" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.8")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -571,6 +571,9 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert "detailMainPhoto" in browser_bundle.text
     assert "seller-card" in browser_bundle.text
     assert "История цены" in browser_bundle.text
+    assert "Собственник подтверждён" in browser_bundle.text
+    assert "photo-count-badge" in browser_bundle.text
+    assert "activeFilters = readForm()" in browser_bundle.text
 
     registered = client.post(
         "/api/v1/account/register",
