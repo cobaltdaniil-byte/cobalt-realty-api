@@ -48,7 +48,7 @@ The prior live startup did not produce a confirmed importer result in the availa
 
 ## Verification completed
 
-- GitHub Actions run https://github.com/github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47497692848 completed successfully: **39 passed**, 5 warnings.
+- GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47497692848 completed successfully: **39 passed**, 5 warnings.
 - Latest Avito-import code commit `fbf3e6a0fde69d4f581276e184a5fcbf0801ac0e` passed GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47502292026: **44 passed**, 5 warnings.
 - Avito importer implementation commits: `0ce93ec` (adapter), `e6db8dd` (nested HTML parser fix), `30c7974` (startup flag diagnostics), `fbf3e6a` (run import in background).
 - Render currently has `AVITO_IMPORT_ON_STARTUP=false`. The environment-update deployment for commit `30c7974` reached `live`; the newer code commit `fbf3e6a` was queued/building when this checkpoint was written. No confirmed live Avito records have been imported.
