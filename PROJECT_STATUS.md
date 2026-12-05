@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.13-dev — duplicate-property moderation UI; backend 0.3.12 passed 60 tests and Render is live; UI verification pending; Avito import off  
+**Checkpoint:** 0.3.13 — duplicate-property moderation UI; 61 tests pass; Render live; Avito import off  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -78,7 +78,9 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Added a dedicated `/moderation/properties` screen using the existing 8-hour administrator session. It displays each strict-match pair side by side, including address, unit/cadastral identity, area, rooms, floor and attached listing counts.
 - The moderator explicitly chooses which side survives, records their name and an optional note, and confirms the merge before the browser posts to the protected API.
 - The page includes merge-history rows and a link back to seller moderation. No moderation API actions are available without an administrator session.
-- Added a route/static-bundle regression test and bumped the cache-busting asset version to 0.3.13. CI and Render verification remain pending for this UI commit.
+- Added a route/static-bundle regression test and bumped the cache-busting asset version to 0.3.13. JavaScript syntax check passed.
+- GitHub Actions run 47511203776 for commit `6ee7dd22112567340e2f0fd37136dd5899108c99` passed: **61 passed, 5 warnings**.
+- Render deployment `dep-dc9unve8bjmc738m03tg` for the same commit reached **live** at 2026-12-05 10:49:30 UTC.
 
 ## Duplicate-property merge backend — 0.3.12-dev
 
@@ -88,7 +90,7 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Added a protected merge-history endpoint and Alembic migration `20261205_0007` for redirect references and the audit table.
 - Added regression coverage for moderator authorization, strict candidate matching, field preservation, listing reassignment, retained audit, hidden aliases and duplicate re-ingestion.
 - GitHub Actions run 47510843742 for commit `080b9973a52625edeb25e41084867dec000e34bc` passed: **60 passed, 5 warnings**.
-- Render deployment `dep-dc9ulsu7bikc73981k4g` for the same commit reached **live** at 2026-12-05 10:44:57 UTC.
+- Render deployment `dep-dc9ulsu7bikc73981k4g` for the same commit reached **live** at 2026-12-05 10:44:57 UTC; startup logs confirmed PostgreSQL migration `20261205_0006 -> 20261205_0007`.
 - Browser moderation screen for reviewing and confirming merges is being added in 0.3.13-dev.
 
 ## Login protection — 0.3.11-dev
