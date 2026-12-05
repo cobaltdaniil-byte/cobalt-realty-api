@@ -33,7 +33,8 @@ from app.schemas import (
 )
 
 logger = logging.getLogger(__name__)
-_RUNTIME_SMOKE_TEST_RESULT: dict[str, bool | int] | None = None\n_POSTGRES_SMOKE_TEST_RESULT: dict[str, bool | int | str] | None = None
+_RUNTIME_SMOKE_TEST_RESULT: dict[str, bool | int] | None = None
+_POSTGRES_SMOKE_TEST_RESULT: dict[str, bool | int | str] | None = None
 
 
 @asynccontextmanager
