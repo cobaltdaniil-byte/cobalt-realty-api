@@ -20,11 +20,13 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import DeveloperAPIKey, DeveloperSession, PropertyObject, SavedSearch, SellerEntity, SourceListing, WebUser
-from app.persistence import listing_to_dict
+from app.models import DeveloperAPIKey, DeveloperSession, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
+from app.persistence import listing_to_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
 SESSION_TTL = timedelta(days=14)
+MODERATOR_COOKIE = "cobalt_moderator"
+MODERATOR_TTL = timedelta(hours=8)
 PASSWORD_ITERATIONS = 310_000
 
 
@@ -34,6 +36,41 @@ def _now() -> datetime:
 
 def _token_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _moderator_token(secret: str) -> str:
+    payload = str(int(_now().timestamp())) + "." + secrets.token_urlsafe(24)
+    signature = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return payload + "." + signature
+
+
+def _verify_moderator_token(raw: str | None, secret: str) -> bool:
+    if not raw:
+        return False
+    try:
+        payload, signature = raw.rsplit(".", 1)
+        issued_text, nonce = payload.split(".", 1)
+        issued_at = int(issued_text)
+        if not nonce or issued_at > int(_now().timestamp()) + 60:
+            return False
+        if int(_now().timestamp()) - issued_at > int(MODERATOR_TTL.total_seconds()):
+            return False
+        expected = hmac.new(secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(signature, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def require_moderator_session(request: Request) -> None:
+    secret = os.getenv("API_ADMIN_KEY")
+    if not secret:
+        raise HTTPException(
+            status_code=503,
+            detail="Seller moderation is disabled until API_ADMIN_KEY is configured.",
+        )
+    raw = request.cookies.get(MODERATOR_COOKIE)
+    if not _verify_moderator_token(raw, secret):
+        raise HTTPException(status_code=401, detail="A valid moderator session is required.")
 
 
 def _password_hash(password: str) -> str:
@@ -110,6 +147,16 @@ class LoginPayload(BaseModel):
 
 class APIKeyCreatePayload(BaseModel):
     name: str = Field(min_length=2, max_length=80)
+
+
+class ModeratorLoginPayload(BaseModel):
+    admin_key: str = Field(min_length=1, max_length=1024)
+
+
+class ModeratorReviewPayload(BaseModel):
+    seller_type: Literal["private_owner", "agent", "agency", "developer", "unknown"]
+    reviewed_by: str = Field(min_length=1, max_length=160)
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class SavedSearchFilters(BaseModel):
@@ -288,6 +335,7 @@ def register_web_routes(app: FastAPI) -> None:
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/moderation", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/listing/{listing_id}", response_class=HTMLResponse, include_in_schema=False)
     def product_page() -> HTMLResponse:
         return HTMLResponse(PRODUCT_HTML)
@@ -367,6 +415,97 @@ def register_web_routes(app: FastAPI) -> None:
             SESSION_COOKIE, path="/", httponly=True, samesite="strict"
         )
         return {"status": "logged_out"}
+
+    @app.post("/api/v1/moderation/session", tags=["seller moderation"])
+    def moderator_login(
+        payload: ModeratorLoginPayload,
+        request: Request,
+        response: Response,
+    ) -> dict:
+        secret = os.getenv("API_ADMIN_KEY")
+        if not secret:
+            raise HTTPException(
+                status_code=503,
+                detail="Seller moderation is disabled until API_ADMIN_KEY is configured.",
+            )
+        if not hmac.compare_digest(payload.admin_key, secret):
+            raise HTTPException(status_code=401, detail="Invalid administrator key.")
+        response.set_cookie(
+            MODERATOR_COOKIE,
+            _moderator_token(secret),
+            max_age=int(MODERATOR_TTL.total_seconds()),
+            httponly=True,
+            secure=request.url.scheme == "https",
+            samesite="strict",
+            path="/",
+        )
+        return {"authenticated": True, "expires_in": int(MODERATOR_TTL.total_seconds())}
+
+    @app.get("/api/v1/moderation/session", tags=["seller moderation"])
+    def moderator_session(_: None = Depends(require_moderator_session)) -> dict:
+        return {"authenticated": True, "expires_in": int(MODERATOR_TTL.total_seconds())}
+
+    @app.delete("/api/v1/moderation/session", tags=["seller moderation"])
+    def moderator_logout(response: Response) -> dict:
+        response.delete_cookie(
+            MODERATOR_COOKIE,
+            path="/",
+            httponly=True,
+            samesite="strict",
+        )
+        return {"authenticated": False}
+
+    @app.get("/api/v1/moderation/sellers", tags=["seller moderation"])
+    def moderation_seller_queue(
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+        limit: int = Query(default=50, ge=1, le=200),
+    ) -> dict:
+        pending = (
+            db.query(SellerEntity)
+            .filter(
+                SellerEntity.needs_review.is_(True),
+                SellerEntity.manual_seller_type.is_(None),
+            )
+            .order_by(SellerEntity.last_seen_at.desc())
+        )
+        total = pending.count()
+        sellers = pending.limit(limit).all()
+        items = []
+        for seller in sellers:
+            activity = (
+                db.query(SellerActivitySnapshot)
+                .filter(SellerActivitySnapshot.seller_entity_id == seller.id)
+                .order_by(SellerActivitySnapshot.measured_at.desc())
+                .first()
+            )
+            items.append({
+                "seller": seller_to_dict(seller),
+                "unique_properties_30d": activity.unique_properties if activity else 0,
+                "unique_addresses_30d": activity.unique_addresses if activity else 0,
+                "unique_regions_30d": activity.unique_regions if activity else 0,
+                "last_seen_at": seller.last_seen_at,
+            })
+        return {"items": items, "total": total, "limit": limit}
+
+    @app.patch("/api/v1/moderation/sellers/{seller_id}", tags=["seller moderation"])
+    def moderation_review_seller(
+        seller_id: UUID,
+        payload: ModeratorReviewPayload,
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        seller = db.get(SellerEntity, seller_id)
+        if seller is None:
+            raise HTTPException(status_code=404, detail="Seller not found.")
+        reviewed = save_seller_review(
+            db,
+            seller,
+            payload.seller_type,
+            payload.reviewed_by,
+            payload.note,
+        )
+        return seller_to_dict(reviewed)
 
     @app.get("/api/v1/account/me", tags=["accounts"])
     def account_me(user: WebUser = Depends(get_current_user)) -> dict:

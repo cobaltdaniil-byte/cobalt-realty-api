@@ -448,6 +448,115 @@
     } catch (error) { window.location.href = "/login"; }
   }
 
+  async function moderation() {
+    async function showLogin(message) {
+      shell('<section class="page"><div class="wrap moderation-wrap"><div class="panel">' +
+        '<h1>Модерация продавцов</h1><p class="muted">Вход для администратора Cobalt Realty. Ключ проверяется сервером и не сохраняется в браузере.</p>' +
+        (message ? '<div class="error" role="alert">' + esc(message) + '</div>' : '') +
+        '<form id="moderatorLogin"><label class="filter-field">Ключ администратора<input name="admin_key" type="password" autocomplete="current-password" maxlength="1024" required></label>' +
+        '<button class="btn" type="submit" style="margin-top:14px">Войти в модерацию</button></form></div></div></section>');
+      document.getElementById("moderatorLogin").onsubmit = async (event) => {
+        event.preventDefault();
+        const field = event.target.elements.namedItem("admin_key");
+        const adminKey = field.value;
+        field.value = "";
+        try {
+          await api("/api/v1/moderation/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ admin_key: adminKey })
+          });
+          await loadQueue();
+        } catch (error) {
+          showLogin(error.message);
+        }
+      };
+    }
+
+    async function loadQueue() {
+      shell('<section class="page"><div class="wrap moderation-wrap"><div class="panel">Загрузка очереди модерации…</div></div></section>');
+      try {
+        await api("/api/v1/moderation/session");
+        const data = await api("/api/v1/moderation/sellers?limit=100");
+        shell('<section class="page"><div class="wrap moderation-wrap"><div class="heading">' +
+          '<div><h1>Модерация продавцов</h1><p class="muted">Ручные решения сохраняются в истории и имеют приоритет над автоматической классификацией.</p></div>' +
+          '<button class="btn ghost" id="moderatorLogout" type="button">Завершить сессию</button></div>' +
+          '<div class="moderation-summary"><b>' + data.total + '</b><span>продавцов ожидают проверки</span></div>' +
+          '<div class="moderation-list" id="moderationList">' +
+          (data.items.length ? data.items.map((item) => {
+            const seller = item.seller || {};
+            const displayName = seller.legal_entity_name || seller.display_name || "Имя не указано";
+            const reasons = (seller.reasons || []).map((reason) => '<li>' + esc(reason) + '</li>').join("");
+            const activity = [
+              item.unique_properties_30d + " уникальных объектов за 30 дней",
+              item.unique_addresses_30d + " адресов",
+              item.unique_regions_30d + " регионов"
+            ].join(" · ");
+            const typeOptions = [
+              ["private_owner", "Частный собственник"],
+              ["agent", "Агент"],
+              ["agency", "Агентство"],
+              ["developer", "Застройщик"],
+              ["unknown", "Не определён"]
+            ].map(([value,label]) =>
+              '<option value="' + value + '"' + (seller.seller_type === value ? " selected" : "") + '>' + label + '</option>'
+            ).join("");
+            return '<article class="review-card" data-seller-id="' + esc(seller.id) + '">' +
+              '<div class="review-card-head"><div><h2>' + esc(displayName) + '</h2><p class="muted">' +
+              esc(seller.source || "Источник не указан") + (seller.source_account_id ? " · аккаунт " + esc(seller.source_account_id) : "") +
+              '</p></div><span class="seller-pill pending">Требуется проверка</span></div>' +
+              '<div class="review-metrics"><span>Автоклассификация: <b>' + esc(seller.seller_type || "unknown") + '</b></span>' +
+              '<span>Уверенность: <b>' + Math.round(Number(seller.confidence || 0) * 100) + '%</b></span>' +
+              '<span>' + esc(activity) + '</span></div>' +
+              (reasons ? '<div class="review-reasons"><b>Основания классификации</b><ul>' + reasons + '</ul></div>' : "") +
+              '<form class="review-form" data-id="' + esc(seller.id) + '">' +
+              '<label class="filter-field">Решение<select name="seller_type">' + typeOptions + '</select></label>' +
+              '<label class="filter-field">Кто проверил<input name="reviewed_by" value="Администратор Cobalt Realty" minlength="1" maxlength="160" required></label>' +
+              '<label class="filter-field review-note">Комментарий<textarea name="note" rows="2" maxlength="1000" placeholder="Кратко укажите, на чём основано решение"></textarea></label>' +
+              '<button class="btn" type="submit">Сохранить решение</button><span class="notice review-status" aria-live="polite"></span>' +
+              '</form></article>';
+          }).join("") : '<div class="empty"><b>Очередь пуста</b><p class="muted">Сейчас нет продавцов, ожидающих ручной проверки.</p></div>') +
+          '</div></div></section>');
+        document.getElementById("moderatorLogout").onclick = async () => {
+          try { await api("/api/v1/moderation/session", { method: "DELETE" }); } catch (error) {}
+          showLogin("");
+        };
+        document.querySelectorAll(".review-form").forEach((form) => {
+          form.onsubmit = async (event) => {
+            event.preventDefault();
+            const button = form.querySelector('button[type="submit"]');
+            const status = form.querySelector(".review-status");
+            const payload = Object.fromEntries(new FormData(form).entries());
+            button.disabled = true;
+            status.textContent = "Сохраняем…";
+            try {
+              await api("/api/v1/moderation/sellers/" + encodeURIComponent(form.dataset.id), {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+              });
+              status.textContent = "Решение сохранено";
+              await loadQueue();
+            } catch (error) {
+              status.textContent = error.message;
+              button.disabled = false;
+            }
+          };
+        });
+      } catch (error) {
+        if (error.status === 401) showLogin("Сессия истекла. Войдите снова.");
+        else showLogin(error.message);
+      }
+    }
+
+    try {
+      await api("/api/v1/moderation/session");
+      await loadQueue();
+    } catch (error) {
+      showLogin(error.status === 401 ? "" : error.message);
+    }
+  }
+
   async function nav() {
     try {
       await api("/api/v1/account/me");
@@ -458,6 +567,7 @@
   nav();
   if (path === "/login") renderAuth(false);
   else if (path === "/dashboard") dashboard();
+  else if (path === "/moderation") moderation();
   else if (path.indexOf("/listing/") === 0) detail(path.split("/").pop());
   else catalog();
 })();

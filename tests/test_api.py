@@ -467,6 +467,76 @@ def test_manual_seller_review_persists_across_future_ingestion(monkeypatch):
     assert cleared_queue.json()["total"] == 0
 
 
+def test_moderator_browser_session_is_http_only_and_can_review_seller(monkeypatch):
+    client.cookies.delete("cobalt_moderator")
+    monkeypatch.setenv("API_ADMIN_KEY", "moderation-test-secret")
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+
+    page = client.get("/moderation")
+    assert page.status_code == 200
+    assert "Модерация" in page.text
+
+    unauthenticated = client.get("/api/v1/moderation/sellers")
+    assert unauthenticated.status_code == 401
+
+    wrong_login = client.post("/api/v1/moderation/session", json={
+        "admin_key": "incorrect",
+    })
+    assert wrong_login.status_code == 401
+    assert "cobalt_moderator" not in client.cookies
+
+    login = client.post("/api/v1/moderation/session", json={
+        "admin_key": "moderation-test-secret",
+    })
+    assert login.status_code == 200, login.text
+    assert login.json()["authenticated"] is True
+    assert "cobalt_moderator" in client.cookies
+    set_cookie = login.headers.get("set-cookie", "").lower()
+    assert "httponly" in set_cookie
+    assert "samesite=strict" in set_cookie
+    assert "max-age=28800" in set_cookie
+
+    session = client.get("/api/v1/moderation/session")
+    assert session.status_code == 200
+
+    payload = listing_payload(source_listing_id="moderation-cookie-001")
+    payload["seller"] = {
+        "source_account_id": "moderation-cookie-seller",
+        "profile_name": "Профиль на проверку",
+    }
+    created = create_listing(payload)
+    assert created.status_code == 200, created.text
+    seller_id = created.json()["seller"]["id"]
+    assert created.json()["seller"]["needs_review"] is True
+
+    queue = client.get("/api/v1/moderation/sellers")
+    assert queue.status_code == 200, queue.text
+    assert queue.json()["total"] == 1
+    assert queue.json()["items"][0]["seller"]["id"] == seller_id
+
+    reviewed = client.patch(
+        "/api/v1/moderation/sellers/" + seller_id,
+        json={
+            "seller_type": "agency",
+            "reviewed_by": "Модератор",
+            "note": "Профиль подтверждает агентство",
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["seller_type"] == "agency"
+    assert reviewed.json()["is_manually_reviewed"] is True
+    assert reviewed.json()["manual_reviewed_by"] == "Модератор"
+
+    queue_after_review = client.get("/api/v1/moderation/sellers")
+    assert queue_after_review.status_code == 200
+    assert queue_after_review.json()["total"] == 0
+
+    logout = client.delete("/api/v1/moderation/session")
+    assert logout.status_code == 200
+    assert "cobalt_moderator" not in client.cookies
+    assert client.get("/api/v1/moderation/sellers").status_code == 401
+
+
 def test_wrong_admin_key_is_rejected(monkeypatch):
     monkeypatch.setenv("API_ADMIN_KEY", "correct-admin-key")
     response = client.get(
@@ -562,8 +632,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.9" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.9")
+    assert "/static/product.js?v=0.3.10" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.10")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -577,6 +647,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert 'name="district"' in browser_bundle.text
     assert 'name="min_area"' in browser_bundle.text
     assert 'name="rooms"' in browser_bundle.text
+    assert "Модерация продавцов" in browser_bundle.text
+    assert "/api/v1/moderation/session" in browser_bundle.text
 
     registered = client.post(
         "/api/v1/account/register",
