@@ -26,7 +26,9 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 
 The first source wave is fixed as: **Avito, Cian, Domclick, Youla and Yandex Realty**.
 
-The catalogue is connected to the existing listings database, but no marketplace source adapter or ingestion job is active yet. Deeper research found first-party frontend search interfaces suitable for technical feasibility testing on four sites, plus third-party data feeds. These are not all official, supported export APIs:
+The catalogue is connected to the existing listings database, but no marketplace source adapter or ingestion job is active yet. For Avito, the public frontend route `/web/1/js/items` is an internal endpoint (not an official public-marketplace API) and is protected by firewall/CAPTCHA; the reviewed Avito Terms of Use prohibit automated extraction/reuse of third-party listing content outside the normal interaction path. The official Business API is account-scoped and does not provide a documented whole-marketplace search/export. A third-party candidate, ApiAd (`GET /api/avito/search`, `GET /api/avito/ads`), does expose real Avito search/feed data but requires a provider API key; its price, data freshness SLA and downstream republication rights have not been verified. Therefore Avito stage 1 is **blocked pending a supported partner or licensed-provider acquisition route**. No real records have been imported, no paid provider has been connected, and no demo properties have been inserted.
+
+Deeper research also found candidate frontend search interfaces on other sites, which remain unverified and must not be used to bypass access controls:
 
 - **Avito:** candidate public frontend search endpoint `https://www.avito.ru/web/1/js/items` (GET), observed in an open-source monitor. Separate from Avito Business API, which is account-oriented.
 - **Cian:** candidate public frontend search endpoint `https://api.cian.ru/search-offers/v2/search-offers-desktop/` (POST JSON). This is a frontend search interface, not a documented redistribution contract.
@@ -84,7 +86,7 @@ The catalogue remains honest and empty until real source records are imported. N
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
 2. Finish the catalogue experience: richer filters, map, image gallery, seller/owner presentation and saved searches.
 3. Build the moderation workspace for classifying sellers and resolving duplicate properties.
-4. Run controlled read-only smoke tests for the four discovered frontend search interfaces, then implement the Avito connector first; resolve a self-operated Youla read path separately. Activate public re-display only after the required rights are checked.
+4. Resolve Avito's whole-marketplace data access through a supported partner agreement or a licensed provider that permits downstream re-display; then implement and test the first real Avito import. Do not bypass the internal endpoint's CAPTCHA/firewall.
 5. Add API usage analytics, quotas and account-level access controls.
 6. Plan migration from temporary Render Free PostgreSQL to an approved durable database. Do not upgrade to paid Render without explicit approval.
 
