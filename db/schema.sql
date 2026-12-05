@@ -118,3 +118,16 @@ CREATE TABLE seller_classification_evidence (
 );
 CREATE INDEX seller_evidence_seller_time_idx
     ON seller_classification_evidence(seller_entity_id, observed_at DESC);
+
+
+CREATE TABLE seller_activity_snapshots (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    seller_entity_id UUID NOT NULL REFERENCES seller_entities(id) ON DELETE CASCADE,
+    window_days INTEGER NOT NULL DEFAULT 30 CHECK (window_days IN (7, 30, 90)),
+    unique_properties INTEGER NOT NULL DEFAULT 0 CHECK (unique_properties >= 0),
+    unique_addresses INTEGER NOT NULL DEFAULT 0 CHECK (unique_addresses >= 0),
+    unique_regions INTEGER NOT NULL DEFAULT 0 CHECK (unique_regions >= 0),
+    measured_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX seller_activity_snapshots_lookup_idx
+    ON seller_activity_snapshots(seller_entity_id, window_days, measured_at DESC);
