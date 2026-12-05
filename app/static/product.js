@@ -760,9 +760,19 @@
           e.preventDefault();
           const fileInput=form.elements.namedItem("xml_file");
           const file=fileInput.files&&fileInput.files[0];
-          const source=form.elements.namedItem("source").value;
+          const sourceInput=form.elements.namedItem("source");
+          const source=sourceInput.value;
           const out=form.querySelector(".feed-run-result");
           const previewButton=form.querySelector("button[type=submit]");
+          const invalidatePreview=()=>{
+            const confirmButton=out.querySelector(".yrl-confirm-import");
+            if(confirmButton){
+              confirmButton.remove();
+              out.insertAdjacentHTML("beforeend",'<div class="notice">Файл или площадка изменились. Проверьте файл заново.</div>');
+            }
+          };
+          fileInput.addEventListener("change",invalidatePreview);
+          sourceInput.addEventListener("change",invalidatePreview);
           if(!file){out.textContent="Выберите XML-файл партнёра.";return}
           if(file.size>5*1024*1024){out.textContent="Файл превышает лимит 5 МиБ.";return}
           previewButton.disabled=true;
@@ -772,6 +782,11 @@
             const preview=await api("/api/v1/moderation/feeds/"+encodeURIComponent(form.dataset.feedId)+"/runs/yrl/preview",{
               method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source,xml})
             });
+            const currentFile=fileInput.files&&fileInput.files[0];
+            if(currentFile!==file || sourceInput.value!==source){
+              out.textContent="Файл или площадка изменились во время проверки. Запустите предпросмотр заново.";
+              return;
+            }
             const rows=(preview.items||[]).map(item=>{
               const address=[item.city,item.street,item.house_number,item.unit_number].filter(Boolean).join(", ");
               const details=[item.area_total_m2?item.area_total_m2+" м²":"",item.rooms?item.rooms+" комн.":""].filter(Boolean).join(" · ");
@@ -781,9 +796,14 @@
             out.innerHTML='<div class="feed-stats"><span>В файле: <b>'+esc(preview.total_offers)+'</b></span><span>Корректных: <b>'+esc(preview.valid_count)+'</b></span><span>Отклонено: <b>'+esc(preview.rejected_count)+'</b></span></div>'+(rows?'<div class="feed-history">'+rows+'</div>':"")+(rowErrors?'<ul class="feed-history-errors">'+rowErrors+'</ul>':"")+(preview.valid_count?'<p class="feed-hint">Предпросмотр ничего не записал. Импорт будет выполнен только после отдельного подтверждения.</p>':'<div class="notice">Нет корректных объявлений для импорта.</div>');
             if(preview.valid_count>0){
               const confirmButton=document.createElement("button");
-              confirmButton.type="button";confirmButton.className="btn";
+              confirmButton.type="button";confirmButton.className="btn yrl-confirm-import";
               confirmButton.textContent="Подтвердить импорт "+preview.valid_count+" объявлений";
               confirmButton.onclick=async()=>{
+                const currentFile=fileInput.files&&fileInput.files[0];
+                if(currentFile!==file || sourceInput.value!==source){
+                  invalidatePreview();
+                  return;
+                }
                 confirmButton.disabled=true;previewButton.disabled=true;
                 try{
                   const result=await api("/api/v1/moderation/feeds/"+encodeURIComponent(form.dataset.feedId)+"/runs/yrl",{
