@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.1-dev — first Avito HTML search importer committed; CI: 44 passed; live source import not yet verified  
+**Checkpoint:** 0.3.2-dev — Avito HTML parser regression fixed; CI run 47502688830 passed; live import not yet verified  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -33,25 +33,26 @@ A conservative Avito HTML search-page importer exists in `app/sources/avito.py`.
 - Extracts listing IDs, source URLs, titles, prices, address text, description snippets and publicly present photo references from result-card HTML.
 - Normalizes only records with a stable Avito ID, original Avito URL and unambiguous numeric price; unknown property fields stay empty rather than being guessed.
 - Writes through existing idempotent Cobalt persistence, including price-history and first/last-seen updates.
-- The one-shot import is opt-in via `AVITO_IMPORT_ON_STARTUP=true`; default is off. Render's value was explicitly set back to `false` after the one-time probe attempt.
+- The one-shot import is opt-in via `AVITO_IMPORT_ON_STARTUP=true`; default is off. A controlled one-time probe deployment was attempted and the flag was returned to `false`. Render application logs did not show an importer result, so the actual outcome could not be confirmed.
 - The import now runs in a daemon background thread so a slow source request cannot hold FastAPI application startup.
 
 ### Part 1 of 5 — checkpoint
 
 - Implemented: one-page request, robots gate, HTML parser, normalizer and database persistence hook.
-- Added five parser/normalization tests; all CI tests pass.
-- Not yet verified: a successful live Avito response from Render and a non-zero import of real Avito listings. No demo records were inserted.
+- Added parser/normalization regression coverage, including two adjacent listing cards containing `<img>` void elements; CI run 47502688830 completed successfully.
+- Not yet verified: a successful live Avito response from Render and a non-zero import of real Avito listings. The controlled one-time probe did not produce observable `AVITO_*` output in Render logs. No demo records were inserted.
 - Not yet implemented: pagination across result pages, detailed-card enrichment, daily price/status checks and a recurring scheduler.
 
-The prior live startup did not produce a confirmed importer result in the available logs. Treat the Avito source as **not yet connected** until a Render log confirms the number of real records created or updated.
+The one-time probe produced no observable `AVITO_*` result line in Render logs. The environment flag has been returned to `false`. Treat the Avito source as **not yet connected** until a log confirms the number of real records created or updated. The Render PostgreSQL external IP allowlist is intentionally empty; no change was made to open it for an external database query.
 
 
 ## Verification completed
 
 - GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47497692848 completed successfully: **39 passed**, 5 warnings.
-- Latest Avito-import code commit `fbf3e6a0fde69d4f581276e184a5fcbf0801ac0e` passed GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47502292026: **44 passed**, 5 warnings.
-- Avito importer implementation commits: `0ce93ec` (adapter), `e6db8dd` (nested HTML parser fix), `30c7974` (startup flag diagnostics), `fbf3e6a` (run import in background).
-- Render currently has `AVITO_IMPORT_ON_STARTUP=false`. The environment-update deployment for commit `30c7974` reached `live`; the newer code commit `fbf3e6a` was queued/building when this checkpoint was written. No confirmed live Avito records have been imported.
+- Avito HTML parser fix commit `0aa664d1e4aaf972fe31956ed81c5658675ef38d` passed GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47502688830.
+- Parser fix: HTML void elements such as `img` are no longer left on the card stack; a regression test checks that adjacent cards with images remain separate.
+- Render code deployment for `0aa664d` reached `live` as deployment `dep-dc9t9acipgvc739nph3g`. A controlled startup probe was attempted with the environment flag temporarily enabled. A follow-up deployment returned it to `false` and reached `live` as `dep-dc9tb3uk1f9s7382o200`.
+- Render logs did not expose the `AVITO_*` importer diagnostics; therefore the probe's HTTP result and any imported row count remain unverified. The PostgreSQL IP allowlist remains empty and was not changed. No confirmed live Avito records have been imported.
 - Render deployment `dep-dc9sdtcs728c738a3gn0` for commit `390d00b8fcc3e17333e825dd3019d6661d6faeac` reached `live`.
 - Render startup logs confirm PostgreSQL (`PostgresqlImpl`) and successful Alembic upgrade `20261205_0003 -> 20261205_0004`.
 - CI exercises registration, login, session cookies, API-key generation, protected external listing reads, key revocation, and logout on an isolated test database.

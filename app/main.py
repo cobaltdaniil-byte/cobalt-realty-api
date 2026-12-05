@@ -48,24 +48,35 @@ def _run_avito_import_once() -> None:
     try:
         with SessionLocal() as avito_db:
             avito_result = import_avito_search_page(avito_db, AvitoSearchConfig.from_env())
-        logger.info(
-            "AVITO_ONE_SHOT_IMPORT status=%s found=%s created=%s updated=%s skipped=%s rejected=%s url=%s",
-            avito_result.get("status"),
-            avito_result.get("found", 0),
-            avito_result.get("created", 0),
-            avito_result.get("updated", 0),
-            avito_result.get("skipped", 0),
-            avito_result.get("rejected", 0),
-            avito_result.get("search_url"),
+        message = (
+            "AVITO_ONE_SHOT_IMPORT status={status} found={found} created={created} "
+            "updated={updated} skipped={skipped} rejected={rejected} url={url}"
+        ).format(
+            status=avito_result.get("status"),
+            found=avito_result.get("found", 0),
+            created=avito_result.get("created", 0),
+            updated=avito_result.get("updated", 0),
+            skipped=avito_result.get("skipped", 0),
+            rejected=avito_result.get("rejected", 0),
+            url=avito_result.get("search_url"),
         )
+        logger.info(message)
+        print(message, flush=True)
     except AvitoSourceError as exc:
-        logger.warning(
-            "AVITO_ONE_SHOT_IMPORT status=%s http_status=%s message=%s",
-            exc.kind, exc.status_code, str(exc),
-        )
+        message = (
+            "AVITO_ONE_SHOT_IMPORT status={status} http_status={http_status} message={message}"
+        ).format(status=exc.kind, http_status=exc.status_code, message=str(exc))
+        logger.warning(message)
+        print(message, flush=True)
     except Exception:
         # Never let a marketplace outage interrupt the public catalog.
         logger.exception("AVITO_ONE_SHOT_IMPORT failed")
+        print(
+            "AVITO_ONE_SHOT_IMPORT status=failed exception={}".format(
+                type(__import__("sys").exc_info()[1]).__name__
+            ),
+            flush=True,
+        )
 
 
 @asynccontextmanager
@@ -74,6 +85,7 @@ async def lifespan(_: FastAPI):
     init_db()
     avito_import_enabled = os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true"
     logger.warning("AVITO_IMPORT_STARTUP_FLAG enabled=%s", avito_import_enabled)
+    print("AVITO_IMPORT_STARTUP_FLAG enabled={}".format(avito_import_enabled), flush=True)
     if avito_import_enabled:
         worker = threading.Thread(
             target=_run_avito_import_once,
@@ -82,6 +94,7 @@ async def lifespan(_: FastAPI):
         )
         worker.start()
         logger.warning("AVITO_ONE_SHOT_IMPORT scheduled_in_background=true")
+        print("AVITO_ONE_SHOT_IMPORT scheduled_in_background=true", flush=True)
     if os.getenv("RUN_RUNTIME_SMOKE_TEST", "").strip().lower() == "true":
         try:
             _RUNTIME_SMOKE_TEST_RESULT = run_runtime_smoke_test()
