@@ -51,6 +51,64 @@ References:
 - Independent 2026 review of clauses 6.4, 6.6 and 6.8: https://claudebase.ru/stati/parser-avito-claude-code/
 - ApiAd API docs: https://apiad.ru/
 
+## Metrapi architecture reconstruction (public evidence)
+
+**Checked:** 2026-12-05. This section separates what Metrapi states publicly from engineering inferences. Its private source code and exact source requests are not published in the reviewed materials.
+
+### What Metrapi explicitly discloses
+
+1. **The collection is automated from public source websites.** Its offer says listings are automatically collected from public, generally accessible sources. The service states that it stores the original source link for every listing.
+2. **It has a source discovery/search stage.** Its API describes regional "crawl zones": a city plus nearby settlements or an entire subject. The /v1/cities directory of crawl zones and active counts is refreshed hourly.
+3. **It has a separate detail-page refresh stage.** POST /v1/item/{source}/{source_id}/refresh explicitly reopens the original listing page and reparses property areas, house features, amenities, photos, description, seller and dates. The docs say ordinary feed refresh does not necessarily reparse every stored listing page.
+4. **It monitors source visibility.** last_seen is advanced when a source displays the ad in search results or the listing card confirms it is still live. The API exposes delisting and relisting as separate events.
+5. **It checks Avito prices daily.** The 24 Oct changelog says Avito price changes are detected during daily validity checks and written to the current price, previous price and price history.
+6. **It uses source-specific extraction paths.** The 2 Dec changelog adds description_source for Yandex Realty: feed means the search results, card means the listing card. This is direct evidence that the collector can use different representations depending on the source/field.
+7. **It normalizes and deduplicates after collection.** A stable group_id links advertisements for one property across sources; group_spread_m measures the distance between the most distant coordinates in a group. It has separate change streams for new records/price changes and for delisted/relisted ads.
+8. **It enriches geography.** Its public docs describe address/municipality classification using the Russian address registry (ГАР), and OpenStreetMap boundary data where available.
+
+### What can be inferred, but is not confirmed
+
+The public evidence is consistent with a source-specific crawler pipeline:
+- scheduled searches for source × crawl zone × property category × sale/rent;
+- pagination through result pages to discover source IDs and listing URLs;
+- a queue that fetches full listing cards for new or incomplete records;
+- a normalizer that maps each site's vocabulary into a common property schema;
+- periodic revisit/validity checks, with daily price refresh for Avito;
+- cross-source object resolution and event generation.
+
+This is an engineering reconstruction, not proof of the exact URLs, browser stack, network routing, crawl frequency, or whether Metrapi has private permissions/arrangements. The public docs do not disclose their internal endpoint list, parser source code, infrastructure, proxy configuration or any anti-bot method. We must not claim that they use the exact candidate Avito/Cian/Domclick endpoints listed elsewhere in this document.
+
+### What this means for Cobalt Realty
+
+The core lesson is that the product is built around a **continuous ingestion pipeline**, not a one-off API call and not a static XML upload:
+- discover IDs/URLs from source search;
+- fetch and normalize details;
+- persist the original source identity and URL;
+- keep a source-observation timeline (first_seen, last_seen);
+- track price history and delisted/relisted states;
+- deduplicate property objects across sources;
+- expose a stable internal API to the catalogue and customer integrations.
+
+Cobalt already has source_listings, property_objects, listing_price_history, source IDs/URLs, first/last-seen and removal fields, idempotent batch ingest, plus conservative canonical matching. The missing layer is the source-specific discovery/detail workers and their scheduler/queues.
+
+### Avito first-wave engineering plan (no paid aggregators)
+
+1. Start with one narrow public real-estate search query and inspect only the ordinary response returned to a normal unauthenticated visitor. Verify that the response contains genuine listing IDs, canonical URLs and pagination.
+2. If the source returns a normal public response, design a conservative source adapter around that response contract, with a low request rate, explicit attribution and a stop-on-challenge policy.
+3. Fetch listing detail pages only through the ordinary publicly available page route; parse source fields and record what is absent rather than guessing.
+4. Add daily source-observation checks, price history and conservative removal detection. Missing from one page is not sufficient to mark a listing removed.
+5. Never add cookies from other users, spoof browser/TLS fingerprints, rotate proxies to evade blocks, solve CAPTCHAs, reuse signed tokens or bypass access gates.
+6. Before publishing copied descriptions, photos or personal data in a competing public catalog, verify the applicable source terms and rights. Metrapi's claim that it collects public data does not by itself establish the rights basis for Cobalt to republish that content.
+
+**Important:** a direct HTTP request from the current research container could not resolve www.avito.ru (DNS resolution failure). Therefore we have not yet performed a live Avito smoke test from Cobalt's Render service, and no real Avito listing has been imported.
+
+### Public Metrapi references reviewed
+
+- API documentation and refresh endpoint: https://metrapi.ru/api-docs.html
+- Public offer describing automated collection: https://metrapi.ru/offer.html
+- Main page describing source coverage and freshness: https://metrapi.ru/
+- Public changelog entries are embedded in the API docs (Avito daily validity/price refresh 24 Oct 2026; Yandex description source 2 Dec 2026; crawl zones updated hourly).
+
 ## Candidate source-native/frontend interfaces
 
 These are observed public frontend routes or page data structures, not guaranteed supported developer APIs. Their purpose here is to identify technical entry points for controlled, read-only smoke tests.

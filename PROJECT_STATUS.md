@@ -44,6 +44,12 @@ Deeper research also found candidate frontend search interfaces on other sites, 
 
 The technical references, endpoints and limitations are maintained in `docs/SOURCE_INTEGRATION_RESEARCH.md`. These findings are leads for controlled live smoke tests, not claims that adapters already exist or that the endpoints are guaranteed stable. Public visibility or a reachable frontend endpoint does not by itself grant rights to republish photos, descriptions, contact details or personal data. Do not bypass login, CAPTCHA, signed access gates, rate limits or other technical controls. Do not use Metrapi, InPars, Rest-App or ADS-API as Cobalt's production source unless a separate data licence explicitly permits the intended use.
 
+### What we learned from Metrapi's public documentation
+
+Metrapi states that it automatically collects public-source listings. Its public API reveals a pipeline with separate search/discovery and detail refresh stages: its item-refresh endpoint reopens the original listing page; last_seen is refreshed when a listing reappears in search or the card confirms it is live; its 24 Oct changelog says Avito prices are refreshed during daily validity checks; Yandex description provenance distinguishes search feed from card. The service also exposes crawl zones, price history, delisted/relisted event feeds, and stable cross-source duplicate groups.
+
+This strongly supports a source-specific, continuously scheduled crawler architecture. It does not disclose Metrapi's exact internal URLs, infrastructure, anti-bot methods or permissions. Cobalt's own missing layer is the discovery/detail worker + scheduler; database normalization, history, source IDs, upsert and conservative dedupe already exist. Full reconstruction and citations: docs/SOURCE_INTEGRATION_RESEARCH.md.
+
 The catalogue remains honest and empty until real source records are imported. No synthetic demonstration listings are to be inserted.
 
 ## Verification completed
