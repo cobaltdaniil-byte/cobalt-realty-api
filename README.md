@@ -111,4 +111,4 @@ This repository does not scrape any marketplace by default. Source integrations 
 
 ## Checkpoint
 
-Persistent CRUD/search, price history and versioned Alembic migrations are implemented. The Render test deployment has no PostgreSQL database or write key configured yet. Source adapters, ingestion workers, production API-key provisioning and production VPS deployment remain future milestones.
+Persistent CRUD/search, price history, seller review and versioned Alembic migrations are implemented. The Render test service is connected to a temporary Free PostgreSQL 18 instance in Frankfurt and has test-only write/admin secrets configured. The free database expires on 2027-01-04 and has no built-in backups; do not use it as permanent production storage. Source adapters, ingestion workers, production credentials and production VPS deployment remain future milestones.
