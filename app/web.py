@@ -316,13 +316,23 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 .seller-pill.verified{background:#e7f7ef;color:#087b52}.seller-pill.pending{background:#fff5df;color:#946200}
 .history-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:9px 0;font-size:13px}
 .history-row:first-of-type{margin-top:10px}.history-row span{color:var(--muted)}.description-text{white-space:pre-line}
+.moderation-wrap{max-width:980px}.moderation-summary{display:flex;align-items:baseline;gap:10px;padding:14px 18px;background:#eef3fb;border-radius:12px;margin:18px 0 22px}
+.moderation-summary b{font-size:26px}.moderation-summary span{font-size:13px;color:var(--muted)}
+.moderation-list{display:grid;gap:16px}.review-card{padding:20px;background:white;border:1px solid var(--line);border-radius:15px}
+.review-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.review-card-head h2{font-size:20px;margin:0}
+.review-card-head p{margin:4px 0 0;font-size:13px}.review-metrics{display:flex;flex-wrap:wrap;gap:8px 18px;margin:15px 0;font-size:12px;color:var(--muted)}
+.review-reasons{padding:12px 14px;background:#f6f8fb;border-radius:10px;font-size:13px}.review-reasons ul{margin:6px 0 0;padding-left:18px}
+.review-form{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px;align-items:end}
+.review-form .review-note{grid-column:1/-1}.review-form .review-note textarea{border:1px solid #dfe5ee;border-radius:9px;padding:11px 12px;font:inherit;resize:vertical}
+.review-form button{justify-self:start}.review-status{font-size:12px}
+@media(max-width:580px){.review-form{grid-template-columns:1fr}.review-form .review-note{grid-column:auto}.review-card-head{flex-direction:column}}
 @media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.search{grid-template-columns:1fr 1fr}.filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.detailgrid{grid-template-columns:1fr}}
 @media(max-width:580px){.nav{padding:14px 16px}.links{gap:10px;font-size:12px}.wrap{padding:0 16px}.hero{padding:42px 0}.search,.grid,.filter-grid{grid-template-columns:1fr}.cover{height:220px}.filter-bottom{align-items:flex-start;flex-direction:column}.filter-actions{width:100%}.filter-actions .btn{flex:1}.saved-search{align-items:flex-start;flex-direction:column;width:100%}}
 </style></head>
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
-<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
+<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.9"></script></body></html>"""
+<script src="/static/product.js?v=0.3.10"></script></body></html>"""
 
 
 def register_web_routes(app: FastAPI) -> None:
