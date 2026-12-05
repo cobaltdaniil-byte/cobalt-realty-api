@@ -24,35 +24,41 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 
 ## Avito connector — first implementation slice
 
-A conservative Avito HTML search-page importer exists in `app/sources/avito.py`.
+A conservative Avito public-search importer exists in `app/sources/avito.py`. It supports two ordinary public response formats: HTML result pages and RSS/Atom feeds.
 
-- Makes one ordinary HTTPS GET to a configurable public Avito search page (default: Ufa apartments for sale).
-- Checks `robots.txt` before requesting the page and identifies itself with a Cobalt crawler User-Agent.
-- Does not use cookies, proxies, browser/TLS impersonation, fingerprint spoofing, CAPTCHA solvers, retries or challenge bypass.
-- Stops on a robots denial, HTTP 403/429/439, challenge page, network error, unexpected content type or oversized response.
-- Extracts listing IDs, source URLs, titles, prices, address text, description snippets and publicly present photo references from result-card HTML.
-- Normalizes only records with a stable Avito ID, original Avito URL and unambiguous numeric price; unknown property fields stay empty rather than being guessed.
+- HTML mode: one standard HTTPS GET to a configurable public Avito search page (default: Ufa apartments for sale).
+- RSS mode: enabled by setting `AVITO_SEARCH_URL` to a URL containing `format=rss` or a path containing `/rss/`; uses a standard HTTPS GET and accepts only XML/RSS/Atom responses.
+- Both modes check `robots.txt` before making the request and identify themselves with a Cobalt crawler User-Agent.
+- Neither mode uses cookies, proxies, browser/TLS impersonation, fingerprint spoofing, CAPTCHA solvers, retries or challenge bypass.
+- Both modes stop on robots denial, HTTP 403/429/439, challenge page, network error, unexpected content type or oversized response.
+- HTML mode extracts Avito result-card IDs, source URLs, titles, prices, address text, description snippets and publicly present photo references.
+- RSS/Atom mode extracts entry IDs, Avito canonical links, titles, explicit or description-derived prices, address/seller fields when present and images when present.
+- Normalization requires a stable Avito ID, an Avito source URL and an unambiguous numeric price; unknown property fields stay empty rather than being guessed.
 - Writes through existing idempotent Cobalt persistence, including price-history and first/last-seen updates.
-- The one-shot import is opt-in via `AVITO_IMPORT_ON_STARTUP=true`; default is off. A controlled one-time probe deployment was attempted and the flag was returned to `false`. Render application logs did not show an importer result, so the actual outcome could not be confirmed.
-- The import now runs in a daemon background thread so a slow source request cannot hold FastAPI application startup.
+- The one-shot import is opt-in via `AVITO_IMPORT_ON_STARTUP=true`; default is off. A successful/failed one-shot result is printed to stdout for visible Render diagnostics.
+- The import runs in a daemon background thread so a slow source request cannot hold FastAPI application startup.
 
 ### Part 1 of 5 — checkpoint
 
-- Implemented: one-page request, robots gate, HTML parser, normalizer and database persistence hook.
-- Added parser/normalization regression coverage, including two adjacent listing cards containing `<img>` void elements; CI run 47502688830 completed successfully.
-- Not yet verified: a successful live Avito response from Render and a non-zero import of real Avito listings. The controlled one-time probe did not produce observable `AVITO_*` output in Render logs. No demo records were inserted.
-- Not yet implemented: pagination across result pages, detailed-card enrichment, daily price/status checks and a recurring scheduler.
+- Implemented: HTML request and parser, RSS/Atom request and parser, robots gate, normalizer and database persistence hook.
+- Regression tests cover multiple adjacent HTML cards containing void image tags and RSS extraction/normalization, malformed RSS and rejection of non-Avito links.
+- GitHub Actions run 47503943577 for commit `dbbe7e8f15992e3bdd237ea76787197e4b3561f5` completed successfully: **48 passed, 5 warnings**.
+- A real ordinary HTML search request from Render was executed on 2026-12-05 at 09:17:44 UTC. Avito returned **HTTP 429**. The importer correctly stopped; zero real Avito records were imported.
+- After that probe, `AVITO_IMPORT_ON_STARTUP` was restored to `false`; Render deployment `dep-dc9tdhvlk1mc738dlm40` reached `live`, and its startup log confirmed `enabled=False`.
+- RSS is a candidate based on third-party references to Avito RSS URLs; official current documentation and live endpoint behavior are not yet independently verified. The RSS parser code is ready for a single controlled live check, but no RSS probe or successful import has been confirmed yet.
+- No demo records were inserted.
 
-The one-time probe produced no observable `AVITO_*` result line in Render logs. The environment flag has been returned to `false`. Treat the Avito source as **not yet connected** until a log confirms the number of real records created or updated. The Render PostgreSQL external IP allowlist is intentionally empty; no change was made to open it for an external database query.
-
+Not yet implemented: pagination across result pages, detailed-card enrichment, daily price/status checks and a recurring scheduler. No RSS endpoint is considered connected until a Render log confirms a successful XML response and at least one valid real Avito listing imported into PostgreSQL.
 
 ## Verification completed
 
 - GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47497692848 completed successfully: **39 passed**, 5 warnings.
-- Avito HTML parser fix commit `0aa664d1e4aaf972fe31956ed81c5658675ef38d` passed GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47502688830.
-- Parser fix: HTML void elements such as `img` are no longer left on the card stack; a regression test checks that adjacent cards with images remain separate.
-- Render code deployment for `0aa664d` reached `live` as deployment `dep-dc9t9acipgvc739nph3g`. A controlled startup probe was attempted with the environment flag temporarily enabled. A follow-up deployment returned it to `false` and reached `live` as `dep-dc9tb3uk1f9s7382o200`.
-- Render logs did not expose the `AVITO_*` importer diagnostics; therefore the probe's HTTP result and any imported row count remain unverified. The PostgreSQL IP allowlist remains empty and was not changed. No confirmed live Avito records have been imported.
+- Avito HTML parser regression fix commit `0aa664d1e4aaf972fe31956ed81c5658675ef38d` passed CI run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47502688830.
+- Explicit importer stdout diagnostics were added in commit `b8becd5b162f8ef757eca98808deb53b1ac20772`; CI run 47503216730 passed (45 passed, 5 warnings).
+- A controlled HTML import probe from Render returned HTTP 429 at 2026-12-05 09:17:44 UTC; no listing records were imported. The one-shot flag was restored to `false`; the safe Render deployment `dep-dc9tdhvlk1mc738dlm40` reached `live` and confirmed `enabled=False`.
+- RSS/Atom parser and conservative RSS request mode were added in commits `c5704d6`, `4c36555`, `016647c` and `dbbe7e8`. Final CI run 47503943577 passed: **48 passed, 5 warnings**.
+- The RSS endpoint is not yet live-verified. Render must deploy the tested RSS-capable code before the controlled RSS probe. No actual Avito listing has been imported yet.
+- Render PostgreSQL external IP allowlist remains empty; it was not opened for external inspection. No paid resources were created.
 - Render deployment `dep-dc9sdtcs728c738a3gn0` for commit `390d00b8fcc3e17333e825dd3019d6661d6faeac` reached `live`.
 - Render startup logs confirm PostgreSQL (`PostgresqlImpl`) and successful Alembic upgrade `20261205_0003 -> 20261205_0004`.
 - CI exercises registration, login, session cookies, API-key generation, protected external listing reads, key revocation, and logout on an isolated test database.
