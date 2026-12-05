@@ -109,7 +109,7 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["service"] == "cobalt-realty-api"
-    assert response.json()["version"] == "0.2.5"
+    assert response.json()["version"] == "0.2.6"
 
 
 def test_validate_endpoint_accepts_house_rent():
@@ -500,3 +500,54 @@ def test_database_persistence_smoke_test_reopens_session_and_cleans_temporary_ro
     assert result["strict_owner_filter"] is True
     assert result["manual_review_persists"] is True
     assert result["temporary_records_cleaned"] is True
+
+
+
+def test_batch_ingestion_is_idempotent_and_records_price_history(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    first = listing_payload(source_listing_id="avito-batch-001")
+    second = listing_payload(
+        source_listing_id="avito-batch-002",
+        unit_number="18",
+    )
+    changed_first = {**first, "price": 9_900_000}
+
+    response = client.post(
+        "/api/v1/listings/batch",
+        json={"items": [first, second, changed_first]},
+        headers={"X-API-Key": "test-write-key"},
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["total"] == 3
+    assert result["created"] == 2
+    assert result["updated"] == 1
+    assert result["rejected"] == 0
+    assert [item["action"] for item in result["items"]] == [
+        "created",
+        "created",
+        "updated",
+    ]
+
+    first_listing = result["items"][0]["listing"]
+    last_listing = result["items"][2]["listing"]
+    assert first_listing["id"] == last_listing["id"]
+    assert first_listing["price"] == 10_000_000
+    assert last_listing["price"] == 9_900_000
+    assert len(last_listing["price_history"]) == 2
+
+    search = client.get("/api/v1/listings", params={"limit": 10})
+    assert search.status_code == 200, search.text
+    assert search.json()["total"] == 2
+
+
+def test_batch_ingestion_requires_source_listing_ids(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    payload = listing_payload()
+    payload.pop("source_listing_id")
+    response = client.post(
+        "/api/v1/listings/batch",
+        json={"items": [payload]},
+        headers={"X-API-Key": "test-write-key"},
+    )
+    assert response.status_code == 422

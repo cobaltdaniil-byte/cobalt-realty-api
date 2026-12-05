@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cobalt-realty-api"
-version = "0.2.5"
+version = "0.2.6"
 description = "Independent real-estate data API and seller classification for Cobalt Inc"
 requires-python = ">=3.11"
 dependencies = [

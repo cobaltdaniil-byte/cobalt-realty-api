@@ -19,6 +19,8 @@ from app.persistence import create_or_update_listing, listing_to_dict, save_sell
 from app.smoke_test import run_database_persistence_smoke_test, run_runtime_smoke_test
 from app.schemas import (
     APIHealth,
+    ListingBatchRequest,
+    ListingBatchResponse,
     ListingCreateRequest,
     ListingResponse,
     ListingSearchResponse,
@@ -62,7 +64,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Cobalt Realty API",
-    version="0.2.5",
+    version="0.2.6",
     description=(
         "Independent Cobalt Inc real-estate API. Includes explainable seller "
         "classification, persistent listings, price history and owner-only search."
@@ -101,7 +103,7 @@ def require_admin_key(
 
 @app.get("/health", response_model=APIHealth, tags=["system"])
 def health() -> APIHealth:
-    return APIHealth(version="0.2.5")
+    return APIHealth(version="0.2.6")
 
 
 @app.get("/health/ready", tags=["system"])
@@ -127,7 +129,7 @@ def runtime_self_test_health(db: Session = Depends(get_db)) -> dict:
     return {
         "status": "ok",
         "service": "cobalt-realty-api",
-        "version": "0.2.5",
+        "version": "0.2.6",
         "database": "ok",
         "database_engine": db.get_bind().dialect.name,
         "runtime_smoke_test": _RUNTIME_SMOKE_TEST_RESULT,
@@ -169,6 +171,72 @@ def upsert_listing(
         db.rollback()
         raise
     return listing_to_dict(db, listing)
+
+
+
+
+@app.post(
+    "/api/v1/listings/batch",
+    response_model=ListingBatchResponse,
+    tags=["listings"],
+    dependencies=[Depends(require_write_key)],
+)
+def batch_upsert_listings(
+    payload: ListingBatchRequest,
+    db: Session = Depends(get_db),
+) -> ListingBatchResponse:
+    """Upsert up to 100 source ads. Each item commits independently."""
+    results = []
+    created = 0
+    updated = 0
+    rejected = 0
+
+    for index, item in enumerate(payload.items):
+        action = "created"
+        try:
+            existing = (
+                db.query(SourceListing)
+                .filter(
+                    SourceListing.source == item.source,
+                    SourceListing.source_listing_id == item.source_listing_id,
+                )
+                .one_or_none()
+            )
+            action = "updated" if existing is not None else "created"
+            listing = create_or_update_listing(db, item)
+            results.append({
+                "index": index,
+                "action": action,
+                "listing": listing_to_dict(db, listing),
+                "error": None,
+            })
+            if action == "created":
+                created += 1
+            else:
+                updated += 1
+        except Exception:
+            db.rollback()
+            rejected += 1
+            logger.exception(
+                "Batch listing ingestion failed (index=%s, source=%s, source_listing_id=%s)",
+                index,
+                item.source,
+                item.source_listing_id,
+            )
+            results.append({
+                "index": index,
+                "action": "rejected",
+                "listing": None,
+                "error": "Listing could not be processed. Check the source payload and retry.",
+            })
+
+    return ListingBatchResponse(
+        total=len(payload.items),
+        created=created,
+        updated=updated,
+        rejected=rejected,
+        items=results,
+    )
 
 
 @app.get(

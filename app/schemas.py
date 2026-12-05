@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -148,7 +148,7 @@ class ListingValidateRequest(BaseModel):
 class APIHealth(BaseModel):
     status: str = "ok"
     service: str = "cobalt-realty-api"
-    version: str = "0.2.5"
+    version: str = "0.2.6"
 
 
 class ListingValidationResult(BaseModel):
@@ -267,6 +267,35 @@ class ListingResponse(BaseModel):
     first_seen_at: datetime
     last_seen_at: datetime
     price_history: list[PriceHistoryItem] = Field(default_factory=list)
+
+
+class ListingBatchRequest(BaseModel):
+    """A bounded feed batch. Each item needs a stable source ID for idempotency."""
+    items: list[ListingCreateRequest] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def require_source_listing_ids(self) -> "ListingBatchRequest":
+        missing = [index for index, item in enumerate(self.items) if not item.source_listing_id]
+        if missing:
+            raise ValueError(
+                "Every batch item must include source_listing_id for safe idempotent ingestion."
+            )
+        return self
+
+
+class ListingBatchItemResult(BaseModel):
+    index: int
+    action: Literal["created", "updated", "rejected"]
+    listing: ListingResponse | None = None
+    error: str | None = None
+
+
+class ListingBatchResponse(BaseModel):
+    total: int
+    created: int
+    updated: int
+    rejected: int
+    items: list[ListingBatchItemResult]
 
 
 class ListingSearchResponse(BaseModel):
