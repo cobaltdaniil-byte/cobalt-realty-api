@@ -109,7 +109,7 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["service"] == "cobalt-realty-api"
-    assert response.json()["version"] == "0.2.0"
+    assert response.json()["version"] == "0.2.1"
 
 
 def test_validate_endpoint_accepts_house_rent():

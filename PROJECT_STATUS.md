@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.2.1 — safer cross-source property matching  
+**Checkpoint:** 0.2.1 — persistent listing API and safer object matching  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -14,60 +14,61 @@
 | Land plots | Yes | No |
 | Commercial property | Yes | Yes |
 
-## Implemented and committed
+## Implemented
 
-- FastAPI application with `/health` and database readiness endpoint `/health/ready`.
-- SQLAlchemy persistence models for sellers, canonical property objects, source listings, price history, seller-classification evidence and 30-day seller activity snapshots.
-- PostgreSQL connection support through `DATABASE_URL` using psycopg 3; SQLite file fallback for local development.
-- `POST /api/v1/listings`: create or update source listings; idempotency key is `(source, source_listing_id)`.
-- `GET /api/v1/listings`: filters by category, deal, city, status and price, pagination, seller type and strict `private_owner_only`.
+- FastAPI app with `/health` and database readiness endpoint `/health/ready`.
+- SQLAlchemy persistence for sellers, canonical property objects, source listings, price history, seller-classification evidence and 30-day activity snapshots.
+- PostgreSQL connection support through `DATABASE_URL` / psycopg 3 and SQLite fallback for local development.
+- `POST /api/v1/listings`: create/update a source listing, idempotent on `(source, source_listing_id)`.
+- `GET /api/v1/listings`: category, deal, city, status, price, seller and pagination filters.
+- Strict `private_owner_only` filter: only classifier-confirmed `private_owner` records with `needs_review=false`.
 - `GET /api/v1/listings/{id}`: listing, property/seller details and price history.
-- Price history records the initial observation and only appends a row when price or currency actually changes.
-- Seller activity in the rolling 30-day window is computed from distinct linked property records, not raw listing rows; activity snapshots and classification evidence are retained.
-- Seller classes: `private_owner`, `agent`, `agency`, `developer`, `unknown`; conflict and review flags are preserved.
-- Conservative cross-source canonical key: houses use address/coordinates and property details; apartments and commercial units require a unit number; land plots require cadastral number. Ambiguous ads remain separate rather than being auto-merged.
-- Listing writes are protected by `X-API-Key`; they return 503 until the `API_WRITE_KEY` secret is configured. Reads and health checks remain available.
+- Initial price is recorded; later history rows are added only when price or currency changes.
+- Seller activity counts distinct canonical property records in the last 30 days, not raw listing rows; activity snapshots and evidence are retained.
+- Classifier distinguishes `private_owner`, `agent`, `agency`, `developer`, `unknown`, preserves confidence, version, reasons and review status.
+- Safer cross-source matching: houses use address/coordinates and property details; apartments and commercial units require a unit number; land plots require cadastral number. Ambiguous ads remain separate instead of being auto-merged.
+- Listing writes require `X-API-Key`; they return 503 until `API_WRITE_KEY` is configured and 401 for a wrong key.
 - Existing `dom.cobaltinc.ru` website and Android app remain untouched.
 
 ## Verified CI
 
-- Successful workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47492963843
-- Tested commit: `99aeb197855fc99fb5bc62a3ce22434cc6214778`
-- Result: **25 passed**, 2 dependency deprecation warnings.
+- Workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47493389559
+- Tested commit: `8c8b656401c7f8698755bc98663ca9065329bfd2`
+- Result: **28 passed**, 2 dependency deprecation warnings.
 
-## Render test deployment
+## Render test environment
 
-- Blueprint: `exs-dc9rff0u01pc73b49ukg`
-- Service: `cobalt-realty-api-test-4i30` (`srv-dc9rfvek1f9s73ft5dmg`)
-- Public URL: https://cobalt-realty-api-test-4i30.onrender.com
-- Region/plan: Frankfurt / Free
-- Previously verified deployment: commit `d99ebf90850b9f76c8f27789c8b13aeed26ecca9`, build and deploy succeeded.
-- Render reports the 0.2.0 API deployment as live and internal health checks return HTTP 200.
-- No Render PostgreSQL database has been provisioned. Without `DATABASE_URL`, the service uses its local SQLite file; the Render free service filesystem is not a durable data store.
-- Write endpoints remain disabled on Render until `API_WRITE_KEY` is configured.
+- Service: `cobalt-realty-api-test-4i30`, Frankfurt / Free.
+- URL: https://cobalt-realty-api-test-4i30.onrender.com
+- Dashboard: https://dashboard.render.com/web/srv-dc9rfvek1f9s73ft5dmg
+- Render deployment of the safer-matching code is in progress; confirm its terminal `live` state before calling the rollout complete.
+- No PostgreSQL database has been provisioned and no `API_WRITE_KEY` has been configured on Render.
+- Without `DATABASE_URL`, the test service uses its local SQLite fallback. Do not store important listings there; the free service filesystem is not a durable database.
+- Render internal health-check requests have returned HTTP 200. An external curl probe from the execution environment was not completed due DNS restrictions.
 
 ## Not implemented yet
 
-- PostgreSQL instance and production database connection.
-- Versioned Alembic migrations; the current MVP creates missing tables from SQLAlchemy metadata on startup.
-- Provisioning and secure delivery of the Render `API_WRITE_KEY`.
-- Source adapters, lawful ingestion feeds, scheduled ingestion workers and source-specific label validation against real examples.
-- Human review tools for disputed seller classifications and manual property-merge workflow.
-- Production VPS deployment and tested database migration.
+- PostgreSQL instance and connection secret.
+- Alembic versioned migrations; startup currently creates missing tables from SQLAlchemy metadata.
+- Secure provisioning of `API_WRITE_KEY`.
+- Marketplace source adapters, ingestion workers and source-specific label validation using real examples.
+- Manual seller-review and property-merge workflow.
+- Production VPS deployment and tested migration procedure.
 
 ## Next steps
 
-1. Verify the 0.2.0 Render deployment and health/readiness endpoints.
-2. Agree on and provision a PostgreSQL database, then set `DATABASE_URL` and `API_WRITE_KEY` as Render secrets. Do not store important listings in Render's local SQLite file.
-3. Add Alembic migrations before changing the deployed database schema beyond this initial model.
-4. Implement source ingestion adapters only after checking each source's access terms and data rights.
-5. Build seller review and duplicate-resolution tools, then prepare the portable VPS deployment.
+1. Finish and verify the 0.2.1 Render deployment.
+2. Add Alembic migrations before provisioning PostgreSQL or changing deployed table schemas.
+3. After explicit approval, provision PostgreSQL and set `DATABASE_URL` / `API_WRITE_KEY` as secrets.
+4. Implement permitted source adapters and ingestion workers after reviewing platform access terms and data rights.
+5. Add review tools for uncertain sellers and duplicate resolution.
+6. Prepare deployment and database migration to the user's own VPS.
 
 ## Operating rules
 
 - Do not claim a feature is complete until committed and verified.
 - Keep this file updated at each meaningful checkpoint.
-- Do not change the existing real-estate website or Android wrapper unless specifically requested.
+- Do not alter the existing real-estate website or Android wrapper unless specifically requested.
 - Keep unknown, professional and conflicted sellers out of the confirmed-private-owner filter.
-- Do not infer professional activity from raw listing-row counts; count distinct canonical property records.
-- Do not treat heuristic address/coordinate matching as guaranteed duplicate resolution.
+- Count distinct canonical properties, not listing rows, for seller activity.
+- Never treat heuristic address matching as guaranteed duplicate resolution.

@@ -17,7 +17,7 @@ No room-only, garage-only, parking-only, vehicle or unrelated listings in v1.
 
 A physical property is stored separately from source advertisements. One property can be linked to several source listings. Each source listing retains its own source URL, platform ID, current price/status, photos and price history.
 
-The ingestion API uses a conservative canonical key when it has a street + house number or coordinates, together with property details. Listings without enough location data are not automatically merged. This is a matching aid, not a guarantee of perfect cross-platform deduplication; uncertain matches should remain separate until reviewed.
+Cross-source matching is deliberately conservative. Houses can be matched by full address or exact coordinates plus property details. Apartments and commercial units require an explicit unit number (or an unambiguous unit marker in the source address); address, floor and area alone are not sufficient. Land plots require the cadastral number. When a reliable unit identifier is missing, listings stay separate rather than risking a false merge. This is a matching aid, not a guarantee of perfect cross-platform deduplication.
 
 ## Seller classification
 
@@ -53,6 +53,7 @@ Example body:
   "city": "Уфа",
   "street": "Ленина",
   "house_number": "10",
+  "unit_number": "17",
   "area_total_m2": 45,
   "rooms": 2,
   "floor": 3,
@@ -85,7 +86,7 @@ The application accepts `DATABASE_URL`. PostgreSQL URLs are supported through th
 - PostgreSQL example: `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DBNAME`
 - Configure `API_WRITE_KEY` as a secret before enabling ingestion. If `contact_fingerprint` is used, send a one-way privacy-safe fingerprint; do not send or store a raw phone number in this field.
 
-The current MVP creates missing tables from the SQLAlchemy models on startup. A versioned Alembic migration workflow is still required before treating schema changes as production-safe. Do not rely on the Render free service's local SQLite filesystem for durable data: provision PostgreSQL or use the self-managed server before storing important listings.
+The current MVP creates missing tables from SQLAlchemy metadata on startup. A versioned Alembic migration workflow is still required before treating schema changes as production-safe. Do not rely on the Render free service's local SQLite filesystem for durable data: provision PostgreSQL or use the self-managed server before storing important listings.
 
 ## Run locally
 
