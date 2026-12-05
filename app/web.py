@@ -229,13 +229,27 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 .btn.ghost{background:#edf2fa;color:#35445d}.text-btn{background:transparent;color:#53627b;padding:9px 10px}
 .load-more-wrap{text-align:center;padding:24px 0}.saved-search{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 0;border-bottom:1px solid var(--line)}
 .saved-search:last-child{border-bottom:0}.saved-actions .btn{font-size:13px;padding:8px 12px}
+.detail-panel{max-width:none}.detail-gallery{display:grid;gap:10px}.gallery-main{position:relative}
+.detailphoto{display:block;width:100%;height:440px;object-fit:cover;background:#e6ecf4;border-radius:14px}
+.photo-counter{position:absolute;right:13px;bottom:13px;padding:5px 10px;border-radius:20px;background:rgba(16,28,54,.78);color:#fff;font-size:12px}
+.photo-thumbs{display:flex;gap:9px;overflow-x:auto;padding:2px 1px 8px}
+.photo-thumb{width:82px;height:66px;flex:0 0 82px;padding:0;border:2px solid transparent;border-radius:9px;overflow:hidden;background:#e6ecf4;cursor:pointer}
+.photo-thumb.active{border-color:var(--blue)}.photo-thumb img{width:100%;height:100%;object-fit:cover}
+.no-photo{display:grid;place-items:center;padding:24px;color:var(--muted);font-size:14px;text-align:center}
+.seller-card,.history-card{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:13px;background:#fbfcfe}
+.seller-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.seller-heading h3,.history-card h3{margin:0;font-size:16px}
+.seller-name{font-weight:750;font-size:18px;margin-top:12px}.seller-meta{font-size:13px;color:var(--muted);margin-top:5px}
+.seller-pill{font-size:11px;font-weight:700;border-radius:30px;padding:5px 9px;white-space:nowrap}
+.seller-pill.verified{background:#e7f7ef;color:#087b52}.seller-pill.pending{background:#fff5df;color:#946200}
+.history-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:9px 0;font-size:13px}
+.history-row:first-of-type{margin-top:10px}.history-row span{color:var(--muted)}.description-text{white-space:pre-line}
 @media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.search{grid-template-columns:1fr 1fr}.filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.detailgrid{grid-template-columns:1fr}}
 @media(max-width:580px){.nav{padding:14px 16px}.links{gap:10px;font-size:12px}.wrap{padding:0 16px}.hero{padding:42px 0}.search,.grid,.filter-grid{grid-template-columns:1fr}.cover{height:220px}.filter-bottom{align-items:flex-start;flex-direction:column}.filter-actions{width:100%}.filter-actions .btn{flex:1}.saved-search{align-items:flex-start;flex-direction:column;width:100%}}
 </style></head>
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.6"></script></body></html>"""
+<script src="/static/product.js?v=0.3.7"></script></body></html>"""
 
 
 def register_web_routes(app: FastAPI) -> None:

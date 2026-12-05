@@ -229,31 +229,87 @@
     try {
       const item = await api("/web/listings/" + encodeURIComponent(id));
       const p = item.property || {};
-      const image = safeUrl((item.photos || [])[0]);
+      const photos = (item.photos || []).map(safeUrl).filter(Boolean);
+      const seller = item.seller || null;
+      const sellerTypeNames = {
+        private_owner: "Частный собственник",
+        agent: "Агент",
+        agency: "Агентство",
+        developer: "Застройщик",
+        unknown: "Не определён"
+      };
+      const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
+      const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
+      const sellerStatus = sellerIsConfirmed
+        ? (seller.is_manually_reviewed ? "Проверено модератором" : "Подтверждённый частный собственник")
+        : (seller && seller.needs_review ? "Требуется проверка" : "Тип продавца уточняется");
+      const sellerName = seller && (seller.legal_entity_name || seller.display_name)
+        ? (seller.legal_entity_name || seller.display_name)
+        : "Имя не указано в источнике";
       const facts = [
-        ["Город", p.city], ["Тип", typeNames[p.property_type]],
-        ["Площадь", p.area_total_m2 ? p.area_total_m2 + " м²" : ""],
+        ["Город", p.city], ["Район", p.district],
+        ["Тип", typeNames[p.property_type]], ["Площадь", p.area_total_m2 ? p.area_total_m2 + " м²" : ""],
+        ["Жилая площадь", p.area_living_m2 ? p.area_living_m2 + " м²" : ""],
+        ["Площадь кухни", p.area_kitchen_m2 ? p.area_kitchen_m2 + " м²" : ""],
         ["Комнаты", p.rooms], ["Этаж", p.floor ? p.floor + (p.floors_total ? "/" + p.floors_total : "") : ""],
-        ["Год постройки", p.year_built], ["Продавец", item.seller && item.seller.display_name],
-        ["Источник", item.source]
-      ];
+        ["Год постройки", p.year_built], ["Участок", p.land_area_sotka ? p.land_area_sotka + " сот." : ""],
+        ["Улица", [p.street, p.house_number].filter(Boolean).join(", ")],
+        ["Кадастровый номер", p.cadastral_number]
+      ].filter((fact) => fact[1] !== null && fact[1] !== undefined && fact[1] !== "");
       const source = safeUrl(item.source_url);
+      const photoGallery = photos.length
+        ? '<div class="detail-gallery"><div class="gallery-main"><img id="detailMainPhoto" class="detailphoto" src="' + esc(photos[0]) + '" alt="Фотография объекта" loading="eager"><span class="photo-counter" id="photoCounter">1 / ' + photos.length + '</span></div>' +
+          (photos.length > 1 ? '<div class="photo-thumbs" aria-label="Фотографии объекта">' + photos.map((photo, index) =>
+            '<button type="button" class="photo-thumb ' + (index === 0 ? "active" : "") + '" data-photo-index="' + index + '" aria-label="Показать фото ' + (index + 1) + '"><img src="' + esc(photo) + '" alt="" loading="lazy"></button>'
+          ).join("") + '</div>' : "") + '</div>'
+        : '<div class="detailphoto no-photo">Фотографии не указаны в источнике</div>';
+      const sellerHtml = seller
+        ? '<section class="seller-card"><div class="seller-heading"><h3>Продавец</h3><span class="seller-pill ' + (sellerIsConfirmed ? "verified" : "pending") + '">' + esc(sellerStatus) + '</span></div>' +
+          '<div class="seller-name">' + esc(sellerName) + '</div>' +
+          '<div class="seller-meta">Тип: ' + esc(sellerTypeNames[sellerType] || sellerTypeNames.unknown) + '</div>' +
+          (seller.is_manually_reviewed ? '<div class="seller-meta">Решение проверено модератором</div>' : "") +
+          '</section>'
+        : '<section class="seller-card"><h3>Продавец</h3><p class="muted">Информация о продавце не указана в источнике.</p></section>';
+      const history = (item.price_history || []).slice().sort((a,b) =>
+        new Date(a.observed_at).getTime() - new Date(b.observed_at).getTime()
+      );
+      const historyHtml = history.length > 1
+        ? '<section class="history-card"><h3>История цены</h3>' + history.slice(-6).map((entry) =>
+          '<div class="history-row"><span>' + esc(new Date(entry.observed_at).toLocaleDateString("ru-RU")) + '</span><b>' +
+          money(entry.price, entry.currency) + '</b></div>'
+        ).join("") + '</section>'
+        : "";
+      const detailsHtml = '<div class="detailfacts">' + facts.map((fact) =>
+        '<div class="fact"><small>' + esc(fact[0]) + '</small><b>' + esc(fact[1]) + '</b></div>'
+      ).join("") + '</div>';
       shell('<section class="page"><div class="wrap"><p><a href="/">← В каталог</a></p>' +
-        '<div class="panel"><div class="detailgrid"><div>' +
-        (image ? '<img class="detailphoto" src="' + esc(image) + '" alt="">' : '<div class="detailphoto"></div>') +
-        '<h2 style="margin-top:20px">Описание</h2><p>' + esc(item.description || "Описание не указано в источнике.") + '</p></div>' +
-        '<div><div class="muted">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") + '</div>' +
-        '<h1>' + money(item.price, item.currency) + '</h1><h2>' + esc(titleOf(item)) + '</h2>' +
+        '<div class="panel detail-panel"><div class="detailgrid"><div>' +
+        photoGallery +
+        '<h2 style="margin-top:24px">Описание</h2><p class="description-text">' + esc(item.description || "Описание не указано в источнике.") + '</p>' +
+        '</div><div><div class="muted">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") + '</div>' +
+        '<h1>' + money(item.price, item.currency) + '</h1><h2 class="listing-detail-title">' + esc(titleOf(item)) + '</h2>' +
         '<p class="muted">' + esc([p.city, p.district, p.street, p.house_number].filter(Boolean).join(", ")) + '</p>' +
-        '<div class="detailfacts">' + facts.map((fact) =>
-          '<div class="fact"><small>' + esc(fact[0]) + '</small><b>' + esc(fact[1] || "—") + '</b></div>'
-        ).join("") + '</div>' +
+        detailsHtml + sellerHtml + historyHtml +
         (source ? '<p style="margin-top:20px"><a class="btn" target="_blank" rel="noopener noreferrer" href="' + esc(source) + '">Открыть источник</a></p>' : "") +
-        '<p class="notice">Контактные данные находятся на исходной площадке. Источник: ' + esc(item.source) + '</p></div></div></div></div></section>');
+        '<p class="notice">Контактные данные находятся на исходной площадке. Источник: ' + esc(item.source) + '</p>' +
+        '<p class="notice">Информация о продавце отображается по данным классификации; неподтверждённый статус не означает, что продавец является собственником.</p>' +
+        '</div></div></div></div></section>');
+      const mainPhoto = document.getElementById("detailMainPhoto");
+      const counter = document.getElementById("photoCounter");
+      document.querySelectorAll(".photo-thumb").forEach((button) => {
+        button.addEventListener("click", () => {
+          const index = Number(button.dataset.photoIndex);
+          if (!Number.isInteger(index) || !photos[index] || !mainPhoto) return;
+          mainPhoto.src = photos[index];
+          if (counter) counter.textContent = (index + 1) + " / " + photos.length;
+          document.querySelectorAll(".photo-thumb").forEach((node) => node.classList.toggle("active", node === button));
+        });
+      });
     } catch (error) {
       shell('<section class="page"><div class="wrap"><div class="panel"><h2>Объявление не найдено</h2><a href="/">Вернуться в каталог</a></div></div></section>');
     }
   }
+
   function renderAuth(signup) {
     shell('<section class="page"><div class="wrap"><div class="panel"><h1>' +
       (signup ? "Создать аккаунт" : "Вход в Cobalt Realty") +

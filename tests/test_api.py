@@ -568,6 +568,9 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
     assert "Сохранённые поиски" in browser_bundle.text
+    assert "detailMainPhoto" in browser_bundle.text
+    assert "seller-card" in browser_bundle.text
+    assert "История цены" in browser_bundle.text
 
     registered = client.post(
         "/api/v1/account/register",
@@ -627,6 +630,30 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert logout.status_code == 200
     signed_out = client.get("/api/v1/account/me")
     assert signed_out.status_code == 401
+
+
+def test_listing_detail_api_exposes_photo_gallery_seller_review_and_price_history(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    payload = listing_payload(
+        source_listing_id="detail-gallery-001",
+        photos=[
+            "https://img.example.test/1.jpg",
+            "https://img.example.test/2.jpg",
+            "https://img.example.test/3.jpg",
+        ],
+    )
+    created = create_listing(payload)
+    assert created.status_code == 200, created.text
+    listing_id = created.json()["id"]
+
+    detail = client.get("/web/listings/" + listing_id)
+    assert detail.status_code == 200, detail.text
+    data = detail.json()
+    assert data["photos"] == payload["photos"]
+    assert data["seller"]["seller_type"] == "private_owner"
+    assert data["seller"]["needs_review"] is False
+    assert data["seller"]["display_name"] == "Иван"
+    assert len(data["price_history"]) == 1
 
 
 def test_saved_searches_are_account_scoped_and_persistent():
