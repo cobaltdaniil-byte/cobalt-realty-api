@@ -76,3 +76,30 @@ def test_card_normalizes_to_existing_cobalt_listing_contract():
     assert payload.city == "Уфа"
     assert payload.rooms == 2
     assert payload.area_total_m2 == 45.0
+
+
+def test_parser_keeps_multiple_cards_separate_when_cards_contain_void_image_tags():
+    html = """
+    <html><body>
+      <div data-marker="item" data-item-id="11111111111">
+        <a href="/ufa/kvartiry/prodam/first-11111111111">
+          <h3 data-marker="item-title"><span>1-к.</span> квартира, 35 м²</h3>
+        </a>
+        <span data-marker="item-price">4 100 000 ₽</span>
+        <img src="https://images.avito.ru/first.jpg">
+      </div>
+      <div data-marker="item" data-item-id="22222222222">
+        <a href="/ufa/kvartiry/prodam/second-22222222222">
+          <h3 data-marker="item-title">2-к. квартира, 48 м²</h3>
+        </a>
+        <span data-marker="item-price">5 200 000 ₽</span>
+        <img src="https://images.avito.ru/second.jpg">
+      </div>
+    </body></html>
+    """
+    cards = parse_search_html(html)
+    assert len(cards) == 2
+    assert [card.source_listing_id for card in cards] == ["11111111111", "22222222222"]
+    assert [card.price_text for card in cards] == ["4 100 000 ₽", "5 200 000 ₽"]
+    assert cards[0].photos == ["https://images.avito.ru/first.jpg"]
+    assert cards[1].photos == ["https://images.avito.ru/second.jpg"]

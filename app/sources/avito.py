@@ -25,6 +25,7 @@ from app.schemas import ListingCreateRequest
 USER_AGENT = "CobaltRealtyCrawler/0.1 (+https://cobalt-realty-api-test-4i30.onrender.com/)"
 DEFAULT_SEARCH_URL = "https://www.avito.ru/ufa/kvartiry/prodam"
 MAX_RESPONSE_BYTES = 6 * 1024 * 1024
+VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 BLOCK_STATUSES = {403, 429, 439}
 FIELD_MARKERS = {
     "item-title",
@@ -112,7 +113,8 @@ class _CardHTMLParser(HTMLParser):
             self.card["id"] = values["data-item-id"]
 
         active_marker = marker if marker in FIELD_MARKERS else None
-        self.stack.append((tag, active_marker))
+        if tag.lower() not in VOID_TAGS:
+            self.stack.append((tag, active_marker))
 
         if tag == "a" and not self.card["url"]:
             href = values.get("href", "")
@@ -145,13 +147,16 @@ class _CardHTMLParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if self.card is None:
             return
-        if tag == self.root_tag and len(self.stack) == 1 and self.stack[0][0] == self.root_tag:
-            self._finish_card()
-            return
+        # HTML void elements (img, br, input, ...) are never pushed onto the
+        # stack. Close the card as soon as its outer element closes, even if a
+        # malformed child tag was left open by the source markup.
         for index in range(len(self.stack) - 1, -1, -1):
             if self.stack[index][0] == tag:
-                del self.stack[index:]
-                break
+                if index == 0:
+                    self._finish_card()
+                else:
+                    del self.stack[index:]
+                return
 
     def close(self) -> None:
         super().close()
