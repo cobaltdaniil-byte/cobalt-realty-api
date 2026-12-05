@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import unescape
 from html.parser import HTMLParser
 from xml.etree import ElementTree as ET
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 from urllib.robotparser import RobotFileParser
 
@@ -56,6 +57,8 @@ class AvitoSearchConfig:
     property_type: str = "apartment"
     deal_type: str = "sale"
     timeout_seconds: int = 20
+    max_pages: int = 10
+    page_delay_seconds: float = 3.0
 
     @classmethod
     def from_env(cls) -> "AvitoSearchConfig":
@@ -66,6 +69,8 @@ class AvitoSearchConfig:
             property_type=os.getenv("AVITO_PROPERTY_TYPE", "apartment").strip(),
             deal_type=os.getenv("AVITO_DEAL_TYPE", "sale").strip(),
             timeout_seconds=int(os.getenv("AVITO_TIMEOUT_SECONDS", "20")),
+            max_pages=max(1, min(50, int(os.getenv("AVITO_MAX_PAGES", "10")))),
+            page_delay_seconds=max(0.0, min(30.0, float(os.getenv("AVITO_PAGE_DELAY_SECONDS", "3")))),
         )
 
 
@@ -181,6 +186,62 @@ class _CardHTMLParser(HTMLParser):
         self.card = None
         self.root_tag = None
         self.stack = []
+
+
+class _PaginationLinkParser(HTMLParser):
+    """Collect normal anchor URLs so pagination can be followed without guessing."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "a":
+            return
+        href = dict(attrs).get("href")
+        if href:
+            self.hrefs.append(href)
+
+
+def parse_next_search_page_url(html: str, current_url: str) -> str | None:
+    """Return the next numbered Avito page link on the same search path only."""
+    current_parts = urlsplit(current_url)
+    current_query = parse_qs(current_parts.query)
+    try:
+        current_page = int(current_query.get("p", ["1"])[0])
+    except (TypeError, ValueError):
+        current_page = 1
+
+    parser = _PaginationLinkParser()
+    parser.feed(html)
+    candidates: list[tuple[int, str]] = []
+    for href in parser.hrefs:
+        candidate = urljoin(current_url, href)
+        parts = urlsplit(candidate)
+        if (
+            parts.scheme != "https"
+            or parts.hostname not in {"avito.ru", "www.avito.ru"}
+            or parts.hostname != current_parts.hostname
+            or parts.path != current_parts.path
+            or parts.username
+            or parts.password
+        ):
+            continue
+        page_values = parse_qs(parts.query).get("p", [])
+        if len(page_values) != 1:
+            continue
+        try:
+            page_number = int(page_values[0])
+        except ValueError:
+            continue
+        if page_number <= current_page:
+            continue
+        clean_url = urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, ""))
+        candidates.append((page_number, clean_url))
+
+    if not candidates:
+        return None
+    return min(candidates, key=lambda item: item[0])[1]
 
 
 def _clean_text(value: str) -> str:
@@ -734,45 +795,81 @@ def card_to_payload(card: AvitoCard, config: AvitoSearchConfig, source_parser: s
 
 
 def import_avito_search_page(db: Session, config: AvitoSearchConfig) -> dict:
-    """Fetch one public search page and idempotently import its real listing cards."""
+    """Import a bounded sequence of public Avito search pages.
+
+    Every page is fetched as one ordinary request after the robots check. A
+    source block on page one is raised to the caller. A later block is reported
+    as a partial run, preserving listings already committed from earlier pages.
+    """
     feed_mode = "format=rss" in config.search_url.lower() or "/rss/" in urlsplit(config.search_url).path.lower()
-    if feed_mode:
-        source_document = _fetch_rss(config.search_url, config.timeout_seconds)
-        cards = parse_search_rss(source_document)
-        source_parser = "avito-public-rss-0.1"
-    else:
-        source_document = _fetch_html(config.search_url, config.timeout_seconds)
-        cards = parse_search_html(source_document)
-        source_parser = "avito-public-html-0.2"
+    source_format = "rss" if feed_mode else "html"
+    source_parser = "avito-public-rss-0.1" if feed_mode else "avito-public-html-0.3"
+    page_url = config.search_url
+    max_pages = 1 if feed_mode else max(1, min(50, config.max_pages))
     summary = {
         "status": "ok",
-        "source_format": "rss" if feed_mode else "html",
+        "source_format": source_format,
         "search_url": config.search_url,
         "observed_at": datetime.now(timezone.utc).isoformat(),
-        "found": len(cards),
+        "pages_requested": 0,
+        "found": 0,
         "created": 0,
         "updated": 0,
         "skipped": 0,
         "rejected": 0,
     }
-    for card in cards:
-        payload = card_to_payload(card, config, source_parser)
-        if payload is None:
-            summary["skipped"] += 1
-            continue
-        existed = (
-            db.query(SourceListing)
-            .filter(
-                SourceListing.source == "avito",
-                SourceListing.source_listing_id == card.source_listing_id,
-            )
-            .one_or_none()
-            is not None
-        )
+    visited_urls: set[str] = set()
+
+    while summary["pages_requested"] < max_pages and page_url not in visited_urls:
+        visited_urls.add(page_url)
         try:
-            create_or_update_listing(db, payload)
-            summary["updated" if existed else "created"] += 1
-        except Exception:
-            db.rollback()
-            summary["rejected"] += 1
+            if feed_mode:
+                source_document = _fetch_rss(page_url, config.timeout_seconds)
+                cards = parse_search_rss(source_document)
+            else:
+                source_document = _fetch_html(page_url, config.timeout_seconds)
+                cards = parse_search_html(source_document)
+        except AvitoSourceError as exc:
+            if summary["pages_requested"] == 0:
+                raise
+            summary.update({
+                "status": "partial",
+                "stop_reason": exc.kind,
+                "stop_message": str(exc),
+                "failed_url": page_url,
+            })
+            break
+
+        summary["pages_requested"] += 1
+        summary["found"] += len(cards)
+        for card in cards:
+            payload = card_to_payload(card, config, source_parser)
+            if payload is None:
+                summary["skipped"] += 1
+                continue
+            existed = (
+                db.query(SourceListing)
+                .filter(
+                    SourceListing.source == "avito",
+                    SourceListing.source_listing_id == card.source_listing_id,
+                )
+                .one_or_none()
+                is not None
+            )
+            try:
+                create_or_update_listing(db, payload)
+                summary["updated" if existed else "created"] += 1
+            except Exception:
+                db.rollback()
+                summary["rejected"] += 1
+
+        if feed_mode or summary["pages_requested"] >= max_pages:
+            break
+        next_url = parse_next_search_page_url(source_document, page_url)
+        if not next_url or next_url in visited_urls:
+            break
+        page_url = next_url
+        if config.page_delay_seconds > 0:
+            time.sleep(config.page_delay_seconds)
+
     return summary
