@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.1.0 foundation  
+**Checkpoint:** 0.1.1 — first test deployment  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -27,32 +27,44 @@
 - Owner-label conflicts with professional evidence are flagged for review and excluded from the confirmed-owner filter.
 - Negative phrases such as "риелторов не беспокоить" are not treated as evidence that the author is a realtor.
 - Volume counts are based on unique properties after deduplication, not raw listing rows.
-- Render Blueprint configured for a Free web service and `/health` health check.
+- Render Blueprint configured for a Free web service in Frankfurt, with `/health` health check and deploys gated on successful GitHub checks.
 - GitHub Actions workflow runs tests for pushes and pull requests.
 
 ## Verified CI
 
-- Successful workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47490772379
-- Tested commit: `717dfd6f020882609d7fd4619b567d631d754fd6`
-- Result: **20 passed**.
+- Successful workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47492243263
+- Tested commit: `d99ebf90850b9f76c8f27789c8b13aeed26ecca9`
+- Result: **20 passed**, 2 warnings.
+
+## Render test deployment
+
+- Blueprint: `exs-dc9rff0u01pc73b49ukg`
+- Service: `cobalt-realty-api-test-4i30` (`srv-dc9rfvek1f9s73ft5dmg`)
+- Public URL: https://cobalt-realty-api-test-4i30.onrender.com
+- Region/plan: Frankfurt / Free
+- Deployed commit: `d99ebf90850b9f76c8f27789c8b13aeed26ecca9`
+- First build: succeeded.
+- First deploy: succeeded; Render reports service state `live`.
+- Configured health check: `/health`.
+- A separate external curl probe was not completed because DNS resolution was unavailable from the execution environment; do not describe that probe as passed.
 
 ## Not implemented yet
 
-- No production PostgreSQL instance or migration has been applied.
+- No PostgreSQL database has been provisioned and no database migration has been applied.
 - No persistent listing/seller CRUD or search endpoints.
 - No real marketplace source adapters or ingestion workers.
 - No validated source-specific seller-label mappings from live samples.
 - No API-key management or external client authentication.
-- No Render service/Blueprint has been applied or deployed.
+- No production VPS deployment.
 - Existing `dom.cobaltinc.ru` website and Android app remain untouched.
 
 ## Next steps
 
-1. Confirm the intended Render workspace.
-2. Create and review the Render Blueprint plan; do not approve resources before reviewing the proposed service and cost plan.
-3. Deploy the free API service and test `/health`, OpenAPI docs and classification endpoint.
-4. Implement PostgreSQL persistence and seller activity rollups.
-5. Add listing search/filters and source adapters after reviewing each source's access terms and data rights.
+1. Implement PostgreSQL persistence and seller activity rollups in a portable way, so the database can later be migrated to the user's own server.
+2. Add listing search/filters, including a strict confirmed-private-owner-only filter.
+3. Add source adapters only after reviewing each source's access terms and data rights.
+4. Add API-key management and external client authentication before public client integrations.
+5. Plan and test migration to the user's own VPS; Render remains a temporary test surface.
 
 ## Operating rules
 
