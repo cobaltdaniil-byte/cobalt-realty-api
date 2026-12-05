@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.0 — first product surface, accounts and customer API keys implemented in code; CI/deployment verification pending  
+**Checkpoint:** 0.3.0 — catalog, account registration and customer API keys deployed to Render; 39 tests passing  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -26,12 +26,20 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 
 The catalogue is connected to the existing listings database, but no real marketplace source adapters or ingestion jobs are implemented yet. It will show records already present in the database, then populate as permitted source feeds or approved manual imports are connected. No fake demo properties are inserted.
 
-## Verification to complete
+## Verification completed
 
-- Run GitHub Actions for the account/catalog/key lifecycle tests.
-- Verify Render deploy and PostgreSQL migration `20261205_0004` completes successfully.
-- Check browser pages `/`, `/login`, `/dashboard` and a listing detail route from the user's browser.
-- Verify key creation, server-side API read, last-used timestamp and revocation against the deployed PostgreSQL database.
+- GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47497692848 completed successfully: **39 passed**, 5 warnings.
+- Render deployment `dep-dc9sdtcs728c738a3gn0` for commit `390d00b8fcc3e17333e825dd3019d6661d6faeac` reached `live`.
+- Render startup logs confirm PostgreSQL (`PostgresqlImpl`) and successful Alembic upgrade `20261205_0003 -> 20261205_0004`.
+- CI exercises registration, login, session cookies, API-key generation, protected external listing reads, key revocation, and logout on an isolated test database.
+- Public interactive browser check against Render from this execution environment is still not independently confirmed; the user can open the site links below in their own browser.
+
+## Live test links
+
+- Product home / property catalog: https://cobalt-realty-api-test-4i30.onrender.com/
+- Sign in / registration: https://cobalt-realty-api-test-4i30.onrender.com/login
+- Customer dashboard: https://cobalt-realty-api-test-4i30.onrender.com/dashboard
+- Technical API documentation: https://cobalt-realty-api-test-4i30.onrender.com/docs
 
 ## Render test environment
 
