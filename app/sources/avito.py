@@ -368,11 +368,22 @@ def parse_sitemap_index(xml_text: str) -> dict:
         })
 
     matching = [entry for entry in entries if entry["looks_realty_related"]]
+    item_maps = [entry for entry in matching if "/item_" in entry["path"].lower()]
+    search_maps = [entry for entry in matching if "canonical_serp_" in entry["path"].lower()]
+    other_maps = [
+        entry for entry in matching
+        if entry not in item_maps and entry not in search_maps
+    ]
     return {
         "sitemap_count": len(entries),
         "realty_named_sitemap_count": len(matching),
+        "realty_item_sitemap_count": len(item_maps),
+        "realty_canonical_serp_sitemap_count": len(search_maps),
+        "realty_other_sitemap_count": len(other_maps),
         "rejected_external_count": rejected_external,
-        "realty_samples": [entry["url"] for entry in matching[:30]],
+        "realty_item_samples": [entry["url"] for entry in item_maps[:20]],
+        "realty_serp_samples": [entry["url"] for entry in search_maps[:20]],
+        "realty_other_samples": [entry["url"] for entry in other_maps[:10]],
         "sample_paths": [entry["path"] for entry in entries[:12]],
     }
 

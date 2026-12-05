@@ -168,14 +168,18 @@ def test_parse_avito_sitemap_index_reports_realty_shards_without_fetching_them()
       <sitemap><loc>https://www.avito.ru/sitemap/site/item_kvartiry_24_0.xml.gz</loc></sitemap>
       <sitemap><loc>https://www.avito.ru/sitemap/site/item_doma_i_dachi_25_0.xml.gz</loc></sitemap>
       <sitemap><loc>https://www.avito.ru/sitemap/site/item_electronics_21_0.xml.gz</loc></sitemap>
+      <sitemap><loc>https://www.avito.ru/sitemap/site/canonical_serp_kvartiry_24_0_0.xml.gz</loc></sitemap>
       <sitemap><loc>https://example.com/foreign.xml</loc></sitemap>
     </sitemapindex>
     """
     result = parse_sitemap_index(xml)
     assert result["sitemap_count"] == 3
-    assert result["realty_named_sitemap_count"] == 2
+    assert result["realty_named_sitemap_count"] == 3
+    assert result["realty_item_sitemap_count"] == 2
+    assert result["realty_canonical_serp_sitemap_count"] == 1
+    assert result["realty_other_sitemap_count"] == 0
     assert result["rejected_external_count"] == 1
-    assert all("avito.ru" in url for url in result["realty_samples"])
+    assert all("avito.ru" in url for url in result["realty_item_samples"] + result["realty_serp_samples"])
 
 
 def test_parse_avito_sitemap_index_rejects_urlset_and_malformed_xml():

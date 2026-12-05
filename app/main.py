@@ -49,13 +49,18 @@ def _run_avito_sitemap_probe_once() -> None:
         result = probe_avito_sitemap_index()
         message = (
             "AVITO_SITEMAP_PROBE status={status} sitemaps={total} realty_named={realty} "
-            "external_rejected={external} samples={samples}"
+            "item_maps={items} canonical_serp_maps={serps} other_maps={other} "
+            "external_rejected={external} item_samples={item_samples} serp_samples={serp_samples}"
         ).format(
             status=result.get("status"),
             total=result.get("sitemap_count", 0),
             realty=result.get("realty_named_sitemap_count", 0),
+            items=result.get("realty_item_sitemap_count", 0),
+            serps=result.get("realty_canonical_serp_sitemap_count", 0),
+            other=result.get("realty_other_sitemap_count", 0),
             external=result.get("rejected_external_count", 0),
-            samples=";".join(result.get("realty_samples", [])[:8]),
+            item_samples=";".join(result.get("realty_item_samples", [])[:6]),
+            serp_samples=";".join(result.get("realty_serp_samples", [])[:4]),
         )
         logger.info(message)
         print(message, flush=True)
