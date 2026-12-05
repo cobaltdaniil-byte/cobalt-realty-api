@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.2.3 — audited manual seller review (CI pending)  
+**Checkpoint:** 0.2.3 — audited manual seller review (CI green; Render rollout pending)  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -35,20 +35,21 @@
 
 ## Verified CI
 
-- Workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47493832714
-- Tested commit: `c5a93bfb4a6c6bef3cbc65531621f068e0019ad8`
-- Result: **29 passed**, 5 dependency/configuration deprecation warnings. No test failures.
+- Latest workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47494367780
+- Tested commit: `33a456c378c72f072685ff6640501599875778c8`
+- Result: **32 passed**, 5 dependency/configuration deprecation warnings. No test failures.
+- Earlier migration-only run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47493832714 — 29 passed.
 
 ## Render test environment
 
 - Service: `cobalt-realty-api-test-4i30`, Frankfurt / Free.
 - URL: https://cobalt-realty-api-test-4i30.onrender.com
 - Dashboard: https://dashboard.render.com/web/srv-dc9rfvek1f9s73ft5dmg
-- Deployed commit: `c5a93bfb4a6c6bef3cbc65531621f068e0019ad8`.
-- Render build and deployment succeeded; final deploy state is `live`.
-- Startup logs explicitly confirm Alembic upgrades `20261205_0001` and `20261205_0002`.
+- Last confirmed live app version: `0.2.2`; its deploy includes Alembic upgrades `20261205_0001` and `20261205_0002`.
+- Code commit `33a456c378c72f072685ff6640501599875778c8` contains seller review and passed all 32 tests.
+- Render deployment for that code commit is currently reported as `build_in_progress`; do not call 0.2.3 live until a final successful deploy event and health checks are confirmed.
 - Render internal health-check requests returned HTTP 200 after startup.
-- No PostgreSQL database has been provisioned and no `API_WRITE_KEY` has been configured.
+- No PostgreSQL database has been provisioned; neither `API_WRITE_KEY` nor `API_ADMIN_KEY` has been configured. Write and admin endpoints remain disabled until these secrets are set.
 - Without `DATABASE_URL`, the test service uses its local SQLite fallback. Do not store important listings there; this is not durable production storage.
 - An external curl/browser probe from the execution environment was not completed due DNS restrictions; internal Render health checks and deployment events were used to verify rollout.
 
