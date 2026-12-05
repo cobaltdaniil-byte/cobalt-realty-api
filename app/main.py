@@ -27,6 +27,7 @@ from app.schemas import (
     SellerReviewQueueItem,
     SellerReviewQueueResponse,
     SellerReviewRequest,
+    SellerSummary,
 )
 
 @asynccontextmanager
