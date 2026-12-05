@@ -352,3 +352,24 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - Keep uncertain/professional/conflicted sellers out of the confirmed-private-owner filter.
 - Count distinct canonical properties, not listing rows, for seller activity.
 - Do not use Metrapi or a third-party aggregator database as the production source. Verify each connector and the applicable display/processing rights; do not bypass authentication, CAPTCHA, signed gates or rate limits; do not insert synthetic listings.
+
+
+## Mandatory save and recovery protocol — 2026-12-05
+
+This repository, not chat memory, is the source of truth for project progress.
+
+- Break implementation into small, independently testable slices. During active implementation, create a Git commit at least every two minutes; do not accumulate a long uncommitted work session.
+- At every checkpoint, update this file with the commit SHA, files changed, behavior completed, focused test result, any blocker, and the exact next step.
+- After each commit, verify the returned commit SHA and re-fetch the changed file or inspect the commit. Never say "saved" unless the commit is confirmed on the intended branch.
+- Before starting another slice or resuming after a chat interruption, inspect the current `main` head, this checkpoint file, and the relevant code/tests. Do not repeat completed work without evidence of a concrete regression.
+- If a change cannot be committed or verified, stop accumulating changes and tell the user exactly what failed. Never substitute a verbal promise or chat summary for a repository checkpoint.
+- Do not silently change unrelated application code, configuration, infrastructure, deployment settings, or automation.
+
+### Current data-ingestion restart point
+
+- The catalogue must contain real persisted listings only; synthetic/demo property records are not acceptable.
+- The Avito public-page importer exists, but the documented controlled probes returned HTTP 429 for HTML and a security challenge page for RSS. No Avito listings were imported.
+- The YRL XML preview/confirmation importer and partner-feed management interface exist, but no real authorized partner feed is connected or imported.
+- The current project goal is multiple independent source collectors/adapters for Avito, Yandex Realty, Cian and Domclick, not synchronizing only the authenticated owner's Avito account.
+- Do not bypass authentication, CAPTCHA, signed gates, firewall controls or rate limits; do not represent partial results as a complete platform-wide catalogue.
+- Next work must prioritize acquiring/importing real source records and making them visible in the public catalogue, not unrelated catalogue features.
