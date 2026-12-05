@@ -83,11 +83,22 @@ def test_owner_label_conflicts_with_high_activity_and_is_reviewed():
     assert result.exclude_from_private_only_filter is True
 
 
-def test_agency_in_profile_is_detected():
+def test_agency_in_profile_is_detected_as_agency_not_individual_agent():
     result = classify_seller(SellerClassificationRequest(
         source="cian", profile_name="Агентство недвижимости Дом",
     ))
-    assert result.seller_type == SellerType.AGENT or result.seller_type == SellerType.AGENCY
+    assert result.seller_type == SellerType.AGENCY
+
+
+def test_owner_label_conflicts_with_realtor_phrase():
+    result = classify_seller(SellerClassificationRequest(
+        source="avito",
+        source_seller_label="Собственник",
+        profile_name="Иван, риелтор",
+    ))
+    assert result.seller_type == SellerType.AGENT
+    assert result.needs_review is True
+    assert result.exclude_from_private_only_filter is True
 
 
 def test_developer_is_not_misclassified_as_agent():
