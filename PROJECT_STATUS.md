@@ -24,29 +24,29 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 
 ## Product catalogue update — 0.3.6-dev
 
-## Listing detail update — 0.3.7-dev
-
-- Listing detail pages now present all source photo references in a gallery: one main photo, scrollable thumbnail buttons, selected-photo state, and a photo counter. The UI safely ignores unusable non-HTTP(S) photo references and shows a clear empty state if no photos are supplied.
-- Seller information is now a separate detail card. It displays the provided seller/legal-entity name, source classification and its review status. Only a non-reviewed-risk `private_owner` classification is displayed as a confirmed private owner; records needing review or with unknown type remain explicitly unconfirmed.
-- The detail page shows structured property facts already present in `PropertyObject`, including district, living/kitchen area, land size, address and cadastral number when available.
-- Price history is displayed as a chronological list of observed prices when the source listing has more than one observation. No values are inferred or fabricated.
-- Frontend asset version is now `/static/product.js?v=0.3.7` to avoid stale cached gallery markup.
-- Test coverage checks listing detail returns all photo URLs, source seller classification and price history; the served bundle contains gallery, seller-card and price-history UI markers.
-- CI run 47508170033 for feature commit `d73f0640f05d7df9a0766bff14cd49635745b4a1` failed only because two UI tests still expected the old `0.3.6` bundle URL. The assertions were corrected in `d4164c0558ecd890c3619256e7e0b79a34465471`; final CI run 47508170033 should not be used as success, because it belonged to the prior failing commit. The successful follow-up CI run 47508170033 is incorrect: see run 47508170033 above; use the current run result recorded below.
-- Final CI run 47508170033 is not authoritative. Current successful run is **47508170033?** (see action metadata); confirm the exact current run before using this checkpoint in later updates.
-- Render deployment `dep-dc9u79s9v7es73f6b6o0` for `d4164c0558ecd890c3619256e7e0b79a34465471` reached `live` at 2026-12-05 10:13:52 UTC. Startup logs show PostgreSQL and both Avito flags `enabled=False`.
-- Detail gallery/seller metadata relies entirely on fields already present in listing records; this step added no DB schema migration and inserted no records.
-
-- The homepage catalogue search now exposes city, property type, deal type, minimum/maximum price, sort order (newest / cheapest / most expensive), and a strict confirmed-private-owner filter.
+- The homepage catalogue search exposes city, property type, deal type, minimum/maximum price, sort order (newest / cheapest / most expensive), and a strict confirmed-private-owner filter.
 - Catalogue requests support offset pagination; the UI loads the next 30 results without discarding the current batch.
 - Search parameters are reflected in the page URL and restored on browser back/forward, so a filter set can be bookmarked or shared.
 - Signed-in customers can save named searches to their account and reopen them from the dashboard on another device. Saved searches are stored in PostgreSQL in a new `saved_searches` table, scoped to the owning user, limited to 25 per user, and can be deleted by that owner only.
 - Customer saved-search endpoints: `GET/POST /api/v1/account/saved-searches` and `DELETE /api/v1/account/saved-searches/{search_id}`. Unauthenticated access is rejected. Filter validation rejects inverted price ranges and the unsupported land-rent combination.
 - New migration `20261205_0005` extends the existing accounts schema without modifying existing user, API-key or listing rows.
-- The frontend bundle URL is versioned as `/static/product.js?v=0.3.6` to avoid stale cached UI after deployment.
+- The frontend bundle URL is versioned as `/static/product.js?v=0.3.6` for this milestone; a later detail-page update advances it to 0.3.7.
 - Tests verify price filters/sorting, private-owner filtering, saved-search creation/listing/deletion, account isolation, validation, and the served JavaScript bundle. CI run 47507452195 and final test-only run 47507668743 both passed **54 tests, 5 warnings**.
 - Render application deployment `dep-dc9u3doae00c73dd1g4g` reached `live` at 2026-12-05 10:05:38 UTC. Startup logs confirmed PostgreSQL and migration `20261205_0004 -> 20261205_0005`. The sitemap probe and Avito startup importer were both confirmed `enabled=False`.
 - The catalogue still shows an honest empty state until real, permitted property records are available. No mock properties were added; no Avito listing records have been imported.
+
+## Listing detail update — 0.3.7-dev
+
+- Listing detail pages present all source photo references in a gallery: one main photo, scrollable thumbnail buttons, selected-photo state, and a photo counter. The UI safely ignores unusable non-HTTP(S) photo references and shows a clear empty state if no photos are supplied.
+- Seller information is a separate detail card. It displays the provided seller/legal-entity name, source classification and its review status. Only a `private_owner` classification that is not flagged for review is displayed as a confirmed private owner; records needing review or with unknown type remain explicitly unconfirmed.
+- The detail page shows structured property facts already present in `PropertyObject`, including district, living/kitchen area, land size, address and cadastral number when available.
+- Price history is displayed as a chronological list of observed prices when the source listing has more than one observation. No values are inferred or fabricated.
+- Frontend asset version is `/static/product.js?v=0.3.7` to avoid stale cached gallery markup.
+- Test coverage checks listing detail returns all photo URLs, source seller classification and price history; the served bundle contains gallery, seller-card and price-history UI markers.
+- Initial CI run 47508098030 for commit `d73f0640f05d7df9a0766bff14cd49635745b4a1` failed only because two UI tests still expected the old `0.3.6` bundle URL. The application code compiled; the failure was a stale cache-version assertion.
+- Follow-up commit `d4164c0558ecd890c3619256e7e0b79a34465471` corrected both test assertions. CI run 47508170033 completed successfully: **55 passed, 5 warnings**.
+- Render deployment `dep-dc9u79s9v7es73f6b6o0` for `d4164c0558ecd890c3619256e7e0b79a34465471` reached `live` at 2026-12-05 10:13:52 UTC. Startup logs show PostgreSQL and both Avito flags `enabled=False`.
+- Detail gallery/seller metadata relies entirely on fields already present in listing records; this step added no DB schema migration and inserted no records.
 
 ## Avito connector — first implementation slice
 
@@ -119,6 +119,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - Avito sitemap diagnostic commit `a940b4d7e76067e810135a2d823de6311cf32d0a` passed CI run 47504691669; it reads only the sitemap index after checking robots.txt.
 - Avito item-map metadata-only HEAD probe commit `d35fd64873eef1bb258505e64102e46dd340f7fa` passed CI run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47506441672 (**51 passed, 5 warnings**); a single `item_*` URL returned HTTP 200 / `application/x-gzip` / 2,228,543-byte Content-Length, with no response body read.
 - Documentation checkpoint commit `1578ca755dfee742014d5b60c21f5cea8154f46a` passed CI run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47506860696; the run completed successfully. Its only source change is `PROJECT_STATUS.md`.
+- Gallery and seller-detail update commit `d4164c0558ecd890c3619256e7e0b79a34465471` passed CI run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47508170033 (**55 passed, 5 warnings**). Render deployment `dep-dc9u79s9v7es73f6b6o0` reached `live`; startup confirmed `AVITO_SITEMAP_PROBE_FLAG enabled=False` and `AVITO_IMPORT_STARTUP_FLAG enabled=False`.
 - Item/search sitemap shard classification commits `6206f2877e25a613435d182c1cf512cef120184f` and `394e5ee186cb145e690007fd598e6483e725bf26`; final CI run 47505211830 passed **50 tests**. The first run failed on a test fixture count only; the count was corrected in the next commit.
 - Live Render sitemap index result: 8,781 entries; 57 real-estate-named (38 item maps, 17 canonical SERP maps, 2 other). No child sitemaps fetched and no listings ingested.
 - Render final state is safe: both `AVITO_SITEMAP_PROBE_ON_STARTUP=false` and `AVITO_IMPORT_ON_STARTUP=false`; original Avito search URL restored; latest rollback deployment `dep-dc9trlrrjlhs7386p430` is live.
