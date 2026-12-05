@@ -92,3 +92,34 @@ def test_yrl_ambiguous_address_is_not_used_for_cross_source_merge():
     assert item.street is None
     assert item.house_number is None
     assert _canonical_property_key(item) is None
+
+
+
+def test_yrl_parser_requires_location_address_or_complete_coordinates():
+    no_location = APARTMENT.replace(
+        "<address>улица Ленина, 10</address>", ""
+    ).replace("<latitude>54.7355</latitude>", "").replace(
+        "<longitude>55.9587</longitude>", ""
+    )
+    result = parse_yrl_feed(no_location, "avito")
+    assert result.items == []
+    assert "location requires address or both latitude and longitude" in result.errors[0]["error"]
+
+    partial_coordinates = APARTMENT.replace("<longitude>55.9587</longitude>", "")
+    result = parse_yrl_feed(partial_coordinates, "avito")
+    assert result.items == []
+    assert "latitude and longitude must be provided together" in result.errors[0]["error"]
+
+
+def test_yrl_parser_requires_creation_date_and_sales_agent_phone():
+    no_date = APARTMENT.replace(
+        "<creation-date>2026-12-01T12:32:45+03:00</creation-date>", ""
+    )
+    result = parse_yrl_feed(no_date, "avito")
+    assert result.items == []
+    assert "creation-date is required" in result.errors[0]["error"]
+
+    no_phone = APARTMENT.replace("<phone>+79990000000</phone>", "")
+    result = parse_yrl_feed(no_phone, "avito")
+    assert result.items == []
+    assert "sales-agent/phone is required" in result.errors[0]["error"]

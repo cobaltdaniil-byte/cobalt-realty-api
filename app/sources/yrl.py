@@ -184,14 +184,16 @@ def _parse_offer(offer: ET.Element, source: str) -> ListingCreateRequest:
     city = _text(location, "locality-name")
     district = _text(location, "sub-locality-name")
     address_raw = _text(location, "address")
+    lat_raw, lon_raw = _text(location, "latitude"), _text(location, "longitude")
+    if (lat_raw is None) != (lon_raw is None):
+        raise ValueError("location latitude and longitude must be provided together")
+    latitude = float(lat_raw.replace(",", ".")) if lat_raw else None
+    longitude = float(lon_raw.replace(",", ".")) if lon_raw else None
+    if not address_raw and latitude is None:
+        raise ValueError("location requires address or both latitude and longitude")
     street, house_number = _split_yrl_address(
         address_raw, region=region, city=city, district=district
     )
-    lat_raw, lon_raw = _text(location, "latitude"), _text(location, "longitude")
-    latitude = float(lat_raw.replace(",", ".")) if lat_raw else None
-    longitude = float(lon_raw.replace(",", ".")) if lon_raw else None
-    if (latitude is None) != (longitude is None):
-        latitude = longitude = None
 
     price_node = _child(offer, "price")
     if price_node is None:
@@ -244,20 +246,22 @@ def _parse_offer(offer: ET.Element, source: str) -> ListingCreateRequest:
         price *= multiplier
 
     creation_date = _text(offer, "creation-date")
-    published_at = None
-    if creation_date:
-        try:
-            published_at = datetime.fromisoformat(creation_date.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise ValueError("creation-date must be ISO 8601") from exc
-        if published_at.tzinfo is None:
-            raise ValueError("creation-date timezone is required")
+    if not creation_date:
+        raise ValueError("creation-date is required")
+    try:
+        published_at = datetime.fromisoformat(creation_date.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("creation-date must be ISO 8601") from exc
+    if published_at.tzinfo is None:
+        raise ValueError("creation-date timezone is required")
 
     sales_agent = _child(offer, "sales-agent")
     if sales_agent is None:
         raise ValueError("sales-agent is required")
     phone = _text(sales_agent, "phone")
-    contact_fingerprint = hashlib.sha256(phone.encode("utf-8")).hexdigest() if phone else None
+    if not phone:
+        raise ValueError("sales-agent/phone is required")
+    contact_fingerprint = hashlib.sha256(phone.encode("utf-8")).hexdigest()
 
     photos = []
     for part in list(offer):

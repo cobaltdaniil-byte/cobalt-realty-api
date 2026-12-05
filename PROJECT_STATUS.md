@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.20 — strict apartment identity, YRL address normalization and cadastral identity; **76 tests pass**; Render deployment is live; no partner connected  
+**Checkpoint:** 0.3.21-dev — stricter YRL required-field validation (address/coordinates, creation date, seller phone); CI/Render verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -72,6 +72,14 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Render deployment `dep-dc9uaus0916s73d19icg` for `a96564ec1bb4f7320dd06bad0952f9acd7b9d860` reached `live` at 2026-12-05 10:21:56 UTC. Startup logs confirmed PostgreSQL and `AVITO_SITEMAP_PROBE_FLAG enabled=False`, `AVITO_IMPORT_STARTUP_FLAG enabled=False`.
 - This update adds no database migration and no records. No synthetic listings were added.
 
+
+## YRL required-field validation — 0.3.21-dev
+
+- YRL offers are rejected when both address and complete latitude/longitude coordinates are absent. A half-specified coordinate pair is rejected instead of silently discarded.
+- `creation-date` is now required and must be timezone-aware ISO 8601.
+- `sales-agent/phone` is required under the published residential YRL schema. The importer stores only a SHA-256 contact fingerprint, never the clear phone number.
+- Added parser tests for missing address/coordinates, partial coordinate pairs, missing creation date and missing seller phone. CI/Render verification pending.
+- Source: Yandex official residential YRL specification, sections “Расположение” and “Информация о продавце или арендодателе”: https://yandex.ru/support/realty/ru/feed/requirements-sale-housing.
 
 ## YRL address and cadastral identity — 0.3.19-dev
 
