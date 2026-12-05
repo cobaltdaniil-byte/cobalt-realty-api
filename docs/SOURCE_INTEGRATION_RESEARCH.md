@@ -204,4 +204,10 @@ Each adapter should:
 - The YRL residential specification permits room offers to provide `living-space` instead of `area`; Cobalt now supports this fallback and prefers `room-space` when present.
 - References: https://www.yandex.ru/support/realty/ru/feed/content-requirements ; https://yandex.ru/support/realty/ru/feed/requirements-sale-housing
 
+## Public location precision
+
+- Public REST listing list/detail routes and public web catalogue list/detail routes use `listing_to_public_dict`, which rounds valid coordinate pairs to three decimal places. Missing, partial or invalid pairs are omitted.
+- The internal write response and personal-API-key customer integration routes retain exact source precision; these are not the public unauthenticated read routes.
+- The OpenStreetMap detail iframe also uses the rounded location, not the exact source coordinates.
+- Regression tests cover the four public read routes and verify that the internal ingestion response remains exact. GitHub Actions run 47516079250: 84 passed, 5 warnings. Render deployment dep-dc9virfpdutc73fufjtg reached live at 2026-12-05 11:47:32 UTC.
 **No Metrapi API. No paid third-party dependency without explicit approval. No bypass of access controls.**

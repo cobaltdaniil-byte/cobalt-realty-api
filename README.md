@@ -18,7 +18,7 @@ Cards distinguish confirmed private owners from agents, agencies, developers and
 
 ## Listing detail pages
 
-Listing details include the available source photos in a thumbnail gallery, property facts, seller classification/review status, and recorded price history. When a source supplies valid coordinates, the detail page embeds an OpenStreetMap view centred on a rounded approximate area; it does not geocode text-only addresses or expose exact source coordinates. Catalogue cards show structured street and house number when available. A seller is only labelled a confirmed private owner when the stored classifier says `private_owner` and the record is not flagged for review. Unknown or review-needed sellers remain explicitly unconfirmed.
+Listing details include the available source photos in a thumbnail gallery, property facts, seller classification/review status, and recorded price history. When a source supplies valid coordinates, the detail page embeds an OpenStreetMap view centred on a rounded approximate area; unauthenticated REST and web catalogue reads also round valid coordinates server-side to three decimal places. Exact source coordinates remain in the database, internal ingestion responses and customer integrations authenticated with a personal API key. The page does not geocode text-only addresses. Catalogue cards show structured street and house number when available. A seller is only labelled a confirmed private owner when the stored classifier says `private_owner` and the record is not flagged for review. Unknown or review-needed sellers remain explicitly unconfirmed.
 
 ## Seller moderation
 

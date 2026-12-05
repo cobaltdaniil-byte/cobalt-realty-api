@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.27-dev — server-side coordinate rounding for public listing reads; CI/Render verification pending; no partner connected  
+**Checkpoint:** 0.3.27 — server-side coordinate rounding for public listing reads; **84 tests pass**; Render deployment is live; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -93,13 +93,14 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - The map includes OpenStreetMap attribution, a link to open the view on OpenStreetMap, and a map-issue link.
 - Static bundle cache version advanced to 0.3.19. GitHub Actions run 47515761050 for commit `42d42463f033ad8b5b055e23b839daf00ea2a295` completed successfully: **83 passed, 5 warnings**. Render deployment dep-dc9vh28jp5vs739tma20 reached live at 2026-12-05 11:43:09 UTC.
 
-## Public coordinate precision — 0.3.27-dev
+## Public coordinate precision — 0.3.27
 
 - Public unauthenticated listing reads (REST list/detail and web catalogue list/detail) now use a dedicated serializer that rounds valid coordinates to three decimal places.
 - Internal write responses and customer integration endpoints authenticated by personal API key are unchanged.
 - Missing, partial or invalid coordinate pairs are returned as absent; no geocoding or coordinate inference is performed.
 - Regression tests cover all four public read routes and confirm ingestion responses still retain the original coordinate precision.
-- GitHub Actions and Render verification pending.
+- GitHub Actions run 47516079250 for commit `9b1e9c48e9162c26ac15c3e1c9c11cecc340b15c` passed: **84 passed, 5 warnings**.
+- Render deployment `dep-dc9virfpdutc73fufjtg` for the same commit reached **live** at 2026-12-05 11:47:32 UTC.
 
 ## Non-destructive YRL preview — 0.3.24-dev
 
