@@ -393,6 +393,8 @@ def test_alembic_migrations_upgrade_legacy_schema_and_are_idempotent(tmp_path):
         "developer_api_keys",
         "login_attempts",
         "property_merge_audits",
+        "partner_feeds",
+        "partner_feed_ingestion_runs",
         "alembic_version",
     } <= set(inspector.get_table_names())
     seller_columns = {column["name"] for column in inspector.get_columns("seller_entities")}
@@ -1104,3 +1106,127 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
     assert "/api/v1/moderation/properties/merge-history" in bundle.text
+
+
+
+def test_partner_feed_registry_and_audited_idempotent_ingestion(monkeypatch):
+    from app.models import PartnerFeed, PartnerFeedIngestionRun, SourceListing
+
+    client.cookies.delete("cobalt_moderator")
+    monkeypatch.setenv("API_ADMIN_KEY", "partner-feed-admin-secret")
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+
+    assert client.get("/api/v1/moderation/feeds").status_code == 401
+    login = client.post("/api/v1/moderation/session", json={
+        "admin_key": "partner-feed-admin-secret",
+    })
+    assert login.status_code == 200
+
+    created = client.post("/api/v1/moderation/feeds", json={
+        "name": "Уфа — агентство Альфа",
+        "partner_name": "Агентство Альфа",
+        "source_keys": ["avito", "cian"],
+        "authorization_reference": "contract-alpha-2026-12",
+    })
+    assert created.status_code == 200, created.text
+    feed = created.json()["item"]
+    feed_id = feed["id"]
+    assert feed["source_keys"] == ["avito", "cian"]
+    assert feed["last_status"] == "not_run"
+
+    duplicate = client.post("/api/v1/moderation/feeds", json={
+        "name": "Уфа — агентство Альфа",
+        "partner_name": "Агентство Альфа",
+        "source_keys": ["avito"],
+        "authorization_reference": "contract-alpha-2026-12",
+    })
+    assert duplicate.status_code == 409
+
+    unauthorized_source = listing_payload(
+        source="domclick",
+        source_listing_id="partner-domclick-not-approved",
+    )
+    avito_listing = listing_payload(
+        source="avito",
+        source_listing_id="partner-avito-001",
+    )
+    first_run = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs",
+        json={"items": [avito_listing, unauthorized_source]},
+    )
+    assert first_run.status_code == 200, first_run.text
+    first = first_run.json()["run"]
+    assert first["status"] == "partial"
+    assert first["total_items"] == 2
+    assert first["created_count"] == 1
+    assert first["updated_count"] == 0
+    assert first["rejected_count"] == 1
+    assert first["errors"][0]["index"] == 1
+
+    changed_listing = dict(avito_listing, price=9_750_000)
+    second_run = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs",
+        json={"items": [changed_listing]},
+    )
+    assert second_run.status_code == 200, second_run.text
+    second = second_run.json()["run"]
+    assert second["status"] == "succeeded"
+    assert second["created_count"] == 0
+    assert second["updated_count"] == 1
+    assert second["rejected_count"] == 0
+
+    db = TestingSessionLocal()
+    try:
+        feed_record = db.get(PartnerFeed, UUID(feed_id))
+        assert feed_record is not None
+        assert feed_record.last_status == "succeeded"
+        assert feed_record.last_success_at is not None
+        assert db.query(PartnerFeedIngestionRun).filter(
+            PartnerFeedIngestionRun.feed_id == UUID(feed_id)
+        ).count() == 2
+        listing = db.query(SourceListing).filter(
+            SourceListing.source == "avito",
+            SourceListing.source_listing_id == "partner-avito-001",
+        ).one()
+        assert float(listing.price) == 9_750_000
+    finally:
+        db.close()
+
+    run_history = client.get(f"/api/v1/moderation/feeds/{feed_id}/runs")
+    assert run_history.status_code == 200
+    assert len(run_history.json()["items"]) == 2
+
+    disabled = client.patch(
+        f"/api/v1/moderation/feeds/{feed_id}",
+        json={"is_active": False},
+    )
+    assert disabled.status_code == 200
+    blocked = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs",
+        json={"items": [avito_listing]},
+    )
+    assert blocked.status_code == 409
+
+
+def test_partner_feed_rejects_duplicate_source_keys_and_short_rights_reference(monkeypatch):
+    client.cookies.delete("cobalt_moderator")
+    monkeypatch.setenv("API_ADMIN_KEY", "partner-feed-admin-secret")
+    assert client.post("/api/v1/moderation/session", json={
+        "admin_key": "partner-feed-admin-secret",
+    }).status_code == 200
+
+    duplicate_sources = client.post("/api/v1/moderation/feeds", json={
+        "name": "Некорректный источник",
+        "partner_name": "Партнёр",
+        "source_keys": ["avito", "avito"],
+        "authorization_reference": "contract-123456",
+    })
+    assert duplicate_sources.status_code == 422
+
+    missing_rights = client.post("/api/v1/moderation/feeds", json={
+        "name": "Нет основания",
+        "partner_name": "Партнёр",
+        "source_keys": ["avito"],
+        "authorization_reference": "short",
+    })
+    assert missing_rights.status_code == 422

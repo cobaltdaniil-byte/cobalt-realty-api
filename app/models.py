@@ -120,6 +120,49 @@ class PropertyMergeAudit(Base):
     merged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class PartnerFeed(Base):
+    """A partner-provided feed with an administrator-recorded rights basis."""
+    __tablename__ = "partner_feeds"
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_partner_feeds_name"),
+        Index("partner_feeds_active_idx", "is_active", "last_run_at"),
+    )
+
+    id: Mapped[object] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    partner_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    source_keys: Mapped[list] = mapped_column(_JSON_TYPE, nullable=False, default=list)
+    authorization_reference: Mapped[str] = mapped_column(String(300), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_status: Mapped[str] = mapped_column(String(20), nullable=False, default="not_run")
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class PartnerFeedIngestionRun(Base):
+    """Audit summary for a bounded, idempotent partner-feed import batch."""
+    __tablename__ = "partner_feed_ingestion_runs"
+    __table_args__ = (
+        Index("partner_feed_runs_feed_time_idx", "feed_id", "started_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    feed_id: Mapped[object] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("partner_feeds.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")
+    total_items: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rejected_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    errors: Mapped[list] = mapped_column(_JSON_TYPE, nullable=False, default=list)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class SourceListing(Base):
     __tablename__ = "source_listings"
     __table_args__ = (

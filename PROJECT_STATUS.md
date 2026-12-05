@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.13 — duplicate-property moderation UI; 61 tests pass; Render live; Avito import off  
+**Checkpoint:** 0.3.14-dev — authorized partner-feed registry and audited JSON ingestion; CI/Render verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -72,6 +72,16 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Render deployment `dep-dc9uaus0916s73d19icg` for `a96564ec1bb4f7320dd06bad0952f9acd7b9d860` reached `live` at 2026-12-05 10:21:56 UTC. Startup logs confirmed PostgreSQL and `AVITO_SITEMAP_PROBE_FLAG enabled=False`, `AVITO_IMPORT_STARTUP_FLAG enabled=False`.
 - This update adds no database migration and no records. No synthetic listings were added.
 
+
+## Authorized partner feed registry — 0.3.14-dev
+
+- Added an administrator-only partner feed registry. A feed records the partner name, source keys it may submit, an authorization/contract reference, active state and latest run/success/error status.
+- Added bounded normalized JSON batch ingestion for up to 100 listings per run. Each item's source must be in the feed's allow-list; mismatches are rejected and recorded rather than silently imported.
+- Every run is audited with total/created/updated/rejected counts, completion time and bounded errors. Each accepted item goes through the existing idempotent source/source-listing-ID upsert and price-history logic. Partial success is explicit.
+- Administrators can list feeds, disable a feed and inspect its run history. The routes reuse the existing moderator session; no new public endpoint or partner credential is created.
+- Alembic migration `20261205_0008` creates `partner_feeds` and `partner_feed_ingestion_runs`.
+- This is a partner-supplied JSON transport, not a portal crawler. No partner feed has been connected and no external listing has been imported through this feature. XML/YML parsing, source adapters and scheduling remain separate tasks.
+- Added regression coverage for authorization, duplicate registration, source allow-listing, idempotent updates, run history, deactivation and migration tables. CI/Render status must be recorded after this code checkpoint is pushed.
 
 ## Duplicate-property moderation browser UI — 0.3.13-dev
 
@@ -220,10 +230,9 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 
 ## Not implemented yet
 
-- Email verification and password reset (requires an approved transactional email provider).
 - Full production security review and abuse protections before opening public registration widely.
-- Avito pagination, detail-page enrichment, price/status monitoring and scheduled refresh; connectors for Cian, Domclick, Youla and Yandex Realty.
-- Final verification of the duplicate-property moderation browser interface in 0.3.13-dev.
+- Source-specific XML/YML parsers, approved external source adapters, polling/scheduling, price/status monitoring and detail enrichment. The 0.3.14 JSON partner-feed transport is implemented but no partner is connected.
+- Email verification and password reset (requires an approved transactional email provider).
 - Durable production database, backups, VPS migration and production domain.
 - API usage quotas, billing/subscriptions and usage analytics.
 
@@ -233,7 +242,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 2. Catalogue search, account-owned saved searches, listing detail gallery and seller-review badges are implemented. Remaining catalogue work: map and richer location presentation.
 3. Seller moderation workspace is implemented. Duplicate-property matching, manual merge API and audit storage are implemented in 0.3.12-dev; browser controls remain.
 3a. Customer sign-in now has a persistent failed-attempt limit; email verification and password reset remain blocked on selecting a transactional email provider.
-4. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
+4. Partner-feed JSON intake is implemented in 0.3.14-dev; next add parsers for agreed partner feed formats and validate an actual authorized partner connection. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
 5. Add API usage analytics, quotas and account-level access controls.
 6. Plan migration from temporary Render Free PostgreSQL to an approved durable database. Do not upgrade to paid Render without explicit approval.
 

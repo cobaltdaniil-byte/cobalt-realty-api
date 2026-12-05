@@ -19,9 +19,11 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.schemas import ListingBatchRequest
+
 from app.database import get_db
-from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
-from app.persistence import listing_to_dict, save_seller_review, seller_to_dict
+from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
+from app.persistence import create_or_update_listing, listing_to_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
 SESSION_TTL = timedelta(days=14)
@@ -216,6 +218,23 @@ class PropertyMergePayload(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class PartnerFeedCreatePayload(BaseModel):
+    name: str = Field(min_length=3, max_length=120)
+    partner_name: str = Field(min_length=2, max_length=160)
+    source_keys: list[Literal["avito", "cian", "domclick", "yandex", "yandex_realty", "youla"]] = Field(min_length=1, max_length=6)
+    authorization_reference: str = Field(min_length=8, max_length=300)
+
+    @model_validator(mode="after")
+    def unique_source_keys(self):
+        if len(set(self.source_keys)) != len(self.source_keys):
+            raise ValueError("Source keys must be unique.")
+        return self
+
+
+class PartnerFeedUpdatePayload(BaseModel):
+    is_active: bool
+
+
 class SavedSearchFilters(BaseModel):
     city: str | None = Field(default=None, max_length=120)
     district: str | None = Field(default=None, max_length=120)
@@ -329,6 +348,38 @@ def _property_merge_preview(property_obj: PropertyObject, listing_count: int) ->
         "floor": property_obj.floor,
         "year_built": property_obj.year_built,
         "listing_count": listing_count,
+    }
+
+
+def _partner_feed_item(feed: PartnerFeed) -> dict:
+    return {
+        "id": str(feed.id),
+        "name": feed.name,
+        "partner_name": feed.partner_name,
+        "source_keys": feed.source_keys or [],
+        "authorization_reference": feed.authorization_reference,
+        "is_active": feed.is_active,
+        "created_at": feed.created_at,
+        "updated_at": feed.updated_at,
+        "last_run_at": feed.last_run_at,
+        "last_success_at": feed.last_success_at,
+        "last_status": feed.last_status,
+        "last_error": feed.last_error,
+    }
+
+
+def _partner_feed_run_item(run: PartnerFeedIngestionRun) -> dict:
+    return {
+        "id": run.id,
+        "feed_id": str(run.feed_id),
+        "status": run.status,
+        "total_items": run.total_items,
+        "created_count": run.created_count,
+        "updated_count": run.updated_count,
+        "rejected_count": run.rejected_count,
+        "errors": run.errors or [],
+        "started_at": run.started_at,
+        "completed_at": run.completed_at,
     }
 
 
@@ -659,6 +710,186 @@ def register_web_routes(app: FastAPI) -> None:
             payload.note,
         )
         return seller_to_dict(reviewed)
+
+    @app.get("/api/v1/moderation/feeds", tags=["partner feeds"])
+    def moderation_list_partner_feeds(
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> dict:
+        feeds = (
+            db.query(PartnerFeed)
+            .order_by(PartnerFeed.created_at.desc(), PartnerFeed.id.desc())
+            .limit(limit)
+            .all()
+        )
+        items = []
+        for feed in feeds:
+            item = _partner_feed_item(feed)
+            latest = (
+                db.query(PartnerFeedIngestionRun)
+                .filter(PartnerFeedIngestionRun.feed_id == feed.id)
+                .order_by(PartnerFeedIngestionRun.started_at.desc(), PartnerFeedIngestionRun.id.desc())
+                .first()
+            )
+            item["latest_run"] = _partner_feed_run_item(latest) if latest else None
+            items.append(item)
+        return {"items": items, "total": len(items), "limit": limit}
+
+    @app.post("/api/v1/moderation/feeds", tags=["partner feeds"])
+    def moderation_create_partner_feed(
+        payload: PartnerFeedCreatePayload,
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        name = payload.name.strip()
+        existing = db.query(PartnerFeed).filter(
+            func.lower(PartnerFeed.name) == name.lower()
+        ).first()
+        if existing:
+            raise HTTPException(status_code=409, detail="A partner feed with this name already exists.")
+        feed = PartnerFeed(
+            name=name,
+            partner_name=payload.partner_name.strip(),
+            source_keys=payload.source_keys,
+            authorization_reference=payload.authorization_reference.strip(),
+        )
+        db.add(feed)
+        db.commit()
+        db.refresh(feed)
+        return {"item": _partner_feed_item(feed)}
+
+    @app.patch("/api/v1/moderation/feeds/{feed_id}", tags=["partner feeds"])
+    def moderation_update_partner_feed(
+        feed_id: UUID,
+        payload: PartnerFeedUpdatePayload,
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        feed = db.get(PartnerFeed, feed_id)
+        if feed is None:
+            raise HTTPException(status_code=404, detail="Partner feed not found.")
+        feed.is_active = payload.is_active
+        feed.updated_at = _now()
+        db.commit()
+        db.refresh(feed)
+        return {"item": _partner_feed_item(feed)}
+
+    @app.get("/api/v1/moderation/feeds/{feed_id}/runs", tags=["partner feeds"])
+    def moderation_list_partner_feed_runs(
+        feed_id: UUID,
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+        limit: int = Query(default=20, ge=1, le=100),
+    ) -> dict:
+        feed = db.get(PartnerFeed, feed_id)
+        if feed is None:
+            raise HTTPException(status_code=404, detail="Partner feed not found.")
+        runs = (
+            db.query(PartnerFeedIngestionRun)
+            .filter(PartnerFeedIngestionRun.feed_id == feed.id)
+            .order_by(PartnerFeedIngestionRun.started_at.desc(), PartnerFeedIngestionRun.id.desc())
+            .limit(limit)
+            .all()
+        )
+        return {"items": [_partner_feed_run_item(run) for run in runs], "limit": limit}
+
+    @app.post("/api/v1/moderation/feeds/{feed_id}/runs", tags=["partner feeds"])
+    def moderation_ingest_partner_feed(
+        feed_id: UUID,
+        payload: ListingBatchRequest,
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        feed = db.get(PartnerFeed, feed_id)
+        if feed is None:
+            raise HTTPException(status_code=404, detail="Partner feed not found.")
+        if not feed.is_active:
+            raise HTTPException(status_code=409, detail="This partner feed is disabled.")
+        allowed_sources = set(feed.source_keys or [])
+        started = _now()
+        run = PartnerFeedIngestionRun(
+            feed_id=feed.id,
+            status="running",
+            total_items=len(payload.items),
+            started_at=started,
+        )
+        feed.last_run_at = started
+        feed.last_status = "running"
+        feed.last_error = None
+        db.add(run)
+        db.commit()
+        db.refresh(run)
+
+        created_count = 0
+        updated_count = 0
+        rejected_count = 0
+        errors = []
+
+        for index, item in enumerate(payload.items):
+            if item.source not in allowed_sources:
+                rejected_count += 1
+                if len(errors) < 50:
+                    errors.append({
+                        "index": index,
+                        "source": item.source,
+                        "error": "Source is not approved for this partner feed.",
+                    })
+                continue
+            try:
+                existing = (
+                    db.query(SourceListing)
+                    .filter(
+                        SourceListing.source == item.source,
+                        SourceListing.source_listing_id == item.source_listing_id,
+                    )
+                    .one_or_none()
+                )
+                create_or_update_listing(db, item)
+                if existing is None:
+                    created_count += 1
+                else:
+                    updated_count += 1
+            except Exception:
+                db.rollback()
+                rejected_count += 1
+                if len(errors) < 50:
+                    errors.append({
+                        "index": index,
+                        "source": item.source,
+                        "error": "Listing could not be processed; check the normalized fields and source ID.",
+                    })
+                # The per-listing upsert commits independently. Reload the persisted
+                # run/feed rows after rollback before updating the final summary.
+                db.expire_all()
+
+        run = db.get(PartnerFeedIngestionRun, run.id)
+        feed = db.get(PartnerFeed, feed_id)
+        completed = _now()
+        run.created_count = created_count
+        run.updated_count = updated_count
+        run.rejected_count = rejected_count
+        run.errors = errors
+        run.completed_at = completed
+        if rejected_count == 0:
+            run.status = "succeeded"
+        elif created_count + updated_count:
+            run.status = "partial"
+        else:
+            run.status = "failed"
+        feed.last_run_at = completed
+        feed.last_status = run.status
+        if created_count + updated_count:
+            feed.last_success_at = completed
+        feed.last_error = (
+            f"{rejected_count} of {len(payload.items)} item(s) were rejected."
+            if rejected_count else None
+        )
+        feed.updated_at = completed
+        db.commit()
+        db.refresh(run)
+        db.refresh(feed)
+        return {"run": _partner_feed_run_item(run), "feed": _partner_feed_item(feed)}
 
     @app.get("/api/v1/moderation/properties/merge-candidates", tags=["property moderation"])
     def moderation_property_merge_candidates(

@@ -188,12 +188,13 @@ Each adapter should:
 - track new, price-changed, relisted, removed and stale listings;
 - expose health, last-success time, error state and rate-limit backoff.
 
-## Current implementation state
+## Current implementation state (updated 5 Dec 2026)
 
-- Existing Cobalt database, listing models, price history, idempotent batch ingest, public catalogue and customer read API are already present.
-- **No external source adapter or scheduled ingestion worker is implemented yet.**
-- No live source request has yet been confirmed from the Cobalt runtime.
-- No third-party provider has been purchased or connected.
-- No synthetic listings are to be inserted.
+- Existing Cobalt database, listing models, price history, idempotent batch ingest, public catalogue, customer read API and seller/property moderation are implemented.
+- **Partner-feed registry and audited normalized JSON batch ingestion are implemented in checkpoint 0.3.14.** An administrator must record the authorization reference and explicitly allow each source key before the feed can submit records. Each run stores counts and bounded error details; unauthorized source keys are rejected.
+- This is an ingestion transport/API for inventory a partner is permitted to transmit. It does not crawl portals and does not establish that Cobalt has a legal basis merely because a feed was registered.
+- No partner feed has been registered or connected yet; no live portal data has been imported through it.
+- No source-specific XML/YML parser, external pull adapter or scheduled ingestion worker is implemented yet.
+- No third-party provider has been purchased or connected. No synthetic listings are to be inserted.
 
 **No Metrapi API. No paid third-party dependency without explicit approval. No bypass of access controls.**
