@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.9-dev — district, room-count and area search filters across web and customer APIs; 55 tests pass; Render live; Avito import off  
+**Checkpoint:** 0.3.10-dev — secure browser moderation workspace for seller review; 56 tests pass; Render live; Avito import off  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -71,6 +71,21 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - CI run 47508847059 passed: **55 passed, 5 warnings**.
 - Render deployment `dep-dc9uaus0916s73d19icg` for `a96564ec1bb4f7320dd06bad0952f9acd7b9d860` reached `live` at 2026-12-05 10:21:56 UTC. Startup logs confirmed PostgreSQL and `AVITO_SITEMAP_PROBE_FLAG enabled=False`, `AVITO_IMPORT_STARTUP_FLAG enabled=False`.
 - This update adds no database migration and no records. No synthetic listings were added.
+
+
+## Browser moderation workspace — 0.3.10-dev
+
+- Added the protected `/moderation` page and a navigation link.
+- The administrator enters the existing `API_ADMIN_KEY` once. The server verifies it and issues an 8-hour signed moderator session cookie with `HttpOnly`, `SameSite=Strict`, and `Secure` on HTTPS. The admin key is not returned to JavaScript, localStorage or any page markup; subsequent queue and review requests use the cookie.
+- Added moderator session endpoints: `POST /api/v1/moderation/session`, `GET /api/v1/moderation/session`, and `DELETE /api/v1/moderation/session`.
+- Added protected review endpoints: `GET /api/v1/moderation/sellers` and `PATCH /api/v1/moderation/sellers/{seller_id}`.
+- The queue shows profile/source, automated seller type, confidence, classifier reasons, and 30-day activity counters. A moderator can choose `private_owner`, `agent`, `agency`, `developer` or `unknown`, identify the reviewer and leave a note.
+- Manual decisions reuse the existing `save_seller_review` persistence path; the audit metadata is retained and a future ingestion does not overwrite the manual decision.
+- No database migration was necessary. Moderator sessions are signed and time-limited, not stored as permanent account records.
+- Initial CI run 47509303498 failed because the first GitHub tree contained an earlier HTML-shell blob, so the browser page still served the old nav/cache URL. The HTML source was corrected in `465444f56e5d5a4777c45fb9793b253bbe1bde33`.
+- CI run 47509430031 completed successfully: **56 passed, 5 warnings**.
+- Render deployment `dep-dc9ue4ks728c738bvga0` for `465444f56e5d5a4777c45fb9793b253bbe1bde33` reached `live` at 2026-12-05 10:28:26 UTC. Startup logs confirmed PostgreSQL and both Avito flags `enabled=False`.
+- The new moderation UI and session endpoints do not create or alter any listing records. No synthetic data was added.
 
 
 ## Avito connector — first implementation slice

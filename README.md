@@ -7,6 +7,7 @@ Cobalt Realty is a real-estate data product: a public property catalog, customer
 - `/` — property catalog with city, district, property type, deal type, price and area ranges, room count, confirmed-private-owner filter, sorting, URL-shareable searches and paginated results; listing cards and detail pages.
 - `/login` — registration and sign-in.
 - `/dashboard` — customer account, saved searches, multiple named API keys, last-used timestamps and key revocation.
+- `/moderation` — protected seller-review workspace for administrators.
 - `/docs` — technical REST API documentation (secondary interface, not the product homepage).
 
 The catalog uses real records in the database. It intentionally displays an empty state until permitted source feeds or manually supplied records are connected; it does not fabricate sample properties.
@@ -18,6 +19,17 @@ Cards distinguish confirmed private owners from agents, agencies, developers and
 ## Listing detail pages
 
 Listing details include the available source photos in a thumbnail gallery, property facts, seller classification/review status, and recorded price history. A seller is only labelled a confirmed private owner when the stored classifier says `private_owner` and the record is not flagged for review. Unknown or review-needed sellers remain explicitly unconfirmed.
+
+## Seller moderation
+
+Administrators can use `/moderation` to review sellers flagged by the automatic classifier. Enter the configured `API_ADMIN_KEY` once; the server issues an eight-hour signed, HttpOnly, SameSite=Strict session cookie. The raw admin key is not stored in browser storage or sent with later review actions.
+
+- `POST /api/v1/moderation/session` — exchange the admin key for a short-lived browser session.
+- `GET /api/v1/moderation/session` / `DELETE /api/v1/moderation/session` — check or end the session.
+- `GET /api/v1/moderation/sellers` — list pending sellers with classifier reasons and activity counters.
+- `PATCH /api/v1/moderation/sellers/{seller_id}` — save a reviewed seller type, reviewer and audit note.
+
+Manual decisions use the same persistent review path as the existing administrator API and take precedence over future automatic ingestion.
 
 ## Saved searches
 
