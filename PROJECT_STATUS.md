@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.4-dev — sitemap candidates checked against robots.txt (38/38 item, 17/17 SERP allowed); import still inactive; 50 tests pass  
+**Checkpoint:** 0.3.5-dev — one Avito item sitemap verified by metadata-only HEAD (200, gzip, 2,228,543 bytes); import inactive; 51 tests pass  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -73,6 +73,15 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - After this second probe, Render was restored to `AVITO_SITEMAP_PROBE_ON_STARTUP=false`, `AVITO_IMPORT_ON_STARTUP=false`, and the original search URL. Deployment `dep-dc9trlrrjlhs7386p430` reached `live`; startup logs at 2026-12-05 09:49:01 UTC confirmed both flags `enabled=False`.
 - CI run 47505808828 for commit `92322f3249d2c900333a6087312562be5c703001` completed successfully (50 tests, 5 warnings).
 
+### Avito item sitemap metadata check — 2026-12-05
+
+- Added a one-request metadata-only `HEAD` probe for one representative housing item-map URL. The probe verifies the URL is HTTPS on Avito, checks the URL against the already-read `robots.txt` rules, and reads response headers only. It never reads the response body and does not retry or fall back to GET.
+- Render result for `https://www.avito.ru/sitemap/site/item_doma_dachi_kottedzhi_25_0.xml.gz`: **HTTP 200**, `Content-Type: application/x-gzip`, `Content-Length: 2,228,543` bytes. This confirms the item-map file exists and is served as GZIP metadata; its contents were not downloaded, decompressed, parsed or imported.
+- Existing robots results remain: `item_*=38/38` and `canonical_serp_*=17/17` allowed for the Cobalt crawler User-Agent. These are robots policy checks, not a licence to reuse content.
+- CI run 47506441672 for commit `d35fd64873eef1bb258505e64102e46dd340f7fa` passed: **51 passed, 5 warnings**.
+- The one-time diagnostic was then switched off, and the original `AVITO_SEARCH_URL=https://www.avito.ru/ufa/kvartiry/prodam` restored. `AVITO_IMPORT_ON_STARTUP=false` remains. Render is rebuilding the safe config in deployment `dep-dc9tvkdg1s2s739usc5g`; do not mark the rollback as live until Render reports `live` and startup logs confirm both flags are false.
+- No Avito listing records were imported and no demo records were inserted.
+
 ## Verification completed
 
 - GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47497692848 completed successfully: **39 passed**, 5 warnings.
@@ -82,6 +91,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - RSS/Atom parser and conservative RSS request mode were added in commits `c5704d6`, `4c36555`, `016647c` and `dbbe7e8`. Final CI run 47503943577 passed: **48 passed, 5 warnings**.
 - The RSS-capable code was deployed on Render; the one-time probe returned a challenge page (HTTP 200, not XML). The importer stopped without writing any records. No actual Avito listing has been imported.
 - Avito sitemap diagnostic commit `a940b4d7e76067e810135a2d823de6311cf32d0a` passed CI run 47504691669; it reads only the sitemap index after checking robots.txt.
+- Avito item-map metadata-only HEAD probe commit `d35fd64873eef1bb258505e64102e46dd340f7fa` passed CI run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47506441672 (**51 passed, 5 warnings**); a single `item_*` URL returned HTTP 200 / `application/x-gzip` / 2,228,543-byte Content-Length, with no response body read.
 - Item/search sitemap shard classification commits `6206f2877e25a613435d182c1cf512cef120184f` and `394e5ee186cb145e690007fd598e6483e725bf26`; final CI run 47505211830 passed **50 tests**. The first run failed on a test fixture count only; the count was corrected in the next commit.
 - Live Render sitemap index result: 8,781 entries; 57 real-estate-named (38 item maps, 17 canonical SERP maps, 2 other). No child sitemaps fetched and no listings ingested.
 - Render final state is safe: both `AVITO_SITEMAP_PROBE_ON_STARTUP=false` and `AVITO_IMPORT_ON_STARTUP=false`; original Avito search URL restored; latest rollback deployment `dep-dc9trlrrjlhs7386p430` is live.
