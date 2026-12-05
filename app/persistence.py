@@ -54,12 +54,15 @@ def _canonical_property_key(payload: ListingCreateRequest) -> str | None:
     elif property_type in ("apartment", "commercial"):
         if not unit_number:
             return None
-        address = " ".join(
-            value for value in (payload.region, payload.city, payload.street, payload.house_number) if value
-        )
-        if not address and payload.latitude is not None and payload.longitude is not None:
+        if payload.street and payload.house_number:
+            address = " ".join(
+                value for value in (payload.region, payload.city, payload.street, payload.house_number) if value
+            )
+        elif payload.latitude is not None and payload.longitude is not None:
             address = f"{payload.latitude:.5f}|{payload.longitude:.5f}"
-        if not address:
+        else:
+            # City/region plus a unit number is not enough: many buildings have
+            # the same apartment number. Require a full address or exact coordinates.
             return None
         location = f"{payload.country_code}|{_clean(address)}|unit:{_clean(unit_number)}"
     else:

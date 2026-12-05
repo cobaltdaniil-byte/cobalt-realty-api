@@ -76,7 +76,7 @@ Passwords are stored as PBKDF2-HMAC-SHA256 hashes with per-user random salts. Br
 
 A physical property is stored separately from source advertisements. One property can be linked to several source listings. Each source listing retains its source URL, platform ID, current price/status, photo references and price history.
 
-Cross-source matching is deliberately conservative. Houses can be matched by full address or exact coordinates plus property details. Apartments and commercial units require an explicit unit number; land plots require a cadastral number. Ambiguous listings stay separate rather than risking a false merge.
+Cross-source matching is deliberately conservative. Houses can be matched by full address or exact coordinates plus property details. Apartments and commercial units require an explicit unit number **and** either a street plus house number or both exact coordinates. A city name and unit number alone never form a canonical key. Land plots require a cadastral number. Ambiguous listings stay separate rather than risking a false merge.
 
 Seller classification distinguishes `private_owner`, `agent`, `agency`, `developer` and `unknown`. The `private_owner_only` filter only includes confirmed private owners whose records do not need review. Manual moderation decisions are retained across future ingestion runs.
 

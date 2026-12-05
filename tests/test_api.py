@@ -311,6 +311,51 @@ def test_apartments_same_building_are_not_merged_without_same_unit_number(monkey
     assert first.json()["property"]["id"] != second.json()["property"]["id"]
 
 
+def test_apartments_without_full_address_or_coordinates_are_not_merged(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    first_payload = listing_payload(street=None, house_number=None, latitude=None, longitude=None)
+    second_payload = listing_payload(
+        source="cian",
+        source_listing_id="cian-same-city-same-unit",
+        street=None,
+        house_number=None,
+        latitude=None,
+        longitude=None,
+    )
+    first = client.post(
+        "/api/v1/listings", json=first_payload, headers={"X-API-Key": "test-write-key"}
+    )
+    second = client.post(
+        "/api/v1/listings", json=second_payload, headers={"X-API-Key": "test-write-key"}
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["property"]["id"] != second.json()["property"]["id"]
+
+
+def test_apartments_with_exact_coordinates_and_same_unit_can_merge(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    coordinates = {"street": None, "house_number": None, "latitude": 54.7355, "longitude": 55.9587}
+    first = client.post(
+        "/api/v1/listings",
+        json=listing_payload(**coordinates),
+        headers={"X-API-Key": "test-write-key"},
+    )
+    second = client.post(
+        "/api/v1/listings",
+        json=listing_payload(
+            source="cian", source_listing_id="cian-coordinate-unit",
+            **coordinates,
+        ),
+        headers={"X-API-Key": "test-write-key"},
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["property"]["id"] == second.json()["property"]["id"]
+
+
+
+
 def test_apartments_without_unit_number_are_not_automatically_deduplicated(monkeypatch):
     monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
     first_payload = listing_payload()

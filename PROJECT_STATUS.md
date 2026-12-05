@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.19-dev — YRL address normalization and cadastral identity; 0.3.18 release is live; new parser tests pending; no partner connected  
+**Checkpoint:** 0.3.20-dev — strict apartment identity (full address or exact coordinates); YRL parser/address tests pending; 0.3.18 release is live; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -79,6 +79,7 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Exact leading city/region/district components are stripped from the parsed street value. If the address does not contain a clear street plus house number (for example only city, district and a number), both structured fields remain empty so the source cannot accidentally create an unsafe apartment merge key.
 - Added mapping of YRL `cadastral-number`, allowing land listings to use the existing cadastral identity key.
 - Initial CI run 47513872150 passed 73 tests but showed that the ambiguous-address test still contained exact coordinates; coordinates plus unit number correctly produce a separate safe identity. The fixture now removes coordinates to test the intended no-key fallback.
+- A retry showed the existing apartment identity rule still allowed city-only plus apartment number. Tightened it to require street + house number or both exact coordinates; added positive and negative API regressions. CI pending.
 - Tests cover standard addresses, city/district-prefixed addresses, ambiguous-address rejection and cadastral identity. CI/Render verification pending.
 - Official Yandex residential YRL documentation describes `address` as city, street and building number, with latitude/longitude as the alternative and `apartment` as the unit field: https://yandex.ru/support/realty/ru/feed/requirements-sale-housing.
 
