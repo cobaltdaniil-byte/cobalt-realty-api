@@ -83,7 +83,7 @@ The application accepts `DATABASE_URL`. PostgreSQL URLs are supported through th
 
 - Local example: `DATABASE_URL=sqlite:///./cobalt-realty-test.db`
 - PostgreSQL example: `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DBNAME`
-- Configure `API_WRITE_KEY` as a secret before enabling ingestion.
+- Configure `API_WRITE_KEY` as a secret before enabling ingestion. If `contact_fingerprint` is used, send a one-way privacy-safe fingerprint; do not send or store a raw phone number in this field.
 
 The current MVP creates missing tables from the SQLAlchemy models on startup. A versioned Alembic migration workflow is still required before treating schema changes as production-safe. Do not rely on the Render free service's local SQLite filesystem for durable data: provision PostgreSQL or use the self-managed server before storing important listings.
 
