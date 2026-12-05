@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.26-dev — approximate OpenStreetMap location on listing details; CI/Render verification pending; 0.3.25 YRL preview CI passed (83 tests); no partner connected  
+**Checkpoint:** 0.3.26-dev — approximate OpenStreetMap location on listing details; CI passed (83 tests); Render deployment verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -91,7 +91,7 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - If coordinates are missing or invalid, the page explains that the source did not supply them; it does not geocode a text address or invent a pin.
 - Catalogue cards now show structured street and house number when those fields are present.
 - The map includes OpenStreetMap attribution, a link to open the view on OpenStreetMap, and a map-issue link.
-- Static bundle cache version advanced to 0.3.19. CI/Render verification pending.
+- Static bundle cache version advanced to 0.3.19. GitHub Actions run 47515761050 for commit `42d42463f033ad8b5b055e23b839daf00ea2a295` completed successfully: **83 passed, 5 warnings**. Render deployment verification remains pending.
 
 ## Non-destructive YRL preview — 0.3.24-dev
 
