@@ -153,3 +153,93 @@ class ListingValidationResult(BaseModel):
     property_type: PropertyType
     deal_type: DealType
     message: str = "Listing category and deal type are valid."
+
+
+class SellerInput(BaseModel):
+    """Seller identity signals supplied by a source adapter; activity is computed server-side."""
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    source_account_id: str | None = Field(default=None, max_length=200)
+    source_seller_label: str | None = Field(default=None, max_length=120)
+    profile_name: str | None = Field(default=None, max_length=300)
+    legal_entity_name: str | None = Field(default=None, max_length=300)
+    description: str | None = Field(default=None, max_length=5000)
+    contact_fingerprint: str | None = Field(default=None, max_length=128)
+
+
+class ListingCreateRequest(ListingValidateRequest):
+    """A normalized source listing plus seller signals for persistent ingestion."""
+    title: str | None = Field(default=None, max_length=500)
+    status: ListingStatus = ListingStatus.UNKNOWN
+    seller: SellerInput
+
+
+class PropertySummary(BaseModel):
+    id: str
+    property_type: PropertyType
+    country_code: str
+    region: str | None = None
+    city: str | None = None
+    district: str | None = None
+    street: str | None = None
+    house_number: str | None = None
+    address_raw: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    area_total_m2: float | None = None
+    area_living_m2: float | None = None
+    area_kitchen_m2: float | None = None
+    land_area_sotka: float | None = None
+    rooms: int | None = None
+    floor: int | None = None
+    floors_total: int | None = None
+    year_built: int | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+
+
+class SellerSummary(BaseModel):
+    id: str
+    source: str
+    source_account_id: str | None = None
+    display_name: str | None = None
+    legal_entity_name: str | None = None
+    seller_type: SellerType
+    confidence: float
+    needs_review: bool
+    exclude_from_private_only_filter: bool
+    classifier_version: str
+    reasons: list[str] = Field(default_factory=list)
+
+
+class PriceHistoryItem(BaseModel):
+    price: float
+    currency: str
+    observed_at: datetime
+    change_kind: str
+
+
+class ListingResponse(BaseModel):
+    id: str
+    property: PropertySummary | None = None
+    seller: SellerSummary | None = None
+    source: str
+    source_listing_id: str | None = None
+    source_url: str | None = None
+    deal_type: DealType
+    status: ListingStatus
+    title: str | None = None
+    description: str | None = None
+    price: float
+    currency: str
+    photos: list[str] = Field(default_factory=list)
+    source_published_at: datetime | None = None
+    first_seen_at: datetime
+    last_seen_at: datetime
+    price_history: list[PriceHistoryItem] = Field(default_factory=list)
+
+
+class ListingSearchResponse(BaseModel):
+    items: list[ListingResponse]
+    total: int
+    limit: int
+    offset: int
