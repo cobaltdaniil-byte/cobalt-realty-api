@@ -1,6 +1,6 @@
 # Cobalt Realty API
 
-Independent backend foundation for Cobalt Inc's real-estate data platform.
+Independent backend for Cobalt Inc's real-estate data platform. Render is a temporary test surface; the application is designed to run against PostgreSQL on a self-managed server later.
 
 ## Scope (v1)
 
@@ -13,31 +13,79 @@ Independent backend foundation for Cobalt Inc's real-estate data platform.
 
 No room-only, garage-only, parking-only, vehicle or unrelated listings in v1.
 
-## Core product model
+## Core data model
 
-A physical property is separate from each listing that publishes it. One property can have several source listings. Every source listing retains its own source URL, platform ID, price/status history and seller relationship. Deduplication links source listings to a canonical property; it does not erase source records.
+A physical property is stored separately from source advertisements. One property can be linked to several source listings. Each source listing retains its own source URL, platform ID, current price/status, photos and price history.
 
-## Seller classification is a first-class feature
+The ingestion API uses a conservative canonical key when it has a street + house number or coordinates, together with property details. Listings without enough location data are not automatically merged. This is a matching aid, not a guarantee of perfect cross-platform deduplication; uncertain matches should remain separate until reviewed.
 
-Canonical seller types:
+## Seller classification
 
-- `private_owner` — verified private owner.
-- `agent` — individual realtor / broker.
-- `agency` — real-estate agency.
-- `developer` — developer / builder.
-- `unknown` — insufficient or conflicting evidence.
+Seller types: `private_owner`, `agent`, `agency`, `developer`, `unknown`.
 
-The classifier records evidence, confidence, review status and classifier version. The `private_owner_only` filter must include only confirmed private owners; agents, agencies, developers and unknown/unreviewed sellers are excluded.
+Classification evidence, confidence, classifier version, review state and reasons are stored with the seller. Account activity is computed from distinct canonical property records over the last 30 days, not raw listing-row count. A source label claiming "owner" is not sufficient when conflicting professional signals exist.
 
-Activity is measured as **unique properties per source account over a rolling 30-day window, after deduplication**. Raw listing rows are never used as a seller-volume count. Eighteen or more unique properties is a strong professional-activity signal, not proof by itself. Source labels and conflicting signals are retained for audit.
+The `private_owner_only` search filter includes only records where the server-side result is `private_owner` and `needs_review=false`. Unknown, agents, agencies, developers and conflicted accounts are excluded.
 
-## Initial endpoints
+## API endpoints
 
-- `GET /health`
-- `POST /api/v1/sellers/classify`
-- `POST /api/v1/listings/validate` — validates category/deal rules without persisting data yet.
+- `GET /health` — process health.
+- `GET /health/ready` — database connectivity check.
+- `POST /api/v1/sellers/classify` — explainable seller classification without persistence.
+- `POST /api/v1/listings/validate` — category/deal validation without persistence.
+- `POST /api/v1/listings` — create or update a source listing; idempotent on `(source, source_listing_id)`.
+- `GET /api/v1/listings` — search with property/deal/city/status/price/seller filters and pagination.
+- `GET /api/v1/listings/{id}` — one listing, linked property/seller and price history.
 
-Interactive OpenAPI docs: `/docs`.
+### Create/update a listing
+
+Writes require an `X-API-Key` header. The API returns HTTP 503 for writes until `API_WRITE_KEY` is configured, and HTTP 401 for a missing or incorrect key. This avoids leaving public write endpoints open on the test service.
+
+Example body:
+
+```json
+{
+  "property_type": "apartment",
+  "deal_type": "sale",
+  "price": 10000000,
+  "currency": "RUB",
+  "region": "Башкортостан",
+  "city": "Уфа",
+  "street": "Ленина",
+  "house_number": "10",
+  "area_total_m2": 45,
+  "rooms": 2,
+  "floor": 3,
+  "floors_total": 9,
+  "source": "avito",
+  "source_listing_id": "listing-123",
+  "source_url": "https://source.example/listing-123",
+  "photos": ["https://source.example/photo-1"],
+  "seller": {
+    "source_account_id": "seller-456",
+    "source_seller_label": "Собственник",
+    "profile_name": "Иван"
+  }
+}
+```
+
+On first ingestion, the API creates an initial price-history record. Re-ingesting the same source ID updates the existing listing; a new price-history row is added only when price or currency changes. Seller classification is recalculated from stored, deduplicated activity and the current source/profile evidence.
+
+### Search examples
+
+- `GET /api/v1/listings?property_type=apartment&deal_type=sale&city=Уфа`
+- `GET /api/v1/listings?private_owner_only=true`
+- `GET /api/v1/listings?min_price=5000000&max_price=12000000&limit=20`
+
+## Database and deployment
+
+The application accepts `DATABASE_URL`. PostgreSQL URLs are supported through the psycopg 3 driver. When no URL is supplied, the app uses a local SQLite file for development.
+
+- Local example: `DATABASE_URL=sqlite:///./cobalt-realty-test.db`
+- PostgreSQL example: `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DBNAME`
+- Configure `API_WRITE_KEY` as a secret before enabling ingestion.
+
+The current MVP creates missing tables from the SQLAlchemy models on startup. A versioned Alembic migration workflow is still required before treating schema changes as production-safe. Do not rely on the Render free service's local SQLite filesystem for durable data: provision PostgreSQL or use the self-managed server before storing important listings.
 
 ## Run locally
 
@@ -46,13 +94,12 @@ python -m venv .venv
 # Windows: .venv\\Scripts\\activate
 # macOS/Linux: source .venv/bin/activate
 pip install -e ".[test]"
+set API_WRITE_KEY=local-dev-key
 uvicorn app.main:app --reload
 pytest -q
 ```
 
-## Deploy on Render
-
-The repository includes `render.yaml`. In Render, create a **Blueprint** from this repository and deploy the `cobalt-realty-api` web service. The health check is `/health`. No database or external listing source is required for the initial API process.
+On PowerShell, use `$env:API_WRITE_KEY="local-dev-key"`.
 
 ## Data-source boundary
 
@@ -60,4 +107,4 @@ This repository does not scrape any marketplace by default. Source integrations 
 
 ## Checkpoint
 
-Current milestone: foundation and explainable seller-classification prototype. PostgreSQL schema design is included, but a production database, ingestion workers, external source adapters, authentication/API keys and production data are not yet connected.
+Persistent CRUD/search and price history are implemented in the API, but the Render test deployment has no PostgreSQL database configured yet. Source adapters, Alembic migrations, production API-key provisioning, ingestion workers and production VPS deployment remain future milestones.
