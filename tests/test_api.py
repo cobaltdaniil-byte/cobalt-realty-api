@@ -636,8 +636,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.10" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.10")
+    assert "/static/product.js?v=0.3.13" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.13")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
