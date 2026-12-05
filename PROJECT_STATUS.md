@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.2.2 — versioned database migrations  
+**Checkpoint:** 0.2.2 — versioned database migrations deployed  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -19,8 +19,8 @@
 - FastAPI app with `/health` and database readiness endpoint `/health/ready`.
 - SQLAlchemy persistence for sellers, canonical property objects, source listings, price history, seller-classification evidence and 30-day activity snapshots.
 - PostgreSQL connection support through `DATABASE_URL` / psycopg 3 and SQLite fallback for local development.
-- Alembic versioned migrations, applied automatically before the app starts serving; also runnable with `alembic upgrade head`.
-- Initial migration checks for tables already created by the earlier MVP; additive migration adds `unit_number` and `cadastral_number` to existing property records.
+- Alembic versioned migrations; migrations run automatically before the app starts serving and can also be run with `alembic upgrade head`.
+- Initial migration handles tables that may already exist from the earlier MVP; additive migration adds `unit_number` and `cadastral_number`.
 - `POST /api/v1/listings`: create/update a source listing, idempotent on `(source, source_listing_id)`.
 - `GET /api/v1/listings`: category, deal, city, status, price, seller and pagination filters.
 - Strict `private_owner_only` filter: only classifier-confirmed `private_owner` records with `needs_review=false`.
@@ -34,21 +34,22 @@
 
 ## Verified CI
 
-- Version 0.2.1 workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47493514720
-- Tested commit: `b6c052dee7b9441531452299645a8f15eaaa88c5`
-- Result: **28 passed**, 2 dependency deprecation warnings.
-- Version 0.2.2 migration tests are included in the current commit; their CI result is pending.
+- Workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47493832714
+- Tested commit: `c5a93bfb4a6c6bef3cbc65531621f068e0019ad8`
+- Result: **29 passed**, 5 dependency/configuration deprecation warnings. No test failures.
 
 ## Render test environment
 
 - Service: `cobalt-realty-api-test-4i30`, Frankfurt / Free.
 - URL: https://cobalt-realty-api-test-4i30.onrender.com
 - Dashboard: https://dashboard.render.com/web/srv-dc9rfvek1f9s73ft5dmg
-- Version 0.2.1 is deployed and Render reports it as `live`.
-- Version 0.2.2 will deploy only after CI passes.
-- No PostgreSQL database has been provisioned and no `API_WRITE_KEY` has been configured on Render.
-- Without `DATABASE_URL`, the test service uses its local SQLite fallback. Do not store important listings there; the free service filesystem is not a durable database.
-- Render internal health-check requests have returned HTTP 200. An external curl/browser probe from the execution environment was not completed due DNS restrictions.
+- Deployed commit: `c5a93bfb4a6c6bef3cbc65531621f068e0019ad8`.
+- Render build and deployment succeeded; final deploy state is `live`.
+- Startup logs explicitly confirm Alembic upgrades `20261205_0001` and `20261205_0002`.
+- Render internal health-check requests returned HTTP 200 after startup.
+- No PostgreSQL database has been provisioned and no `API_WRITE_KEY` has been configured.
+- Without `DATABASE_URL`, the test service uses its local SQLite fallback. Do not store important listings there; this is not durable production storage.
+- An external curl/browser probe from the execution environment was not completed due DNS restrictions; internal Render health checks and deployment events were used to verify rollout.
 
 ## Not implemented yet
 
@@ -56,12 +57,12 @@
 - Secure provisioning of `API_WRITE_KEY`.
 - Marketplace source adapters, ingestion workers and source-specific label validation using real examples.
 - Manual seller-review and property-merge workflow.
-- Production VPS deployment and tested migration procedure.
+- Production VPS deployment and tested database migration procedure.
 
 ## Next steps
 
-1. Verify the 0.2.2 CI and Render rollout.
-2. After explicit approval, provision PostgreSQL and set `DATABASE_URL` / `API_WRITE_KEY` as secrets.
+1. After explicit approval, provision PostgreSQL and set `DATABASE_URL` / `API_WRITE_KEY` as secrets.
+2. Run migration `alembic upgrade head` against PostgreSQL and verify database readiness.
 3. Implement permitted source adapters and ingestion workers after reviewing platform access terms and data rights.
 4. Add review tools for uncertain sellers and duplicate resolution.
 5. Prepare deployment and database migration to the user's own VPS.
