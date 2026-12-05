@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.8-dev — advanced search, saved searches, listing gallery, seller detail and catalogue badges; 55 tests pass; Avito import off  
+**Checkpoint:** 0.3.9-dev — district, room-count and area search filters across web and customer APIs; 55 tests pass; Render live; Avito import off  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -24,7 +24,7 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 
 ## Product catalogue update — 0.3.6-dev
 
-- The homepage catalogue search exposes city, property type, deal type, minimum/maximum price, sort order (newest / cheapest / most expensive), and a strict confirmed-private-owner filter.
+- The homepage catalogue search exposes city, district, property type, deal type, minimum/maximum price, minimum/maximum total area, exact room count, sort order (newest / cheapest / most expensive), and a strict confirmed-private-owner filter.
 - Catalogue requests support offset pagination; the UI loads the next 30 results without discarding the current batch.
 - Search parameters are reflected in the page URL and restored on browser back/forward, so a filter set can be bookmarked or shared.
 - Signed-in customers can save named searches to their account and reopen them from the dashboard on another device. Saved searches are stored in PostgreSQL in a new `saved_searches` table, scoped to the owning user, limited to 25 per user, and can be deleted by that owner only.
@@ -57,6 +57,20 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Tests verify the current bundle cache version, seller status badge, photo-count badge and read-current-form behavior. CI run 47508515133 completed successfully: **55 passed, 5 warnings**.
 - Application code commit: `2e6514302d71664c19a90a77f62dbeaf108ee0f9`. Render auto-deploy was queued as deployment `dep-dc9u9648srqc73bidjcg` at 2026-12-05 10:16:57 UTC; confirm its eventual state before claiming 0.3.8 is live.
 - This update adds no database migration and no records. No synthetic listings were added. Avito sitemap probe and import remain disabled.
+
+
+## Property detail filters — 0.3.9-dev
+
+- Added optional catalogue filters for district, exact room count, minimum total area and maximum total area.
+- The advanced filter controls are grouped under "Площадь, комнаты и район" so the main search remains compact. Filters are reflected in URL query parameters, restored by browser navigation and persisted in saved searches.
+- Server-side validation rejects inverted area ranges. Area and room filters operate on actual `PropertyObject` values and do not infer missing data.
+- The same filter capabilities are now exposed by both `GET /web/listings` and the customer-key endpoint `GET /api/v1/integrations/listings`; existing API-key authentication and account scoping are unchanged.
+- Saved-search schema accepts `district`, `rooms`, `min_area` and `max_area` as additional optional fields. No database migration was necessary because saved-search filters already use JSONB/JSON.
+- Frontend cache version is `/static/product.js?v=0.3.9`.
+- Initial CI run 47508703199 failed because `_apply_filters` was extended while the customer integration endpoint still passed its previous argument list. Commit `a96564ec1bb4f7320dd06bad0952f9acd7b9d860` updated that endpoint and extended the API-key integration test.
+- CI run 47508847059 passed: **55 passed, 5 warnings**.
+- Render deployment `dep-dc9uaus0916s73d19icg` for `a96564ec1bb4f7320dd06bad0952f9acd7b9d860` reached `live` at 2026-12-05 10:21:56 UTC. Startup logs confirmed PostgreSQL and `AVITO_SITEMAP_PROBE_FLAG enabled=False`, `AVITO_IMPORT_STARTUP_FLAG enabled=False`.
+- This update adds no database migration and no records. No synthetic listings were added.
 
 
 ## Avito connector — first implementation slice

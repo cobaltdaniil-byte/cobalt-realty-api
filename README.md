@@ -4,7 +4,7 @@ Cobalt Realty is a real-estate data product: a public property catalog, customer
 
 ## Product surface
 
-- `/` — property catalog with city, property type, deal type, price range, confirmed-private-owner filter, sorting, URL-shareable searches and paginated results; listing cards and detail pages.
+- `/` — property catalog with city, district, property type, deal type, price and area ranges, room count, confirmed-private-owner filter, sorting, URL-shareable searches and paginated results; listing cards and detail pages.
 - `/login` — registration and sign-in.
 - `/dashboard` — customer account, saved searches, multiple named API keys, last-used timestamps and key revocation.
 - `/docs` — technical REST API documentation (secondary interface, not the product homepage).
@@ -21,7 +21,7 @@ Listing details include the available source photos in a thumbnail gallery, prop
 
 ## Saved searches
 
-Signed-in users can save up to 25 named search filters, reopen them from the dashboard on any device, and delete them. The filter set includes city, category, deal type, price range, confirmed-private-owner-only and sort order.
+Signed-in users can save up to 25 named search filters, reopen them from the dashboard on any device, and delete them. The filter set includes city, district, category, deal type, price and total-area ranges, room count, confirmed-private-owner-only and sort order.
 
 - `GET /api/v1/account/saved-searches` — list the current user's saved searches.
 - `POST /api/v1/account/saved-searches` — save a named filter set.
@@ -40,7 +40,7 @@ GET /api/v1/integrations/listings?city=Уфа&property_type=apartment&deal_type=
 X-API-Key: cbr_live_...
 ```
 
-The same endpoint accepts `Authorization: Bearer cbr_live_...`. Listing reads are paginated (up to 100 records per request). A key's last-used timestamp is updated on successful authentication. Do not put an API key in browser JavaScript or a mobile app; keep it on the external server.
+The same endpoint accepts `Authorization: Bearer cbr_live_...`. Optional search parameters include `city`, `district`, `property_type`, `deal_type`, `min_price`, `max_price`, `min_area`, `max_area`, `rooms` and `private_owner_only`. Listing reads are paginated (up to 100 records per request). A key's last-used timestamp is updated on successful authentication. Do not put an API key in browser JavaScript or a mobile app; keep it on the external server.
 
 ## Accounts and sessions
 
