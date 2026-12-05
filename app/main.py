@@ -44,7 +44,9 @@ _POSTGRES_SMOKE_TEST_RESULT: dict[str, bool | int | str] | None = None
 async def lifespan(_: FastAPI):
     global _RUNTIME_SMOKE_TEST_RESULT, _POSTGRES_SMOKE_TEST_RESULT
     init_db()
-    if os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true":
+    avito_import_enabled = os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true"
+    logger.warning("AVITO_IMPORT_STARTUP_FLAG enabled=%s", avito_import_enabled)
+    if avito_import_enabled:
         from app.sources.avito import AvitoSearchConfig, AvitoSourceError, import_avito_search_page
 
         try:
