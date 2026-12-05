@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.database import SessionLocal, get_db
+from app.database import get_db
 from app.models import DeveloperAPIKey, DeveloperSession, PropertyObject, SellerEntity, SourceListing, WebUser
 from app.persistence import listing_to_dict
 
@@ -53,26 +53,6 @@ def _verify_password(password: str, stored: str) -> bool:
     except (ValueError, TypeError):
         return False
 
-
-
-def bootstrap_test_account() -> bool:
-    """Create one temporary demo account from one-time Render secrets, if requested."""
-    email = os.getenv("COBALT_BOOTSTRAP_TEST_EMAIL", "").strip().lower()
-    password = os.getenv("COBALT_BOOTSTRAP_TEST_PASSWORD", "")
-    display_name = os.getenv("COBALT_BOOTSTRAP_TEST_NAME", "Cobalt Demo").strip() or "Cobalt Demo"
-    if not email or not password:
-        return False
-    if len(password) < 10:
-        raise RuntimeError("COBALT_BOOTSTRAP_TEST_PASSWORD must contain at least 10 characters.")
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        raise RuntimeError("COBALT_BOOTSTRAP_TEST_EMAIL must be a valid email address.")
-    with SessionLocal() as db:
-        existing = db.query(WebUser).filter(func.lower(WebUser.email) == email).one_or_none()
-        if existing is not None:
-            return False
-        db.add(WebUser(email=email, display_name=display_name, password_hash=_password_hash(password)))
-        db.commit()
-        return True
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> WebUser:

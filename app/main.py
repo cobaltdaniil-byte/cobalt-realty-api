@@ -17,7 +17,7 @@ from app.database import DATABASE_URL, SessionLocal, get_db, init_db
 from app.models import PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
 from app.persistence import create_or_update_listing, listing_to_dict, save_seller_review, seller_to_dict
 from app.smoke_test import run_database_persistence_smoke_test, run_runtime_smoke_test
-from app.web import bootstrap_test_account, register_web_routes
+from app.web import register_web_routes
 from app.schemas import (
     APIHealth,
     ListingBatchRequest,
@@ -44,8 +44,6 @@ _POSTGRES_SMOKE_TEST_RESULT: dict[str, bool | int | str] | None = None
 async def lifespan(_: FastAPI):
     global _RUNTIME_SMOKE_TEST_RESULT, _POSTGRES_SMOKE_TEST_RESULT
     init_db()
-    if bootstrap_test_account():
-        logger.info("COBALT_TEST_ACCOUNT_BOOTSTRAP=created")
     if os.getenv("RUN_RUNTIME_SMOKE_TEST", "").strip().lower() == "true":
         try:
             _RUNTIME_SMOKE_TEST_RESULT = run_runtime_smoke_test()

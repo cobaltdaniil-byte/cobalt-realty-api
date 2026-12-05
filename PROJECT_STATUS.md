@@ -22,9 +22,21 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Existing listing ingestion, price history, seller classifier, seller-review workflow, PostgreSQL persistence, and batch upsert are retained.
 - Existing `dom.cobaltinc.ru` website and Android app remain untouched.
 
-## Existing listing data and source status
+## Confirmed first marketplace source scope (2026-12-05)
 
-The catalogue is connected to the existing listings database, but no real marketplace source adapters or ingestion jobs are implemented yet. It will show records already present in the database, then populate as permitted source feeds or approved manual imports are connected. No fake demo properties are inserted.
+The first source wave is fixed as: **Avito, Cian, Domclick, Youla and Yandex Realty**. The user's spoken name "Yoa" is interpreted as Youla, consistent with the earlier source list.
+
+The catalogue is connected to the existing listings database, but no marketplace source adapter or ingestion job is active yet. The initial source research found no documented public read API that lets an independent service download the entire public property marketplace across these platforms:
+
+- **Avito:** the documented Business API is account-oriented (the seller's own inventory); a general public-marketplace search/export API has not been confirmed.
+- **Cian:** the public API requires an account-specific access key requested from Cian support. Its API terms restrict automated collection/copying/distribution through that interface without prior permission. This is not a general public-marketplace feed.
+- **Domclick:** the public developer API found during research is for agency chats; the API/statistics material concerns the publisher's own listings. XML feeds are for submitting a partner's inventory to Domclick, not downloading all public listings.
+- **Youla:** the official help describes mass publication of one's own advertisements through a tariff; no public read/search API for the full catalogue was found.
+- **Yandex Realty:** XML integration is for submitting a partner's inventory. The current terms expressly restrict automated copying, reproduction and commercial/public redistribution of service data without prior written permission.
+
+This is a technical source-access checkpoint, not a legal opinion. Do not treat public visibility as permission to copy/rehost listing descriptions, photographs, seller contact details or personal data. Do not bypass authentication, CAPTCHA, rate limits or other access controls. For each connector, record the exact permitted access basis before activating collection. The product must not use Metrapi's API or database as its source.
+
+The catalogue remains honest and empty until real source records are imported. No synthetic demonstration listings are to be inserted. The detailed source-by-source findings and next integration steps are in docs/SOURCE_INTEGRATION_RESEARCH.md.
 
 ## Verification completed
 
@@ -66,7 +78,7 @@ The catalogue is connected to the existing listings database, but no real market
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
 2. Finish the catalogue experience: richer filters, map, image gallery, seller/owner presentation and saved searches.
 3. Build the moderation workspace for classifying sellers and resolving duplicate properties.
-4. Connect approved property data sources and ingestion jobs; start with one permitted feed and verify real records end-to-end.
+4. Implement the first source connector for the confirmed five-platform scope, beginning with the first source for which a valid read/redistribution channel is confirmed; verify genuine records end-to-end.
 5. Add API usage analytics, quotas and account-level access controls.
 6. Plan migration from temporary Render Free PostgreSQL to an approved durable database. Do not upgrade to paid Render without explicit approval.
 
@@ -77,4 +89,4 @@ The catalogue is connected to the existing listings database, but no real market
 - Preserve the existing website and Android app unless specifically requested.
 - Keep uncertain/professional/conflicted sellers out of the confirmed-private-owner filter.
 - Count distinct canonical properties, not listing rows, for seller activity.
-- Never assume marketplace scraping is allowed; review source terms and data rights first.
+- Do not use Metrapi as a data source. Verify and record a permitted read/redistribution channel for each of Avito, Cian, Domclick, Youla and Yandex Realty before enabling it; never bypass access controls or insert synthetic listings.

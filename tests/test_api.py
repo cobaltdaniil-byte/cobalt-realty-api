@@ -659,26 +659,3 @@ def test_login_uses_password_hash_and_sets_session_cookie():
     assert correct.status_code == 200
     assert client.get("/api/v1/account/me").status_code == 200
 
-
-def test_demo_account_bootstrap_creates_once_and_stores_only_password_hash(monkeypatch):
-    from app.models import WebUser
-    from app.web import _verify_password, bootstrap_test_account
-
-    monkeypatch.setenv("COBALT_BOOTSTRAP_TEST_EMAIL", "demo@cobalt-realty.test")
-    monkeypatch.setenv("COBALT_BOOTSTRAP_TEST_PASSWORD", "long-demo-password")
-    monkeypatch.setenv("COBALT_BOOTSTRAP_TEST_NAME", "Cobalt Demo")
-
-    import app.web as web_module
-    original_factory = web_module.SessionLocal
-    web_module.SessionLocal = TestingSessionLocal
-    try:
-        assert bootstrap_test_account() is True
-        assert bootstrap_test_account() is False
-        with TestingSessionLocal() as db:
-            user = db.query(WebUser).filter(WebUser.email == "demo@cobalt-realty.test").one()
-            assert user.display_name == "Cobalt Demo"
-            assert user.password_hash != "long-demo-password"
-            assert _verify_password("long-demo-password", user.password_hash) is True
-            assert _verify_password("wrong-password", user.password_hash) is False
-    finally:
-        web_module.SessionLocal = original_factory
