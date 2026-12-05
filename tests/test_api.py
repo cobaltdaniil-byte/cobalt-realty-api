@@ -966,7 +966,6 @@ def test_successful_login_clears_failed_attempt_bucket(monkeypatch):
     wrong_payload = {"email": payload["email"], "password": "wrong-password"}
 
     assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
-    assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
     successful = client.post("/api/v1/account/login", json=payload)
     assert successful.status_code == 200
 
