@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+import threading
 from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
@@ -40,6 +41,33 @@ _RUNTIME_SMOKE_TEST_RESULT: dict[str, bool | int] | None = None
 _POSTGRES_SMOKE_TEST_RESULT: dict[str, bool | int | str] | None = None
 
 
+def _run_avito_import_once() -> None:
+    """Run the optional one-shot Avito probe without holding application startup."""
+    from app.sources.avito import AvitoSearchConfig, AvitoSourceError, import_avito_search_page
+
+    try:
+        with SessionLocal() as avito_db:
+            avito_result = import_avito_search_page(avito_db, AvitoSearchConfig.from_env())
+        logger.info(
+            "AVITO_ONE_SHOT_IMPORT status=%s found=%s created=%s updated=%s skipped=%s rejected=%s url=%s",
+            avito_result.get("status"),
+            avito_result.get("found", 0),
+            avito_result.get("created", 0),
+            avito_result.get("updated", 0),
+            avito_result.get("skipped", 0),
+            avito_result.get("rejected", 0),
+            avito_result.get("search_url"),
+        )
+    except AvitoSourceError as exc:
+        logger.warning(
+            "AVITO_ONE_SHOT_IMPORT status=%s http_status=%s message=%s",
+            exc.kind, exc.status_code, str(exc),
+        )
+    except Exception:
+        # Never let a marketplace outage interrupt the public catalog.
+        logger.exception("AVITO_ONE_SHOT_IMPORT failed")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global _RUNTIME_SMOKE_TEST_RESULT, _POSTGRES_SMOKE_TEST_RESULT
@@ -47,28 +75,13 @@ async def lifespan(_: FastAPI):
     avito_import_enabled = os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true"
     logger.warning("AVITO_IMPORT_STARTUP_FLAG enabled=%s", avito_import_enabled)
     if avito_import_enabled:
-        from app.sources.avito import AvitoSearchConfig, AvitoSourceError, import_avito_search_page
-
-        try:
-            with SessionLocal() as avito_db:
-                avito_result = import_avito_search_page(avito_db, AvitoSearchConfig.from_env())
-            logger.info(
-                "AVITO_ONE_SHOT_IMPORT status=%s found=%s created=%s updated=%s skipped=%s url=%s",
-                avito_result.get("status"),
-                avito_result.get("found", 0),
-                avito_result.get("created", 0),
-                avito_result.get("updated", 0),
-                avito_result.get("skipped", 0),
-                avito_result.get("search_url"),
-            )
-        except AvitoSourceError as exc:
-            logger.warning(
-                "AVITO_ONE_SHOT_IMPORT status=%s http_status=%s message=%s",
-                exc.kind, exc.status_code, str(exc),
-            )
-        except Exception:
-            # A source outage or access challenge must not take the catalogue offline.
-            logger.exception("AVITO_ONE_SHOT_IMPORT failed; application startup continues")
+        worker = threading.Thread(
+            target=_run_avito_import_once,
+            name="avito-one-shot-import",
+            daemon=True,
+        )
+        worker.start()
+        logger.warning("AVITO_ONE_SHOT_IMPORT scheduled_in_background=true")
     if os.getenv("RUN_RUNTIME_SMOKE_TEST", "").strip().lower() == "true":
         try:
             _RUNTIME_SMOKE_TEST_RESULT = run_runtime_smoke_test()
