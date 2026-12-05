@@ -715,13 +715,19 @@
         const cards=(data.items||[]).map(feed=>{
           const st=feed.last_status||"not_run";
           const chips=(feed.source_keys||[]).map(k=>'<span class="feed-chip">'+esc(sourceLabels[k]||k)+'</span>').join("");
+          const yrlOptions=(feed.source_keys||[]).map(k=>'<option value="'+esc(k)+'">'+esc(sourceLabels[k]||k)+'</option>').join("");
           const r=feed.latest_run;
           return '<article class="feed-card" data-feed-id="'+esc(feed.id)+'"><div class="feed-head"><div><h2>'+esc(feed.name)+'</h2><div class="feed-meta">'+esc(feed.partner_name)+' · основание: '+esc(feed.authorization_reference)+'</div></div><span class="feed-status '+esc(st)+'">'+esc(statusLabels[st]||st)+'</span></div>' +
             '<div class="feed-chips">'+chips+'</div><div class="feed-stats"><span>Последний запуск: <b>'+esc(dateText(feed.last_run_at))+'</b></span><span>Успешная загрузка: <b>'+esc(dateText(feed.last_success_at))+'</b></span><span>Состояние: <b>'+(feed.is_active?"Включена":"Отключена")+'</b></span></div>' +
             (feed.last_error?'<div class="notice">'+esc(feed.last_error)+'</div>':"")+
             '<div class="feed-actions"><button class="btn ghost feed-toggle" type="button" data-active="'+(feed.is_active?"true":"false")+'">'+(feed.is_active?"Отключить ленту":"Включить ленту")+'</button><button class="btn ghost feed-history-button" type="button">История запусков</button></div>' +
             '<form class="feed-import" data-feed-id="'+esc(feed.id)+'"><label class="filter-field">JSON с нормализованными объявлениями<textarea name="payload" required spellcheck="false" placeholder=\'{"items":[{"source":"avito","source_listing_id":"partner-123", ...}]}\'></textarea></label>' +
-            '<div class="feed-hint">До 100 объявлений за один запуск. Каждое объявление должно содержать source_listing_id и соответствовать схеме ListingCreateRequest. Данные отправляются только после нажатия кнопки.</div><button class="btn" type="submit"'+(feed.is_active?"":" disabled")+'>Загрузить партию</button><div class="feed-run-result" aria-live="polite">'+summary(r)+errors(r&&r.errors)+'</div></form><div class="feed-history hidden"></div></article>';
+            '<div class="feed-hint">До 100 объявлений за один запуск. Каждое объявление должно содержать source_listing_id и соответствовать схеме ListingCreateRequest. Данные отправляются только после нажатия кнопки.</div><button class="btn" type="submit"'+(feed.is_active?"":" disabled")+'>Загрузить партию</button><div class="feed-run-result" aria-live="polite">'+summary(r)+errors(r&&r.errors)+'</div></form>' +
+            '<form class=\"feed-yrl-import\" data-feed-id=\"'+esc(feed.id)+'\"><div class=\"feed-create-grid\"><label class=\"filter-field\">Площадка<select name=\"source\">'+yrlOptions+'</select></label>' +
+            '<label class=\"filter-field\">Файл YRL/XML<input type=\"file\" name=\"xml_file\" accept=\".xml,text/xml,application/xml\" required></label></div>' +
+            '<div class=\"feed-hint\">Загрузите файл, полученный непосредственно от партнёра. До 5 МиБ и 100 объявлений; файл не скачивается с портала автоматически.</div>' +
+            '<button class=\"btn\" type=\"submit\"'+(feed.is_active?"":" disabled")+'">Проверить и импортировать YRL</button><div class=\"feed-run-result\" aria-live=\"polite\"></div></form>' +
+            '<div class=\"feed-history hidden\"></div></article>';
         }).join("");
         const options=Object.entries(sourceLabels).map(([k,v])=>'<label class="feed-source"><input type="checkbox" name="source_keys" value="'+esc(k)+'"> '+esc(v)+'</label>').join("");
         shell('<section class="page"><div class="wrap partner-feed-wrap"><div class="heading"><div><h1>Партнёрские ленты</h1><p class="muted">Управляйте разрешёнными источниками и загрузкой объявлений.</p></div><div class="filter-actions"><a class="btn ghost" href="/moderation">Продавцы</a><a class="btn ghost" href="/moderation/properties">Дубли объектов</a><button class="btn ghost" id="feedModeratorLogout" type="button">Завершить сессию</button></div></div>' +
@@ -749,6 +755,27 @@
           button.disabled=true;out.textContent="Проверяем и загружаем партию…";
           try{const result=await api("/api/v1/moderation/feeds/"+encodeURIComponent(form.dataset.feedId)+"/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items:parsed.items})});out.innerHTML=summary(result.run)+errors(result.run.errors);await loadFeeds()}
           catch(error){out.textContent=error.message;button.disabled=false}
+        });
+        document.querySelectorAll(".feed-yrl-import").forEach(form=>form.onsubmit=async(e)=>{
+          e.preventDefault();
+          const fileInput=form.elements.namedItem("xml_file");
+          const file=fileInput.files&&fileInput.files[0];
+          const source=form.elements.namedItem("source").value;
+          const out=form.querySelector(".feed-run-result");
+          const button=form.querySelector("button[type=submit]");
+          if(!file){out.textContent="Выберите XML-файл партнёра.";return}
+          if(file.size>5*1024*1024){out.textContent="Файл превышает лимит 5 МиБ.";return}
+          button.disabled=true;out.textContent="Читаем и проверяем YRL/XML…";
+          try{
+            const xml=await file.text();
+            const result=await api("/api/v1/moderation/feeds/"+encodeURIComponent(form.dataset.feedId)+"/runs/yrl",{
+              method:"POST",
+              headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({source,xml})
+            });
+            out.innerHTML=summary(result.run)+errors(result.run.errors);
+            await loadFeeds();
+          }catch(error){out.textContent=error.message;button.disabled=false}
         });
         document.querySelectorAll(".feed-history-button").forEach(button=>button.onclick=async()=>{
           const card=button.closest(".feed-card");const box=card.querySelector(".feed-history");if(!box.classList.contains("hidden")){box.classList.add("hidden");return}
