@@ -1343,6 +1343,7 @@ def test_partner_yrl_upload_uses_feed_scoped_ids_and_audits_partial_rows(monkeyp
 
 
 def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
+    client.cookies.delete("cobalt_moderator")
     monkeypatch.setenv("API_ADMIN_KEY", "yrl-upload-admin-secret")
     feed = client.post("/api/v1/moderation/feeds", json={
         "name": "YRL restricted",
