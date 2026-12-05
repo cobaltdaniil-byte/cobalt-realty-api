@@ -68,7 +68,11 @@ def _upsert_property(
     property_obj = db.query(PropertyObject).filter(PropertyObject.canonical_key == key).one_or_none() if key else None
 
     if property_obj is None and existing_listing and existing_listing.property_object_id:
-        property_obj = db.get(PropertyObject, existing_listing.property_object_id)
+        current_property = db.get(PropertyObject, existing_listing.property_object_id)
+        if current_property and (
+            key is None or current_property.canonical_key in (None, key)
+        ):
+            property_obj = current_property
 
     if property_obj is None:
         property_obj = PropertyObject(
