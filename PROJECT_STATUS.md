@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.2.1 — persistent listing API and safer object matching  
+**Checkpoint:** 0.2.2 — versioned database migrations  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -19,37 +19,40 @@
 - FastAPI app with `/health` and database readiness endpoint `/health/ready`.
 - SQLAlchemy persistence for sellers, canonical property objects, source listings, price history, seller-classification evidence and 30-day activity snapshots.
 - PostgreSQL connection support through `DATABASE_URL` / psycopg 3 and SQLite fallback for local development.
+- Alembic versioned migrations, applied automatically before the app starts serving; also runnable with `alembic upgrade head`.
+- Initial migration checks for tables already created by the earlier MVP; additive migration adds `unit_number` and `cadastral_number` to existing property records.
 - `POST /api/v1/listings`: create/update a source listing, idempotent on `(source, source_listing_id)`.
 - `GET /api/v1/listings`: category, deal, city, status, price, seller and pagination filters.
 - Strict `private_owner_only` filter: only classifier-confirmed `private_owner` records with `needs_review=false`.
 - `GET /api/v1/listings/{id}`: listing, property/seller details and price history.
 - Initial price is recorded; later history rows are added only when price or currency changes.
 - Seller activity counts distinct canonical property records in the last 30 days, not raw listing rows; activity snapshots and evidence are retained.
-- Classifier distinguishes `private_owner`, `agent`, `agency`, `developer`, `unknown`, preserves confidence, version, reasons and review status.
-- Safer cross-source matching: houses use address/coordinates and property details; apartments and commercial units require a unit number; land plots require cadastral number. Ambiguous ads remain separate instead of being auto-merged.
+- Classifier distinguishes `private_owner`, `agent`, `agency`, `developer`, `unknown`, preserving confidence, version, reasons and review status.
+- Safer cross-source matching: houses use address/coordinates and property details; apartments and commercial units require unit number; land plots require cadastral number. Ambiguous ads remain separate.
 - Listing writes require `X-API-Key`; they return 503 until `API_WRITE_KEY` is configured and 401 for a wrong key.
 - Existing `dom.cobaltinc.ru` website and Android app remain untouched.
 
 ## Verified CI
 
-- Workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47493389559
-- Tested commit: `8c8b656401c7f8698755bc98663ca9065329bfd2`
+- Version 0.2.1 workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47493514720
+- Tested commit: `b6c052dee7b9441531452299645a8f15eaaa88c5`
 - Result: **28 passed**, 2 dependency deprecation warnings.
+- Version 0.2.2 migration tests are included in the current commit; their CI result is pending.
 
 ## Render test environment
 
 - Service: `cobalt-realty-api-test-4i30`, Frankfurt / Free.
 - URL: https://cobalt-realty-api-test-4i30.onrender.com
 - Dashboard: https://dashboard.render.com/web/srv-dc9rfvek1f9s73ft5dmg
-- Render deployment of the safer-matching code is in progress; confirm its terminal `live` state before calling the rollout complete.
+- Version 0.2.1 is deployed and Render reports it as `live`.
+- Version 0.2.2 will deploy only after CI passes.
 - No PostgreSQL database has been provisioned and no `API_WRITE_KEY` has been configured on Render.
 - Without `DATABASE_URL`, the test service uses its local SQLite fallback. Do not store important listings there; the free service filesystem is not a durable database.
-- Render internal health-check requests have returned HTTP 200. An external curl probe from the execution environment was not completed due DNS restrictions.
+- Render internal health-check requests have returned HTTP 200. An external curl/browser probe from the execution environment was not completed due DNS restrictions.
 
 ## Not implemented yet
 
 - PostgreSQL instance and connection secret.
-- Alembic versioned migrations; startup currently creates missing tables from SQLAlchemy metadata.
 - Secure provisioning of `API_WRITE_KEY`.
 - Marketplace source adapters, ingestion workers and source-specific label validation using real examples.
 - Manual seller-review and property-merge workflow.
@@ -57,12 +60,11 @@
 
 ## Next steps
 
-1. Finish and verify the 0.2.1 Render deployment.
-2. Add Alembic migrations before provisioning PostgreSQL or changing deployed table schemas.
-3. After explicit approval, provision PostgreSQL and set `DATABASE_URL` / `API_WRITE_KEY` as secrets.
-4. Implement permitted source adapters and ingestion workers after reviewing platform access terms and data rights.
-5. Add review tools for uncertain sellers and duplicate resolution.
-6. Prepare deployment and database migration to the user's own VPS.
+1. Verify the 0.2.2 CI and Render rollout.
+2. After explicit approval, provision PostgreSQL and set `DATABASE_URL` / `API_WRITE_KEY` as secrets.
+3. Implement permitted source adapters and ingestion workers after reviewing platform access terms and data rights.
+4. Add review tools for uncertain sellers and duplicate resolution.
+5. Prepare deployment and database migration to the user's own VPS.
 
 ## Operating rules
 

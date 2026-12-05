@@ -34,7 +34,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Cobalt Realty API",
-    version="0.2.1",
+    version="0.2.2",
     description=(
         "Independent Cobalt Inc real-estate API. Includes explainable seller "
         "classification, persistent listings, price history and owner-only search."
@@ -59,7 +59,7 @@ def require_write_key(
 
 @app.get("/health", response_model=APIHealth, tags=["system"])
 def health() -> APIHealth:
-    return APIHealth(version="0.2.1")
+    return APIHealth(version="0.2.2")
 
 
 @app.get("/health/ready", tags=["system"])

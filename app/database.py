@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from collections.abc import Generator
 
 from sqlalchemy import create_engine
@@ -40,7 +41,18 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
-    # Import models before create_all so all tables are registered on Base.metadata.
-    import app.models  # noqa: F401
+    """Apply versioned schema migrations before the application starts serving."""
+    from alembic import command
+    from alembic.config import Config
 
-    Base.metadata.create_all(bind=engine)
+    # Prefer the repository root used by Render and normal self-hosted deployments.
+    config_path = Path.cwd() / "alembic.ini"
+    if not config_path.is_file():
+        config_path = Path(__file__).resolve().parent.parent / "alembic.ini"
+    if not config_path.is_file():
+        raise RuntimeError(f"Alembic configuration not found: {config_path}")
+
+    config = Config(str(config_path))
+    # ConfigParser treats percent signs as interpolation markers; escape URL credentials.
+    config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
+    command.upgrade(config, "head")

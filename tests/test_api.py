@@ -109,7 +109,7 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["service"] == "cobalt-realty-api"
-    assert response.json()["version"] == "0.2.1"
+    assert response.json()["version"] == "0.2.2"
 
 
 def test_validate_endpoint_accepts_house_rent():
@@ -351,3 +351,41 @@ def test_land_deduplication_uses_cadastral_number(monkeypatch):
     different = client.post("/api/v1/listings", json=third, headers={"X-API-Key": "test-write-key"})
     assert different.status_code == 200, different.text
     assert different.json()["property"]["id"] != first.json()["property"]["id"]
+
+
+
+def test_alembic_migrations_upgrade_legacy_schema_and_are_idempotent(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect
+
+    database_path = tmp_path / "alembic-migration-test.db"
+    database_url = f"sqlite:///{database_path.as_posix()}"
+    config = Config("alembic.ini")
+    config.set_main_option("sqlalchemy.url", database_url)
+
+    # Simulate the original schema, which existed before unit/cadastral columns were added.
+    command.upgrade(config, "20261205_0001")
+    engine = create_engine(database_url)
+    old_columns = {column["name"] for column in inspect(engine).get_columns("property_objects")}
+    assert "unit_number" not in old_columns
+    assert "cadastral_number" not in old_columns
+    engine.dispose()
+
+    # Upgrade legacy database to head, then run again to prove it is safe to repeat.
+    command.upgrade(config, "head")
+    command.upgrade(config, "head")
+    engine = create_engine(database_url)
+    inspector = inspect(engine)
+    property_columns = {column["name"] for column in inspector.get_columns("property_objects")}
+    assert {"unit_number", "cadastral_number"} <= property_columns
+    assert {
+        "seller_entities",
+        "property_objects",
+        "source_listings",
+        "listing_price_history",
+        "seller_classification_evidence",
+        "seller_activity_snapshots",
+        "alembic_version",
+    } <= set(inspector.get_table_names())
+    engine.dispose()

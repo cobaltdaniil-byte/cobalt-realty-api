@@ -86,7 +86,7 @@ The application accepts `DATABASE_URL`. PostgreSQL URLs are supported through th
 - PostgreSQL example: `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DBNAME`
 - Configure `API_WRITE_KEY` as a secret before enabling ingestion. If `contact_fingerprint` is used, send a one-way privacy-safe fingerprint; do not send or store a raw phone number in this field.
 
-The current MVP creates missing tables from SQLAlchemy metadata on startup. A versioned Alembic migration workflow is still required before treating schema changes as production-safe. Do not rely on the Render free service's local SQLite filesystem for durable data: provision PostgreSQL or use the self-managed server before storing important listings.
+Schema changes are managed with Alembic. The API applies pending migrations at startup before serving requests; they can also be run manually with `alembic upgrade head`. The initial baseline skips tables already created by the earlier MVP, and a follow-up migration adds unit/cadastral identifiers without replacing existing listing rows. Do not rely on the Render free service's local SQLite filesystem for durable data: provision PostgreSQL or use the self-managed server before storing important listings.
 
 ## Run locally
 
@@ -108,4 +108,4 @@ This repository does not scrape any marketplace by default. Source integrations 
 
 ## Checkpoint
 
-Persistent CRUD/search and price history are implemented in the API, but the Render test deployment has no PostgreSQL database configured yet. Source adapters, Alembic migrations, production API-key provisioning, ingestion workers and production VPS deployment remain future milestones.
+Persistent CRUD/search, price history and versioned Alembic migrations are implemented. The Render test deployment has no PostgreSQL database or write key configured yet. Source adapters, ingestion workers, production API-key provisioning and production VPS deployment remain future milestones.
