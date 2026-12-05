@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.5-dev — one Avito item sitemap verified by metadata-only HEAD (200, gzip, 2,228,543 bytes); import inactive; 51 tests pass  
+**Checkpoint:** 0.3.6-dev — advanced catalogue search and account-owned saved searches deployed; Avito import remains off; 54 tests pass  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -21,6 +21,19 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - New Alembic migration `20261205_0004` adds `web_users`, `developer_sessions` and `developer_api_keys`; no existing listing rows are rewritten.
 - Existing listing ingestion, price history, seller classifier, seller-review workflow, PostgreSQL persistence, and batch upsert are retained.
 - Existing `dom.cobaltinc.ru` website and Android app remain untouched.
+
+## Product catalogue update — 0.3.6-dev
+
+- The homepage catalogue search now exposes city, property type, deal type, minimum/maximum price, sort order (newest / cheapest / most expensive), and a strict confirmed-private-owner filter.
+- Catalogue requests support offset pagination; the UI loads the next 30 results without discarding the current batch.
+- Search parameters are reflected in the page URL and restored on browser back/forward, so a filter set can be bookmarked or shared.
+- Signed-in customers can save named searches to their account and reopen them from the dashboard on another device. Saved searches are stored in PostgreSQL in a new `saved_searches` table, scoped to the owning user, limited to 25 per user, and can be deleted by that owner only.
+- Customer saved-search endpoints: `GET/POST /api/v1/account/saved-searches` and `DELETE /api/v1/account/saved-searches/{search_id}`. Unauthenticated access is rejected. Filter validation rejects inverted price ranges and the unsupported land-rent combination.
+- New migration `20261205_0005` extends the existing accounts schema without modifying existing user, API-key or listing rows.
+- The frontend bundle URL is versioned as `/static/product.js?v=0.3.6` to avoid stale cached UI after deployment.
+- Tests verify price filters/sorting, private-owner filtering, saved-search creation/listing/deletion, account isolation, validation, and the served JavaScript bundle. CI run 47507452195 and final test-only run 47507668743 both passed **54 tests, 5 warnings**.
+- Render application deployment `dep-dc9u3doae00c73dd1g4g` reached `live` at 2026-12-05 10:05:38 UTC. Startup logs confirmed PostgreSQL and migration `20261205_0004 -> 20261205_0005`. The sitemap probe and Avito startup importer were both confirmed `enabled=False`.
+- The catalogue still shows an honest empty state until real, permitted property records are available. No mock properties were added; no Avito listing records have been imported.
 
 ## Avito connector — first implementation slice
 
@@ -132,7 +145,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 ## Product roadmap
 
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
-2. Finish the catalogue experience: richer filters, map, image gallery, seller/owner presentation and saved searches.
+2. Catalogue search and account-owned saved searches are implemented. Remaining catalogue work: map, multi-photo gallery, richer seller/owner presentation and moderation cues.
 3. Build the moderation workspace for classifying sellers and resolving duplicate properties.
 4. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
 5. Add API usage analytics, quotas and account-level access controls.

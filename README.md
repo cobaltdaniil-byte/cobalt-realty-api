@@ -4,12 +4,22 @@ Cobalt Realty is a real-estate data product: a public property catalog, customer
 
 ## Product surface
 
-- `/` — property catalog with city, property type and deal filters; listing cards and detail pages.
+- `/` — property catalog with city, property type, deal type, price range, confirmed-private-owner filter, sorting, URL-shareable searches and paginated results; listing cards and detail pages.
 - `/login` — registration and sign-in.
-- `/dashboard` — customer account, multiple named API keys, last-used timestamps and key revocation.
+- `/dashboard` — customer account, saved searches, multiple named API keys, last-used timestamps and key revocation.
 - `/docs` — technical REST API documentation (secondary interface, not the product homepage).
 
 The catalog uses real records in the database. It intentionally displays an empty state until permitted source feeds or manually supplied records are connected; it does not fabricate sample properties.
+
+## Saved searches
+
+Signed-in users can save up to 25 named search filters, reopen them from the dashboard on any device, and delete them. The filter set includes city, category, deal type, price range, confirmed-private-owner-only and sort order.
+
+- `GET /api/v1/account/saved-searches` — list the current user's saved searches.
+- `POST /api/v1/account/saved-searches` — save a named filter set.
+- `DELETE /api/v1/account/saved-searches/{search_id}` — delete one of the current user's saved searches.
+
+Saved searches are private to the account that created them.
 
 ## Customer API keys
 
