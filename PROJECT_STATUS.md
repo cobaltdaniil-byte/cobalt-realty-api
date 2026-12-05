@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.18 — YRL partner-file upload UI; **72 tests pass**; Render deployment is live; no partner connected  
+**Checkpoint:** 0.3.19-dev — YRL address normalization and cadastral identity; 0.3.18 release is live; new parser tests pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -72,6 +72,14 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Render deployment `dep-dc9uaus0916s73d19icg` for `a96564ec1bb4f7320dd06bad0952f9acd7b9d860` reached `live` at 2026-12-05 10:21:56 UTC. Startup logs confirmed PostgreSQL and `AVITO_SITEMAP_PROBE_FLAG enabled=False`, `AVITO_IMPORT_STARTUP_FLAG enabled=False`.
 - This update adds no database migration and no records. No synthetic listings were added.
 
+
+## YRL address and cadastral identity — 0.3.19-dev
+
+- The YRL residential feed puts city/street/building together inside `location/address`. The parser now conservatively splits a clear final house-number component into `street` and `house_number`, while retaining the original `address_raw`.
+- Exact leading city/region/district components are stripped from the parsed street value. If the address does not contain a clear street plus house number (for example only city, district and a number), both structured fields remain empty so the source cannot accidentally create an unsafe apartment merge key.
+- Added mapping of YRL `cadastral-number`, allowing land listings to use the existing cadastral identity key.
+- Tests cover standard addresses, city/district-prefixed addresses, ambiguous-address rejection and cadastral identity. CI/Render verification pending.
+- Official Yandex residential YRL documentation describes `address` as city, street and building number, with latitude/longitude as the alternative and `apartment` as the unit field: https://yandex.ru/support/realty/ru/feed/requirements-sale-housing.
 
 ## YRL partner-file upload UI — 0.3.18-dev
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 import pytest
+from app.persistence import _canonical_property_key
 from app.sources.yrl import MAX_YRL_BYTES, YRLFeedError, parse_yrl_feed
 
 APARTMENT = """<?xml version="1.0" encoding="UTF-8"?>
@@ -19,6 +20,8 @@ def test_parse_namespaced_yrl_apartment_and_total_price():
     assert item.property_type=="apartment" and item.deal_type=="sale"
     assert item.price==2_700_000 and item.currency=="RUB"
     assert item.city=="Уфа" and item.district=="Советский" and item.unit_number=="17"
+    assert item.street=="улица Ленина" and item.house_number=="10"
+    assert _canonical_property_key(item) is not None
     assert item.area_total_m2==45 and item.rooms==2 and item.floor==3
     assert item.photos==["https://img.example.test/1.jpg","https://img.example.test/2.jpg"]
     assert item.seller.legal_entity_name=="Агентство Альфа"
@@ -26,11 +29,13 @@ def test_parse_namespaced_yrl_apartment_and_total_price():
 
 def test_parse_yrl_land_area_and_reject_rent():
     feed="""<realty-feed>
-    <offer internal-id="land-1"><type>продажа</type><category>участок</category><creation-date>2026-12-01T10:00:00+03:00</creation-date><location><country>Россия</country><locality-name>Уфа</locality-name></location><sales-agent><phone>+79990000000</phone></sales-agent><price><value>100000</value><currency>RUB</currency><unit>сотка</unit></price><lot-area><value>8</value><unit>сотка</unit></lot-area></offer>
+    <offer internal-id="land-1"><type>продажа</type><category>участок</category><cadastral-number>02:55:0010101:321</cadastral-number><creation-date>2026-12-01T10:00:00+03:00</creation-date><location><country>Россия</country><locality-name>Уфа</locality-name></location><sales-agent><phone>+79990000000</phone></sales-agent><price><value>100000</value><currency>RUB</currency><unit>сотка</unit></price><lot-area><value>8</value><unit>сотка</unit></lot-area></offer>
     <offer internal-id="land-rent"><type>аренда</type><category>участок</category><creation-date>2026-12-01T10:00:00+03:00</creation-date><location><country>Россия</country></location><sales-agent><phone>+79990000000</phone></sales-agent><price><value>1000</value><currency>RUB</currency></price><lot-area><value>8</value><unit>сотка</unit></lot-area></offer>
     </realty-feed>"""
     result=parse_yrl_feed(feed,"cian")
     assert len(result.items)==1 and result.items[0].land_area_sotka==8
+    assert result.items[0].cadastral_number=="02:55:0010101:321"
+    assert _canonical_property_key(result.items[0]) is not None
     assert result.items[0].price==800_000
     assert result.errors[0]["index"]==1
     assert "Land plots support sale only" in result.errors[0]["error"]
@@ -61,3 +66,27 @@ def test_yrl_parser_enforces_payload_and_offer_bounds():
         parse_yrl_feed(" "*(MAX_YRL_BYTES+1),"avito")
     with pytest.raises(YRLFeedError,match="100-offer"):
         parse_yrl_feed("<realty-feed>"+"<offer/>"*101+"</realty-feed>","avito")
+
+
+
+def test_yrl_address_with_city_and_district_prefix_splits_street_and_house():
+    feed = APARTMENT.replace(
+        "<address>улица Ленина, 10</address>",
+        "<address>Уфа, Советский район, улица Ленина, д. 10</address>",
+    )
+    item = parse_yrl_feed(feed, "cian").items[0]
+    assert item.street == "улица Ленина"
+    assert item.house_number == "10"
+    assert _canonical_property_key(item) is not None
+
+
+def test_yrl_ambiguous_address_is_not_used_for_cross_source_merge():
+    feed = APARTMENT.replace(
+        "<address>улица Ленина, 10</address>",
+        "<address>Уфа, Советский район, 10</address>",
+    )
+    item = parse_yrl_feed(feed, "cian").items[0]
+    assert item.address_raw == "Уфа, Советский район, 10"
+    assert item.street is None
+    assert item.house_number is None
+    assert _canonical_property_key(item) is None

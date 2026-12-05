@@ -92,6 +92,73 @@ def _category(raw: str | None) -> tuple[str, str | None]:
     raise ValueError(f"unsupported YRL category: {raw or 'missing'}")
 
 
+HOUSE_NUMBER_RE = re.compile(
+    r"^(?:д(?:ом)?\.?\s*(?:№|#)?\s*)?"
+    r"(?P<number>\d+[A-Za-zА-Яа-я]?(?:[-/]\d+[A-Za-zА-Яа-я]?)?"
+    r"(?:\s*(?:к|корп(?:ус)?\.?|стр(?:оение)?\.?|с)\s*[\dA-Za-zА-Яа-я-]+)?"
+    r"(?:\s*(?:лит(?:ера)?\.?)\s*[A-Za-zА-Яа-я])?)$",
+    re.IGNORECASE,
+)
+
+
+def _geo_key(value: str | None) -> str:
+    if not value:
+        return ""
+    normalized = value.casefold().replace("ё", "е").strip()
+    normalized = re.sub(r"^(?:г(?:ород)?|р-н|район)\.?\s*", "", normalized)
+    normalized = re.sub(r"\s+(?:р-н|район|область|край)$", "", normalized)
+    return re.sub(r"[^0-9a-zа-я]+", "", normalized)
+
+
+def _split_yrl_address(
+    address: str | None,
+    *,
+    region: str | None,
+    city: str | None,
+    district: str | None,
+) -> tuple[str | None, str | None]:
+    """Split only a clearly delimited house number; leave ambiguous addresses raw."""
+    if not address or not address.strip():
+        return None, None
+    raw = re.sub(r"\s+", " ", address).strip()
+    pieces = [part.strip() for part in raw.split(",") if part.strip()]
+    house_number = None
+    street_text = None
+
+    if len(pieces) >= 2:
+        match = HOUSE_NUMBER_RE.fullmatch(pieces[-1])
+        if match:
+            house_number = match.group("number").strip()
+            street_text = ", ".join(pieces[:-1])
+
+    if house_number is None:
+        match = re.search(
+            r"(?P<house>(?:д(?:ом)?\.?\s*(?:№|#)?\s*)?\d+[A-Za-zА-Яа-я]?(?:[-/]\d+[A-Za-zА-Яа-я]?)?(?:\s*(?:к|корп(?:ус)?\.?|стр(?:оение)?\.?|с)\s*[\dA-Za-zА-Яа-я-]+)?(?:\s*(?:лит(?:ера)?\.?)\s*[A-Za-zА-Яа-я])?)$",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        if match:
+            house_match = HOUSE_NUMBER_RE.fullmatch(match.group("house"))
+            if house_match:
+                house_number = house_match.group("number").strip()
+                street_text = raw[:match.start()].strip(" ,")
+
+    if not house_number or not street_text:
+        return None, None
+
+    geo_keys = {_geo_key(region), _geo_key(city), _geo_key(district)}
+    geo_keys.discard("")
+    street_parts = [part.strip() for part in street_text.split(",") if part.strip()]
+    while street_parts and _geo_key(street_parts[0]) in geo_keys:
+        street_parts.pop(0)
+    street = ", ".join(street_parts).strip(" ,")
+    if not street or not re.search(r"[A-Za-zА-Яа-я]", street):
+        return None, None
+    if _geo_key(street) in geo_keys:
+        return None, None
+    return street, house_number
+
+
 def _parse_offer(offer: ET.Element, source: str) -> ListingCreateRequest:
     internal_id = (offer.attrib.get("internal-id") or "").strip()
     if not internal_id:
@@ -113,6 +180,13 @@ def _parse_offer(offer: ET.Element, source: str) -> ListingCreateRequest:
     country = (_text(location, "country") or "Россия").casefold()
     if country not in {"россия", "russia", "ru", "российская федерация"}:
         raise ValueError("only Russian YRL locations are supported")
+    region = _text(location, "region")
+    city = _text(location, "locality-name")
+    district = _text(location, "sub-locality-name")
+    address_raw = _text(location, "address")
+    street, house_number = _split_yrl_address(
+        address_raw, region=region, city=city, district=district
+    )
     lat_raw, lon_raw = _text(location, "latitude"), _text(location, "longitude")
     latitude = float(lat_raw.replace(",", ".")) if lat_raw else None
     longitude = float(lon_raw.replace(",", ".")) if lon_raw else None
@@ -211,9 +285,11 @@ def _parse_offer(offer: ET.Element, source: str) -> ListingCreateRequest:
     return ListingCreateRequest.model_validate({
         "property_type": property_type, "deal_type": deal_type,
         "price": price, "currency": currency, "country_code": "RU",
-        "region": _text(location, "region"), "city": _text(location, "locality-name"),
-        "district": _text(location, "sub-locality-name"), "unit_number": _text(location, "apartment"),
-        "address_raw": _text(location, "address"), "latitude": latitude, "longitude": longitude,
+        "region": region, "city": city,
+        "district": district, "street": street, "house_number": house_number,
+        "unit_number": _text(location, "apartment"),
+        "cadastral_number": _text(offer, "cadastral-number"),
+        "address_raw": address_raw, "latitude": latitude, "longitude": longitude,
         "area_total_m2": area_total, "area_living_m2": area_living, "area_kitchen_m2": area_kitchen,
         "land_area_sotka": lot_area, "rooms": _number(offer, "rooms", integer=True),
         "floor": _number(offer, "floor", integer=True), "floors_total": _number(offer, "floors-total", integer=True),
