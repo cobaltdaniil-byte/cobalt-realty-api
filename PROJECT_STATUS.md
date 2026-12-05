@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.22-dev — room YRL living-space fallback; required-field validation CI/Render pending; no partner connected  
+**Checkpoint:** 0.3.23-dev — city-qualified address identity for houses/apartments; YRL validation and room-area CI/Render pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main

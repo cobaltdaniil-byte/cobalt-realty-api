@@ -356,6 +356,52 @@ def test_apartments_with_exact_coordinates_and_same_unit_can_merge(monkeypatch):
 
 
 
+def test_apartments_without_city_or_coordinates_are_not_merged(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    first = client.post(
+        "/api/v1/listings",
+        json=listing_payload(city=None, street="Ленина", house_number="10", latitude=None, longitude=None),
+        headers={"X-API-Key": "test-write-key"},
+    )
+    second = client.post(
+        "/api/v1/listings",
+        json=listing_payload(
+            source="cian", source_listing_id="cian-no-city-apartment",
+            city=None, street="Ленина", house_number="10", latitude=None, longitude=None,
+        ),
+        headers={"X-API-Key": "test-write-key"},
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["property"]["id"] != second.json()["property"]["id"]
+
+
+def test_houses_without_city_or_coordinates_are_not_merged(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    address = {
+        "property_type": "house",
+        "city": None,
+        "street": "Ленина",
+        "house_number": "10",
+        "unit_number": None,
+        "latitude": None,
+        "longitude": None,
+    }
+    first = client.post(
+        "/api/v1/listings",
+        json=listing_payload(**address),
+        headers={"X-API-Key": "test-write-key"},
+    )
+    second = client.post(
+        "/api/v1/listings",
+        json=listing_payload(source="cian", source_listing_id="cian-no-city-house", **address),
+        headers={"X-API-Key": "test-write-key"},
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["property"]["id"] != second.json()["property"]["id"]
+
+
 def test_apartments_without_unit_number_are_not_automatically_deduplicated(monkeypatch):
     monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
     first_payload = listing_payload()
