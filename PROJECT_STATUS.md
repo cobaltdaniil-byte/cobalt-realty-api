@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.2.4 — Render runtime smoke-test passed  
+**Checkpoint:** 0.2.5 — PostgreSQL persistence smoke-test passed on Render  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -35,24 +35,26 @@
 
 ## Verified CI
 
-- Workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47495006422
-- Tested commit: `2831a08336096eb1ee2fb11ecd735b850e1e378a`
-- Result: **33 passed**, 5 dependency/configuration deprecation warnings. No test failures.
-- Runtime smoke-test covers listing create, idempotent update, price history, strict owner filter, seller-review queue and manual-review override persistence.
+- Workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47496147410
+- Tested commit: `a70ccfea2fb08031ad20a8e21e2eb5ac0bc0f9b4`
+- Result: **34 passed**, 5 dependency/configuration deprecation warnings. No test failures.
+- SQLite runtime tests cover listing create, idempotent update, price history, strict owner filter, seller-review queue and manual-review override persistence.
+- A database persistence test also closes and reopens a new SQLAlchemy session, checks stored listing and price history, verifies human-review persistence, and ensures temporary records are removed.
 
 ## Render test environment
 
 - Service: `cobalt-realty-api-test-4i30`, Frankfurt / Free.
 - URL: https://cobalt-realty-api-test-4i30.onrender.com
 - Dashboard: https://dashboard.render.com/web/srv-dc9rfvek1f9s73ft5dmg
-- Current code commit: `2831a08336096eb1ee2fb11ecd735b850e1e378a`.
-- Deployment: `dep-dc9ruqu7bikc7395ipbg`, status `live`.
+- Current code commit: `a70ccfea2fb08031ad20a8e21e2eb5ac0bc0f9b4` (application version `0.2.5`).
+- Deployment: `dep-dc9s58cs728c7389rjl0`, status `live`.
 - Render Blueprint is in sync; health-check path is `/health/self-test`.
-- `RUN_RUNTIME_SMOKE_TEST=true` is set in the test Blueprint. On startup, the service executes the smoke scenario against an isolated in-memory SQLite database. The scenario leaves no sample listings in the running service's working database.
-- The Render deployment reached `live` with `/health/self-test` configured as its health-check path. This endpoint checks the service database connection and returns success only after the runtime smoke scenario has completed.
-- The runtime smoke-test logic also passed in GitHub CI as part of the 33 passing tests.
-- `API_WRITE_KEY` and `API_ADMIN_KEY` were set as Render secrets; their values are not stored in Git.
-- No PostgreSQL database has been provisioned. Without `DATABASE_URL`, the test service uses its local SQLite fallback; do not store important listings there because the Free service filesystem is not durable.
+- `DATABASE_URL` is supplied by Render from the internal connection string of the existing PostgreSQL resource; the credential is not stored in Git. External PostgreSQL connections remain blocked by its empty IP allowlist.
+- PostgreSQL resource: `cobalt-realty-api-test-db`, PostgreSQL 18, Frankfurt, Free plan, 1 GB. Render reports expiry at **2027-01-04 07:45:09 UTC**. The free instance is temporary and has no built-in backups; do not rely on it for permanent production data.
+- Startup logs for the current instance explicitly show `Context impl PostgresqlImpl` and transactional DDL. Alembic migrations `20261205_0001`, `20261205_0002` and `20261205_0003` had already been applied.
+- `RUN_RUNTIME_SMOKE_TEST=true` is set. Startup first runs the isolated in-memory workflow test, then a PostgreSQL test that creates unique temporary rows, changes price, records a moderator decision, opens a new session to verify persistence, and removes all test rows. The Render health-check returns success only when both tests finish; the current deployment reached `live`.
+- The current service uses PostgreSQL, not the local SQLite fallback. The earlier SQLite-backed deployment was superseded.
+- `API_WRITE_KEY` and `API_ADMIN_KEY` are configured as Render secrets; their values are not stored in Git.
 - An external curl/browser probe from the execution environment was not completed due DNS restrictions. Do not claim an externally initiated POST request was verified; the evidence is GitHub HTTP tests plus Render's successful runtime health-check.
 
 ## Not implemented yet
@@ -64,11 +66,10 @@
 
 ## Next steps
 
-1. After explicit approval, provision PostgreSQL and set `DATABASE_URL` as a Render secret.
-2. Run migration `alembic upgrade head` against PostgreSQL and verify database readiness.
-3. Implement permitted source adapters and ingestion workers after reviewing platform access terms and data rights.
-4. Add a property merge-resolution workflow and a small moderator interface for the review endpoints.
-5. Prepare deployment and database migration to the user's own VPS.
+1. Complete browser-side API checks using the public Swagger page and review the `/health/self-test` JSON result.
+2. Implement permitted source adapters and ingestion workers after reviewing platform access terms and data rights.
+3. Add a property merge-resolution workflow and a small moderator interface for the review endpoints.
+4. Plan migration from the temporary Free PostgreSQL instance to the user's own VPS or another approved durable database. Do not upgrade to a paid Render database without explicit approval.
 
 ## Operating rules
 
