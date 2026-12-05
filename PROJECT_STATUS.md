@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.2.3 — audited manual seller review (CI green; Render live)  
+**Checkpoint:** 0.2.4 — Render runtime self-test (CI and rollout pending)  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -45,7 +45,7 @@
 - Service: `cobalt-realty-api-test-4i30`, Frankfurt / Free.
 - URL: https://cobalt-realty-api-test-4i30.onrender.com
 - Dashboard: https://dashboard.render.com/web/srv-dc9rfvek1f9s73ft5dmg
-- Live application version: `0.2.3`, code commit `33a456c378c72f072685ff6640501599875778c8`.
+- Last confirmed application version: `0.2.3`, code commit `33a456c378c72f072685ff6640501599875778c8`.
 - Render deployment `dep-dc9rr8q9lscs739tle60` finished with status `live`.
 - Startup logs explicitly confirm Alembic upgrades `20261205_0001`, `20261205_0002` and `20261205_0003`; the third migration adds persistent manual seller-review fields.
 - Render reports the service as live and emits `Your service is live`; internal startup/health checks passed.
@@ -53,6 +53,8 @@
 - No PostgreSQL database has been provisioned; neither `API_WRITE_KEY` nor `API_ADMIN_KEY` has been configured. Write and admin endpoints remain disabled until these secrets are set.
 - Without `DATABASE_URL`, the test service uses its local SQLite fallback. Do not store important listings there; this is not durable production storage.
 - An external curl/browser probe from the execution environment was not completed due DNS restrictions; internal Render health checks and deployment events were used to verify rollout.
+
+- Runtime smoke test runs on Render startup against an isolated in-memory SQLite database and checks listing creation, idempotent updates, price history, strict owner filter and manual review. Render health checks use `/health/self-test` when this version is deployed.
 
 ## Not implemented yet
 
@@ -64,11 +66,12 @@
 
 ## Next steps
 
-1. After explicit approval, provision PostgreSQL and set `DATABASE_URL`, `API_WRITE_KEY` and `API_ADMIN_KEY` as secrets.
-2. Run migration `alembic upgrade head` against PostgreSQL and verify database readiness.
-3. Implement permitted source adapters and ingestion workers after reviewing platform access terms and data rights.
-4. Add a property merge-resolution workflow and a small moderator interface for the review endpoints.
-5. Prepare deployment and database migration to the user's own VPS.
+1. Verify the 0.2.4 Render runtime smoke test and health-check route.
+2. After explicit approval, provision PostgreSQL and set `DATABASE_URL`, `API_WRITE_KEY` and `API_ADMIN_KEY` as secrets.
+3. Run migration `alembic upgrade head` against PostgreSQL and verify database readiness.
+4. Implement permitted source adapters and ingestion workers after reviewing platform access terms and data rights.
+5. Add a property merge-resolution workflow and a small moderator interface for the review endpoints.
+6. Prepare deployment and database migration to the user's own VPS.
 
 ## Operating rules
 

@@ -31,6 +31,7 @@ The `private_owner_only` search filter includes only records where the server-si
 
 - `GET /health` — process health.
 - `GET /health/ready` — database connectivity check.
+- `GET /health/self-test` — Render test-service runtime diagnostics; enabled only when `RUN_RUNTIME_SMOKE_TEST=true`.
 - `POST /api/v1/sellers/classify` — explainable seller classification without persistence.
 - `POST /api/v1/listings/validate` — category/deal validation without persistence.
 - `POST /api/v1/listings` — create or update a source listing; idempotent on `(source, source_listing_id)`.
@@ -86,7 +87,7 @@ The application accepts `DATABASE_URL`. PostgreSQL URLs are supported through th
 
 - Local example: `DATABASE_URL=sqlite:///./cobalt-realty-test.db`
 - PostgreSQL example: `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DBNAME`
-- Configure `API_WRITE_KEY` as a secret before enabling ingestion. Configure a separate `API_ADMIN_KEY` secret before enabling seller-review endpoints. Human decisions are stored as manual overrides and cannot be overwritten by later ingestion refreshes. If `contact_fingerprint` is used, send a one-way privacy-safe fingerprint; do not send or store a raw phone number in this field.
+- Configure `API_WRITE_KEY` as a secret before enabling ingestion. Configure a separate `API_ADMIN_KEY` secret before enabling seller-review endpoints. The Render test service also runs an isolated in-memory runtime smoke test at startup; it does not leave sample records in the test database. Human decisions are stored as manual overrides and cannot be overwritten by later ingestion refreshes. If `contact_fingerprint` is used, send a one-way privacy-safe fingerprint; do not send or store a raw phone number in this field.
 
 Schema changes are managed with Alembic. The API applies pending migrations at startup before serving requests; they can also be run manually with `alembic upgrade head`. The initial baseline skips tables already created by the earlier MVP, and a follow-up migration adds unit/cadastral identifiers without replacing existing listing rows. Do not rely on the Render free service's local SQLite filesystem for durable data: provision PostgreSQL or use the self-managed server before storing important listings.
 

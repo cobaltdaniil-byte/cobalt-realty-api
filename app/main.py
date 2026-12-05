@@ -1,6 +1,7 @@
 """FastAPI application for Cobalt Realty."""
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -15,6 +16,7 @@ from app.classification import classify_seller
 from app.database import get_db, init_db
 from app.models import PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
 from app.persistence import create_or_update_listing, listing_to_dict, save_seller_review, seller_to_dict
+from app.smoke_test import run_runtime_smoke_test
 from app.schemas import (
     APIHealth,
     ListingCreateRequest,
@@ -30,15 +32,27 @@ from app.schemas import (
     SellerSummary,
 )
 
+logger = logging.getLogger(__name__)
+_RUNTIME_SMOKE_TEST_RESULT: dict[str, bool | int] | None = None
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    global _RUNTIME_SMOKE_TEST_RESULT
     init_db()
+    if os.getenv("RUN_RUNTIME_SMOKE_TEST", "").strip().lower() == "true":
+        try:
+            _RUNTIME_SMOKE_TEST_RESULT = run_runtime_smoke_test()
+            logger.info("RENDER_RUNTIME_SMOKE_TEST=passed details=%s", _RUNTIME_SMOKE_TEST_RESULT)
+        except Exception:
+            logger.exception("RENDER_RUNTIME_SMOKE_TEST=failed")
+            raise
     yield
 
 
 app = FastAPI(
     title="Cobalt Realty API",
-    version="0.2.3",
+    version="0.2.4",
     description=(
         "Independent Cobalt Inc real-estate API. Includes explainable seller "
         "classification, persistent listings, price history and owner-only search."
@@ -77,13 +91,31 @@ def require_admin_key(
 
 @app.get("/health", response_model=APIHealth, tags=["system"])
 def health() -> APIHealth:
-    return APIHealth(version="0.2.3")
+    return APIHealth(version="0.2.4")
 
 
 @app.get("/health/ready", tags=["system"])
 def readiness(db: Session = Depends(get_db)) -> dict[str, str]:
     db.execute(text("SELECT 1"))
     return {"status": "ready", "database": "ok"}
+
+
+@app.get("/health/self-test", tags=["system"])
+def runtime_self_test_health(db: Session = Depends(get_db)) -> dict:
+    """Render test-service health check, including the isolated runtime smoke test."""
+    db.execute(text("SELECT 1"))
+    if _RUNTIME_SMOKE_TEST_RESULT is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Runtime smoke test is disabled or has not completed.",
+        )
+    return {
+        "status": "ok",
+        "service": "cobalt-realty-api",
+        "version": "0.2.4",
+        "database": "ok",
+        "runtime_smoke_test": _RUNTIME_SMOKE_TEST_RESULT,
+    }
 
 
 @app.post(

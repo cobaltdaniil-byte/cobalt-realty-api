@@ -471,3 +471,18 @@ def test_wrong_admin_key_is_rejected(monkeypatch):
         headers={"X-Admin-Key": "incorrect"},
     )
     assert response.status_code == 401
+
+
+
+def test_runtime_smoke_test_exercises_persistence_history_owner_filter_and_manual_review():
+    from app.smoke_test import run_runtime_smoke_test
+
+    result = run_runtime_smoke_test()
+    assert result["database_schema"] is True
+    assert result["listing_create"] is True
+    assert result["idempotent_update"] is True
+    assert result["price_history_entries"] == 2
+    assert result["strict_owner_filter"] is True
+    assert result["review_queue"] is True
+    assert result["manual_override_persists"] is True
+    assert result["owner_records_after_manual_review"] == 2
