@@ -31,7 +31,7 @@ The `private_owner_only` search filter includes only records where the server-si
 
 - `GET /health` — process health.
 - `GET /health/ready` — database connectivity check.
-- `GET /health/self-test` — Render test-service runtime diagnostics; enabled only when `RUN_RUNTIME_SMOKE_TEST=true`. When PostgreSQL is configured, startup also runs a real database CRUD/session-reopen smoke test and removes its unique temporary records.
+- `GET /health/self-test` — Render test-service runtime diagnostics; enabled only when `RUN_RUNTIME_SMOKE_TEST=true`. On PostgreSQL, startup also runs a real CRUD/session-reopen test and removes its unique temporary records.
 - `POST /api/v1/sellers/classify` — explainable seller classification without persistence.
 - `POST /api/v1/listings/validate` — category/deal validation without persistence.
 - `POST /api/v1/listings` — create or update a source listing; idempotent on `(source, source_listing_id)`.
