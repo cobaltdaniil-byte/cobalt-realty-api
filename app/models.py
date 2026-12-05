@@ -63,10 +63,14 @@ class PropertyObject(Base):
     __table_args__ = (
         UniqueConstraint("canonical_key", name="uq_property_canonical_key"),
         Index("property_objects_type_city_idx", "property_type", "city"),
+        Index("property_objects_merged_into_idx", "merged_into_id"),
     )
 
     id: Mapped[object] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     canonical_key: Mapped[str | None] = mapped_column(String(64))
+    merged_into_id: Mapped[object | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("property_objects.id", ondelete="SET NULL")
+    )
     property_type: Mapped[str] = mapped_column(String(20), nullable=False)
     country_code: Mapped[str] = mapped_column(String(2), nullable=False, default="RU")
     region: Mapped[str | None] = mapped_column(String(160))
@@ -90,6 +94,30 @@ class PropertyObject(Base):
     attributes: Mapped[dict] = mapped_column(_JSON_TYPE, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class PropertyMergeAudit(Base):
+    """Auditable record of a moderator-confirmed property consolidation."""
+    __tablename__ = "property_merge_audits"
+    __table_args__ = (
+        UniqueConstraint("duplicate_property_id", name="uq_property_merge_audit_duplicate"),
+        Index("property_merge_audits_canonical_time_idx", "canonical_property_id", "merged_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    canonical_property_id: Mapped[object] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("property_objects.id"), nullable=False
+    )
+    duplicate_property_id: Mapped[object] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("property_objects.id"), nullable=False
+    )
+    reviewed_by: Mapped[str] = mapped_column(String(160), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    moved_listing_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    canonical_snapshot: Mapped[dict] = mapped_column(_JSON_TYPE, nullable=False, default=dict)
+    duplicate_snapshot: Mapped[dict] = mapped_column(_JSON_TYPE, nullable=False, default=dict)
+    merged_fields: Mapped[dict] = mapped_column(_JSON_TYPE, nullable=False, default=dict)
+    merged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
 class SourceListing(Base):

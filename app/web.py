@@ -20,7 +20,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
+from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
 from app.persistence import listing_to_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
@@ -209,6 +209,13 @@ class ModeratorReviewPayload(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class PropertyMergePayload(BaseModel):
+    canonical_property_id: UUID
+    duplicate_property_id: UUID
+    reviewed_by: str = Field(min_length=2, max_length=160)
+    note: str | None = Field(default=None, max_length=1000)
+
+
 class SavedSearchFilters(BaseModel):
     city: str | None = Field(default=None, max_length=120)
     district: str | None = Field(default=None, max_length=120)
@@ -259,6 +266,72 @@ def _api_key_item(key: DeveloperAPIKey) -> dict:
     }
 
 
+def _merge_text(value: str | None) -> str:
+    if not value:
+        return ""
+    normalized = value.casefold().replace("ё", "е")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", normalized)).strip()
+
+
+def _property_merge_identity(property_obj: PropertyObject) -> tuple[str, ...] | None:
+    """Return a strong identity only when the category has enough exact address data."""
+    property_type = property_obj.property_type
+    country = (property_obj.country_code or "").upper()
+    if property_type == "land":
+        cadastral = _merge_text(property_obj.cadastral_number)
+        return ("land", country, cadastral) if cadastral else None
+
+    region = _merge_text(property_obj.region)
+    city = _merge_text(property_obj.city)
+    street = _merge_text(property_obj.street)
+    house_number = _merge_text(property_obj.house_number)
+    if not city or not street or not house_number:
+        return None
+
+    identity = (property_type, country, region, city, street, house_number)
+    if property_type in ("apartment", "commercial"):
+        unit = _merge_text(property_obj.unit_number)
+        return identity + ("unit", unit) if unit else None
+    if property_type == "house":
+        return identity
+    return None
+
+
+def _property_merge_snapshot(property_obj: PropertyObject) -> dict:
+    fields = (
+        "property_type", "country_code", "region", "city", "district", "street",
+        "house_number", "unit_number", "cadastral_number", "address_raw",
+        "latitude", "longitude", "area_total_m2", "area_living_m2",
+        "area_kitchen_m2", "land_area_sotka", "rooms", "floor", "floors_total",
+        "year_built", "attributes",
+    )
+    snapshot = {"id": str(property_obj.id), "canonical_key": property_obj.canonical_key}
+    for field in fields:
+        value = getattr(property_obj, field)
+        snapshot[field] = dict(value) if isinstance(value, dict) else value
+    return snapshot
+
+
+def _property_merge_preview(property_obj: PropertyObject, listing_count: int) -> dict:
+    return {
+        "id": str(property_obj.id),
+        "property_type": property_obj.property_type,
+        "country_code": property_obj.country_code,
+        "region": property_obj.region,
+        "city": property_obj.city,
+        "district": property_obj.district,
+        "street": property_obj.street,
+        "house_number": property_obj.house_number,
+        "unit_number": property_obj.unit_number,
+        "cadastral_number": property_obj.cadastral_number,
+        "area_total_m2": property_obj.area_total_m2,
+        "rooms": property_obj.rooms,
+        "floor": property_obj.floor,
+        "year_built": property_obj.year_built,
+        "listing_count": listing_count,
+    }
+
+
 def _saved_search_item(item: SavedSearch) -> dict:
     return {
         "id": str(item.id),
@@ -282,6 +355,7 @@ def _apply_filters(
     private_owner_only: bool,
 ):
     query = query.join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
+    query = query.filter(PropertyObject.merged_into_id.is_(None))
     if property_type:
         query = query.filter(PropertyObject.property_type == property_type)
     if deal_type:
@@ -573,6 +647,170 @@ def register_web_routes(app: FastAPI) -> None:
             payload.note,
         )
         return seller_to_dict(reviewed)
+
+    @app.get("/api/v1/moderation/properties/merge-candidates", tags=["property moderation"])
+    def moderation_property_merge_candidates(
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> dict:
+        properties = (
+            db.query(PropertyObject)
+            .filter(PropertyObject.merged_into_id.is_(None))
+            .order_by(PropertyObject.updated_at.desc(), PropertyObject.id.desc())
+            .limit(5000)
+            .all()
+        )
+        groups: dict[tuple[str, ...], list[PropertyObject]] = {}
+        for property_obj in properties:
+            identity = _property_merge_identity(property_obj)
+            if identity is not None:
+                groups.setdefault(identity, []).append(property_obj)
+
+        counts = {}
+        property_ids = [item.id for item in properties]
+        if property_ids:
+            rows = (
+                db.query(SourceListing.property_object_id, func.count(SourceListing.id))
+                .filter(SourceListing.property_object_id.in_(property_ids))
+                .group_by(SourceListing.property_object_id)
+                .all()
+            )
+            counts = {str(property_id): count for property_id, count in rows}
+
+        items = []
+        for identity, group in groups.items():
+            if len(group) < 2:
+                continue
+            ordered = sorted(
+                group,
+                key=lambda item: (item.updated_at, str(item.id)),
+                reverse=True,
+            )[:10]
+            for index, left in enumerate(ordered):
+                for right in ordered[index + 1:]:
+                    items.append({
+                        "left": _property_merge_preview(left, counts.get(str(left.id), 0)),
+                        "right": _property_merge_preview(right, counts.get(str(right.id), 0)),
+                        "match_type": "cadastral_number" if identity[0] == "land" else "strong_address_and_unit",
+                    })
+        items.sort(
+            key=lambda item: (
+                item["left"]["listing_count"] + item["right"]["listing_count"],
+                item["left"]["id"],
+                item["right"]["id"],
+            ),
+            reverse=True,
+        )
+        return {"items": items[:limit], "total": len(items), "limit": limit}
+
+    @app.post("/api/v1/moderation/properties/merge", tags=["property moderation"])
+    def moderation_merge_properties(
+        payload: PropertyMergePayload,
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        if payload.canonical_property_id == payload.duplicate_property_id:
+            raise HTTPException(status_code=422, detail="Choose two different properties.")
+        canonical = db.get(PropertyObject, payload.canonical_property_id)
+        duplicate = db.get(PropertyObject, payload.duplicate_property_id)
+        if canonical is None or duplicate is None:
+            raise HTTPException(status_code=404, detail="Property not found.")
+        if canonical.merged_into_id is not None or duplicate.merged_into_id is not None:
+            raise HTTPException(status_code=409, detail="A merged property cannot be selected again.")
+
+        canonical_identity = _property_merge_identity(canonical)
+        duplicate_identity = _property_merge_identity(duplicate)
+        if canonical_identity is None or canonical_identity != duplicate_identity:
+            raise HTTPException(
+                status_code=409,
+                detail="These properties do not share the required exact address and unit identifier.",
+            )
+
+        canonical_snapshot = _property_merge_snapshot(canonical)
+        duplicate_snapshot = _property_merge_snapshot(duplicate)
+        fillable_fields = (
+            "region", "city", "district", "street", "house_number", "unit_number",
+            "cadastral_number", "address_raw", "latitude", "longitude",
+            "area_total_m2", "area_living_m2", "area_kitchen_m2", "land_area_sotka",
+            "rooms", "floor", "floors_total", "year_built",
+        )
+        merged_fields = {}
+        for field in fillable_fields:
+            if getattr(canonical, field) is None and getattr(duplicate, field) is not None:
+                setattr(canonical, field, getattr(duplicate, field))
+                merged_fields[field] = getattr(canonical, field)
+
+        canonical_attributes = dict(canonical.attributes or {})
+        duplicate_attributes = dict(duplicate.attributes or {})
+        merged_attributes = {**duplicate_attributes, **canonical_attributes}
+        if merged_attributes != canonical_attributes:
+            canonical.attributes = merged_attributes
+            merged_fields["attributes"] = {
+                "added_keys": sorted(set(merged_attributes) - set(canonical_attributes))
+            }
+
+        moved_listing_count = (
+            db.query(func.count(SourceListing.id))
+            .filter(SourceListing.property_object_id == duplicate.id)
+            .scalar()
+            or 0
+        )
+        db.query(SourceListing).filter(
+            SourceListing.property_object_id == duplicate.id
+        ).update(
+            {SourceListing.property_object_id: canonical.id},
+            synchronize_session=False,
+        )
+
+        # Keep the old row and its unique canonical key as a redirect alias.
+        duplicate.merged_into_id = canonical.id
+        canonical.updated_at = _now()
+        db.add(PropertyMergeAudit(
+            canonical_property_id=canonical.id,
+            duplicate_property_id=duplicate.id,
+            reviewed_by=payload.reviewed_by.strip(),
+            note=payload.note.strip() if payload.note else None,
+            moved_listing_count=int(moved_listing_count),
+            canonical_snapshot=canonical_snapshot,
+            duplicate_snapshot=duplicate_snapshot,
+            merged_fields=merged_fields,
+            merged_at=_now(),
+        ))
+        db.commit()
+        return {
+            "status": "merged",
+            "canonical_property_id": str(canonical.id),
+            "duplicate_property_id": str(duplicate.id),
+            "moved_listing_count": int(moved_listing_count),
+            "reviewed_by": payload.reviewed_by.strip(),
+            "merged_fields": merged_fields,
+        }
+
+    @app.get("/api/v1/moderation/properties/merge-history", tags=["property moderation"])
+    def moderation_property_merge_history(
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+        limit: int = Query(default=50, ge=1, le=100),
+    ) -> dict:
+        records = (
+            db.query(PropertyMergeAudit)
+            .order_by(PropertyMergeAudit.merged_at.desc(), PropertyMergeAudit.id.desc())
+            .limit(limit)
+            .all()
+        )
+        return {
+            "items": [{
+                "id": item.id,
+                "canonical_property_id": str(item.canonical_property_id),
+                "duplicate_property_id": str(item.duplicate_property_id),
+                "reviewed_by": item.reviewed_by,
+                "note": item.note,
+                "moved_listing_count": item.moved_listing_count,
+                "merged_at": item.merged_at,
+            } for item in records],
+            "limit": limit,
+        }
 
     @app.get("/api/v1/account/me", tags=["accounts"])
     def account_me(user: WebUser = Depends(get_current_user)) -> dict:

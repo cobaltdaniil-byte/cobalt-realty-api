@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.11-dev — persistent login-attempt throttling; 58 tests pass; Render live; Avito import off  
+**Checkpoint:** 0.3.12-dev — moderator-controlled duplicate-property merge backend; CI/Render verification pending; Avito import off  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -72,6 +72,15 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Render deployment `dep-dc9uaus0916s73d19icg` for `a96564ec1bb4f7320dd06bad0952f9acd7b9d860` reached `live` at 2026-12-05 10:21:56 UTC. Startup logs confirmed PostgreSQL and `AVITO_SITEMAP_PROBE_FLAG enabled=False`, `AVITO_IMPORT_STARTUP_FLAG enabled=False`.
 - This update adds no database migration and no records. No synthetic listings were added.
 
+
+## Duplicate-property merge backend — 0.3.12-dev
+
+- Added a moderator-only candidate queue. Apartments and commercial units require the same normalized full address and unit number; houses require the same structured full address; land requires the same cadastral number. Missing or ambiguous identifiers are excluded.
+- Added an explicit merge endpoint where the moderator chooses the surviving property. Listings are reassigned, missing canonical fields may be filled, and both pre-merge property snapshots are retained in an audit record with reviewer, note and moved-listing count.
+- Duplicate rows and their unique canonical keys are retained as redirect aliases, not physically deleted. Future ingestion follows the alias to the surviving object, protects the survivor's property attributes from conflicting old-alias data, and public catalogue/API queries hide redirect rows.
+- Added a protected merge-history endpoint and Alembic migration `20261205_0007` for redirect references and the audit table.
+- Added regression coverage for moderator authorization, strict candidate matching, field preservation, listing reassignment, retained audit, hidden aliases and duplicate re-ingestion.
+- This is the backend milestone; the browser moderation screen for reviewing/confirming merges remains the next UI slice. CI and Render rollout status must be recorded after this code checkpoint is pushed.
 
 ## Login protection — 0.3.11-dev
 
@@ -203,7 +212,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - Email verification and password reset (requires an approved transactional email provider).
 - Full production security review and abuse protections before opening public registration widely.
 - Avito pagination, detail-page enrichment, price/status monitoring and scheduled refresh; connectors for Cian, Domclick, Youla and Yandex Realty.
-- Property merge-resolution interface; the seller moderation UI is implemented at `/moderation`.
+- Browser interface for reviewing and confirming duplicate-property merges; backend candidate, merge and audit APIs are implemented in 0.3.12-dev.
 - Durable production database, backups, VPS migration and production domain.
 - API usage quotas, billing/subscriptions and usage analytics.
 
@@ -211,7 +220,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
 2. Catalogue search, account-owned saved searches, listing detail gallery and seller-review badges are implemented. Remaining catalogue work: map and richer location presentation.
-3. Seller moderation workspace is implemented. Next data-quality milestone: safe duplicate-property review/merge with an audit trail.
+3. Seller moderation workspace is implemented. Duplicate-property matching, manual merge API and audit storage are implemented in 0.3.12-dev; browser controls remain.
 3a. Customer sign-in now has a persistent failed-attempt limit; email verification and password reset remain blocked on selecting a transactional email provider.
 4. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
 5. Add API usage analytics, quotas and account-level access controls.

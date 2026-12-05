@@ -1,4 +1,5 @@
 import pytest
+from uuid import UUID
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import create_engine
@@ -379,7 +380,7 @@ def test_alembic_migrations_upgrade_legacy_schema_and_are_idempotent(tmp_path):
     engine = create_engine(database_url)
     inspector = inspect(engine)
     property_columns = {column["name"] for column in inspector.get_columns("property_objects")}
-    assert {"unit_number", "cadastral_number"} <= property_columns
+    assert {"unit_number", "cadastral_number", "merged_into_id"} <= property_columns
     assert {
         "seller_entities",
         "property_objects",
@@ -390,6 +391,8 @@ def test_alembic_migrations_upgrade_legacy_schema_and_are_idempotent(tmp_path):
         "web_users",
         "developer_sessions",
         "developer_api_keys",
+        "login_attempts",
+        "property_merge_audits",
         "alembic_version",
     } <= set(inspector.get_table_names())
     seller_columns = {column["name"] for column in inspector.get_columns("seller_entities")}
@@ -977,3 +980,113 @@ def test_successful_login_clears_failed_attempt_bucket(monkeypatch):
 
     assert client.post("/api/v1/account/logout").status_code == 200
     assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
+
+
+
+def test_property_merge_requires_moderator_and_records_redirect_audit(monkeypatch):
+    from app.models import PropertyMergeAudit, PropertyObject, SourceListing
+
+    client.cookies.delete("cobalt_moderator")
+    monkeypatch.setenv("API_ADMIN_KEY", "merge-admin-secret")
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+
+    first_payload = listing_payload(source_listing_id="merge-avito-001", area_total_m2=45, district=None)
+    second_payload = listing_payload(
+        source="cian",
+        source_listing_id="merge-cian-001",
+        area_total_m2=49,
+        district="Кировский",
+    )
+    first = create_listing(first_payload)
+    second = create_listing(second_payload)
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    canonical_id = first.json()["property"]["id"]
+    duplicate_id = second.json()["property"]["id"]
+    assert canonical_id != duplicate_id
+
+    unauthorized = client.get("/api/v1/moderation/properties/merge-candidates")
+    assert unauthorized.status_code == 401
+    login = client.post("/api/v1/moderation/session", json={"admin_key": "merge-admin-secret"})
+    assert login.status_code == 200, login.text
+
+    candidates = client.get("/api/v1/moderation/properties/merge-candidates")
+    assert candidates.status_code == 200, candidates.text
+    assert candidates.json()["total"] == 1
+    assert candidates.json()["items"][0]["match_type"] == "strong_address_and_unit"
+
+    same = client.post("/api/v1/moderation/properties/merge", json={
+        "canonical_property_id": canonical_id,
+        "duplicate_property_id": canonical_id,
+        "reviewed_by": "Модератор",
+    })
+    assert same.status_code == 422
+
+    merged = client.post("/api/v1/moderation/properties/merge", json={
+        "canonical_property_id": canonical_id,
+        "duplicate_property_id": duplicate_id,
+        "reviewed_by": "Модератор",
+        "note": "Сопоставлен точный адрес и номер квартиры",
+    })
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["moved_listing_count"] == 1
+
+    catalogue = client.get("/web/listings", params={"city": "Уфа"})
+    assert catalogue.status_code == 200
+    assert catalogue.json()["total"] == 2
+
+    detail = client.get(f"/api/v1/listings/{second.json()['id']}")
+    assert detail.status_code == 200
+    assert detail.json()["property"]["id"] == canonical_id
+    assert detail.json()["property"]["area_total_m2"] == 45
+    assert detail.json()["property"]["district"] == "Кировский"
+
+    db = TestingSessionLocal()
+    try:
+        duplicate = db.get(PropertyObject, UUID(duplicate_id))
+        assert duplicate is not None
+        assert str(duplicate.merged_into_id) == canonical_id
+        audit = db.query(PropertyMergeAudit).one()
+        assert str(audit.canonical_property_id) == canonical_id
+        assert str(audit.duplicate_property_id) == duplicate_id
+        assert audit.moved_listing_count == 1
+        assert audit.duplicate_snapshot["area_total_m2"] == 49
+        assert audit.reviewed_by == "Модератор"
+        moved = db.query(SourceListing).filter(
+            SourceListing.property_object_id == UUID(canonical_id)
+        ).count()
+        assert moved == 2
+    finally:
+        db.close()
+
+    candidates_after = client.get("/api/v1/moderation/properties/merge-candidates")
+    assert candidates_after.status_code == 200
+    assert candidates_after.json()["total"] == 0
+    history = client.get("/api/v1/moderation/properties/merge-history")
+    assert history.status_code == 200
+    assert history.json()["items"][0]["duplicate_property_id"] == duplicate_id
+
+    duplicate_reingested = create_listing(second_payload)
+    assert duplicate_reingested.status_code == 200, duplicate_reingested.text
+    assert duplicate_reingested.json()["property"]["id"] == canonical_id
+    assert duplicate_reingested.json()["property"]["area_total_m2"] == 45
+    assert client.get("/api/v1/listings").json()["total"] == 2
+
+
+def test_property_merge_candidates_exclude_different_apartment_units(monkeypatch):
+    monkeypatch.setenv("API_ADMIN_KEY", "merge-admin-secret")
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    client.cookies.delete("cobalt_moderator")
+
+    first = create_listing(listing_payload(source_listing_id="merge-unit-001", unit_number="17"))
+    second = create_listing(listing_payload(
+        source="cian", source_listing_id="merge-unit-002", unit_number="18"
+    ))
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+    login = client.post("/api/v1/moderation/session", json={"admin_key": "merge-admin-secret"})
+    assert login.status_code == 200
+    candidates = client.get("/api/v1/moderation/properties/merge-candidates")
+    assert candidates.status_code == 200
+    assert candidates.json()["total"] == 0

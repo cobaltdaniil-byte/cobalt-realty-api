@@ -87,6 +87,22 @@ def _canonical_property_key(payload: ListingCreateRequest) -> str | None:
     return hashlib.sha256(details.encode("utf-8")).hexdigest()
 
 
+def _resolve_property_redirect(db: Session, property_obj: PropertyObject) -> PropertyObject:
+    """Follow a moderator-created redirect while guarding against accidental cycles."""
+    visited: set[str] = set()
+    current = property_obj
+    while current.merged_into_id is not None:
+        current_id = str(current.id)
+        if current_id in visited:
+            raise RuntimeError("Property merge redirect cycle detected.")
+        visited.add(current_id)
+        target = db.get(PropertyObject, current.merged_into_id)
+        if target is None:
+            break
+        current = target
+    return current
+
+
 def _upsert_property(
     db: Session,
     payload: ListingCreateRequest,
@@ -94,9 +110,15 @@ def _upsert_property(
 ) -> PropertyObject:
     key = _canonical_property_key(payload)
     property_obj = db.query(PropertyObject).filter(PropertyObject.canonical_key == key).one_or_none() if key else None
+    redirected_alias = bool(property_obj is not None and property_obj.merged_into_id is not None)
+    if property_obj is not None:
+        property_obj = _resolve_property_redirect(db, property_obj)
 
     if property_obj is None and existing_listing and existing_listing.property_object_id:
         current_property = db.get(PropertyObject, existing_listing.property_object_id)
+        if current_property is not None and current_property.merged_into_id is not None:
+            redirected_alias = True
+            current_property = _resolve_property_redirect(db, current_property)
         if current_property and (
             key is None or current_property.canonical_key in (None, key)
         ):
@@ -115,16 +137,19 @@ def _upsert_property(
     if key and property_obj.canonical_key is None:
         property_obj.canonical_key = key
 
-    for field in (
-        "region", "city", "district", "street", "house_number", "unit_number", "cadastral_number", "address_raw",
-        "latitude", "longitude", "area_total_m2", "area_living_m2", "area_kitchen_m2",
-        "land_area_sotka", "rooms", "floor", "floors_total", "year_built",
-    ):
-        value = getattr(payload, field)
-        if value is not None:
-            setattr(property_obj, field, value)
-    property_obj.country_code = payload.country_code.upper()
-    property_obj.attributes = payload.attributes.model_dump(exclude_none=True)
+    # Data arriving through a merged alias may conflict with the surviving object.
+    # Preserve the survivor's property attributes; source listing metadata still updates.
+    if not redirected_alias:
+        for field in (
+            "region", "city", "district", "street", "house_number", "unit_number", "cadastral_number", "address_raw",
+            "latitude", "longitude", "area_total_m2", "area_living_m2", "area_kitchen_m2",
+            "land_area_sotka", "rooms", "floor", "floors_total", "year_built",
+        ):
+            value = getattr(payload, field)
+            if value is not None:
+                setattr(property_obj, field, value)
+        property_obj.country_code = payload.country_code.upper()
+        property_obj.attributes = payload.attributes.model_dump(exclude_none=True)
     property_obj.updated_at = datetime.now(timezone.utc)
     db.flush()
     return property_obj

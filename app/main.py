@@ -370,6 +370,7 @@ def search_listings(
     query = (
         db.query(SourceListing)
         .join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
+        .filter(PropertyObject.merged_into_id.is_(None))
         .outerjoin(SellerEntity, SourceListing.seller_entity_id == SellerEntity.id)
     )
     if property_type:
