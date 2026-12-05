@@ -29,8 +29,8 @@ def test_parse_namespaced_yrl_apartment_and_total_price():
 
 def test_parse_yrl_land_area_and_reject_rent():
     feed="""<realty-feed>
-    <offer internal-id="land-1"><type>продажа</type><category>участок</category><cadastral-number>02:55:0010101:321</cadastral-number><creation-date>2026-12-01T10:00:00+03:00</creation-date><location><country>Россия</country><locality-name>Уфа</locality-name></location><sales-agent><phone>+79990000000</phone></sales-agent><price><value>100000</value><currency>RUB</currency><unit>сотка</unit></price><lot-area><value>8</value><unit>сотка</unit></lot-area></offer>
-    <offer internal-id="land-rent"><type>аренда</type><category>участок</category><creation-date>2026-12-01T10:00:00+03:00</creation-date><location><country>Россия</country></location><sales-agent><phone>+79990000000</phone></sales-agent><price><value>1000</value><currency>RUB</currency></price><lot-area><value>8</value><unit>сотка</unit></lot-area></offer>
+    <offer internal-id="land-1"><type>продажа</type><category>участок</category><cadastral-number>02:55:0010101:321</cadastral-number><creation-date>2026-12-01T10:00:00+03:00</creation-date><location><country>Россия</country><locality-name>Уфа</locality-name><address>Уфа, поле</address></location><sales-agent><phone>+79990000000</phone></sales-agent><price><value>100000</value><currency>RUB</currency><unit>сотка</unit></price><lot-area><value>8</value><unit>сотка</unit></lot-area></offer>
+    <offer internal-id="land-rent"><type>аренда</type><category>участок</category><creation-date>2026-12-01T10:00:00+03:00</creation-date><location><country>Россия</country><address>Уфа, поле</address></location><sales-agent><phone>+79990000000</phone></sales-agent><price><value>1000</value><currency>RUB</currency></price><lot-area><value>8</value><unit>сотка</unit></lot-area></offer>
     </realty-feed>"""
     result=parse_yrl_feed(feed,"cian")
     assert len(result.items)==1 and result.items[0].land_area_sotka==8
@@ -41,7 +41,7 @@ def test_parse_yrl_land_area_and_reject_rent():
     assert "Land plots support sale only" in result.errors[0]["error"]
 
 def test_parse_yrl_room_uses_marketable_room_area():
-    feed="""<realty-feed><offer internal-id="room-1"><type>аренда</type><category>комната</category><creation-date>2026-12-01T10:00:00+03:00</creation-date><location><country>Россия</country><locality-name>Выборг</locality-name></location><sales-agent><category>владелец</category><phone>+79990000000</phone></sales-agent><price><value>15000</value><currency>RUR</currency><period>месяц</period></price><area><value>140</value><unit>кв. м</unit></area><room-space><value>15</value><unit>кв. м</unit></room-space><living-space><value>15</value><unit>кв. м</unit></living-space><rooms>5</rooms><rooms-offered>1</rooms-offered></offer></realty-feed>"""
+    feed="""<realty-feed><offer internal-id="room-1"><type>аренда</type><category>комната</category><creation-date>2026-12-01T10:00:00+03:00</creation-date><location><country>Россия</country><locality-name>Выборг</locality-name><address>Выборг, Ленина, 2</address></location><sales-agent><category>владелец</category><phone>+79990000000</phone></sales-agent><price><value>15000</value><currency>RUR</currency><period>месяц</period></price><area><value>140</value><unit>кв. м</unit></area><room-space><value>15</value><unit>кв. м</unit></room-space><living-space><value>15</value><unit>кв. м</unit></living-space><rooms>5</rooms><rooms-offered>1</rooms-offered></offer></realty-feed>"""
     item=parse_yrl_feed(feed,"youla").items[0]
     assert item.property_type=="apartment" and item.area_total_m2==15
     assert item.attributes.apartment_type=="room"
