@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.2-dev — HTML + RSS source probes completed; Avito blocks public collection from Render; 48 tests pass  
+**Checkpoint:** 0.3.3-dev — Avito sitemap index inspected; 38 item shards, 17 search shards; 50 tests pass  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -58,6 +58,17 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - Final Render config restored: `AVITO_SEARCH_URL=https://www.avito.ru/ufa/kvartiry/prodam` and `AVITO_IMPORT_ON_STARTUP=false`. The service is live on deployment `dep-dc9thf97lnhs739nvblg`; the latest startup log explicitly confirmed `enabled=False`.
 - Do not retry HTML/RSS in a loop and do not try to evade rate limiting or security challenges. Next research task is to inspect whether Avito's sitemap or an official licensed feed/API offers permitted public listing access.
 
+### Avito sitemap index inspection — 2026-12-05
+
+- Implemented a read-only sitemap index parser/probe in `app/sources/avito.py`; a single optional startup diagnostic is controlled by `AVITO_SITEMAP_PROBE_ON_STARTUP` and is off by default. It checks `robots.txt`, downloads only `https://www.avito.ru/sitemap/index.xml`, and does not request any child sitemap.
+- The ordinary sitemap-index request from Render succeeded. Render reported **8,781** Avito sitemap entries, of which **57** had real-estate-related file names: **38 `item_*`** (individual-listing map candidates), **17 `canonical_serp_*`** (search/result page maps), and **2 other**. No external sitemap hosts were present.
+- Samples included `item_doma_dachi_kottedzhi_25_*.xml.gz`, `item_dlya_doma_i_dachi_2_0.xml.gz`, and `canonical_serp_kvartiry_24_*.xml.gz`. These names indicate potential individual-item maps, but child files were not fetched or parsed. No listing URL or property record has been imported from the sitemap.
+- This confirms a publicly reachable sitemap index and 38 named item-map candidates only. It does **not** establish that the child maps are usable as a bulk data feed, or that their content may be copied into a third-party property database.
+- Published Avito terms were reviewed via current secondary copies/reports: they restrict automated collection and use of platform content to populate other databases. Therefore Cobalt must not turn these publicly indexed sitemap URLs into an unlicensed competing listing database. No child-shard crawl, listing-page collection, CAPTCHA/firewall bypass, cookies, proxies, TLS/browser impersonation or automated retry was implemented.
+- HTML search probe previously returned HTTP 429; RSS-shaped URL returned a browser/security challenge page (HTTP 200, not XML). Neither produced a listing. **Zero actual Avito listings have been imported. No demo records were inserted.**
+- After the one-time sitemap-index probe, Render was restored to `AVITO_SITEMAP_PROBE_ON_STARTUP=false`, `AVITO_IMPORT_ON_STARTUP=false`, and `AVITO_SEARCH_URL=https://www.avito.ru/ufa/kvartiry/prodam`. Deployment `dep-dc9to5t9el5s73fj4pk0` reached `live`; startup logs at 2026-12-05 09:41:51 UTC confirmed both flags `enabled=False`.
+- CI run 47505211830 for commit `394e5ee186cb145e690007fd598e6483e725bf26` passed: **50 passed, 5 warnings**.
+
 ## Verification completed
 
 - GitHub Actions run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47497692848 completed successfully: **39 passed**, 5 warnings.
@@ -66,6 +77,10 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - A controlled HTML import probe from Render returned HTTP 429 at 2026-12-05 09:17:44 UTC; no listing records were imported. The one-shot flag was restored to `false`; the safe Render deployment `dep-dc9tdhvlk1mc738dlm40` reached `live` and confirmed `enabled=False`.
 - RSS/Atom parser and conservative RSS request mode were added in commits `c5704d6`, `4c36555`, `016647c` and `dbbe7e8`. Final CI run 47503943577 passed: **48 passed, 5 warnings**.
 - The RSS-capable code was deployed on Render; the one-time probe returned a challenge page (HTTP 200, not XML). The importer stopped without writing any records. No actual Avito listing has been imported.
+- Avito sitemap diagnostic commit `a940b4d7e76067e810135a2d823de6311cf32d0a` passed CI run 47504691669; it reads only the sitemap index after checking robots.txt.
+- Item/search sitemap shard classification commits `6206f2877e25a613435d182c1cf512cef120184f` and `394e5ee186cb145e690007fd598e6483e725bf26`; final CI run 47505211830 passed **50 tests**. The first run failed on a test fixture count only; the count was corrected in the next commit.
+- Live Render sitemap index result: 8,781 entries; 57 real-estate-named (38 item maps, 17 canonical SERP maps, 2 other). No child sitemaps fetched and no listings ingested.
+- Render final state is safe: both `AVITO_SITEMAP_PROBE_ON_STARTUP=false` and `AVITO_IMPORT_ON_STARTUP=false`; original Avito search URL restored; deployment `dep-dc9to5t9el5s73fj4pk0` is live.
 - Render PostgreSQL external IP allowlist remains empty; it was not opened for external inspection. No paid resources were created. After the RSS probe, the temporary RSS URL was removed and the original Avito search URL restored; automatic import remains disabled.
 - Render deployment `dep-dc9sdtcs728c738a3gn0` for commit `390d00b8fcc3e17333e825dd3019d6661d6faeac` reached `live`.
 - Render startup logs confirm PostgreSQL (`PostgresqlImpl`) and successful Alembic upgrade `20261205_0003 -> 20261205_0004`.
@@ -104,7 +119,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
 2. Finish the catalogue experience: richer filters, map, image gallery, seller/owner presentation and saved searches.
 3. Build the moderation workspace for classifying sellers and resolving duplicate properties.
-4. Complete Avito stages: confirm a permitted live public-page response, import the first real batch, add pagination, detail enrichment and price/status refresh. Do not use paid aggregators or bypass robots/CAPTCHA/firewall controls.
+4. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
 5. Add API usage analytics, quotas and account-level access controls.
 6. Plan migration from temporary Render Free PostgreSQL to an approved durable database. Do not upgrade to paid Render without explicit approval.
 
