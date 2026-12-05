@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.27 — server-side coordinate rounding for public listing reads; **84 tests pass**; Render deployment is live; no partner connected  
+**Checkpoint:** 0.3.28 — public coordinate privacy and end-to-end YRL preview→confirm import; **84 tests pass**; Render deployment is live; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -108,7 +108,8 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Preview performs no writes: it creates no ingestion run, does not update feed status and does not create/update listings.
 - The `/moderation/feeds` page now shows valid/rejected counts and sample rows, followed by a separate confirmation button. Confirmation sends the exact XML text and source value which were previewed.
 - Added API regressions for moderator session, source allow-list, malformed XML and the no-side-effects guarantee, plus browser test for both preview and confirmation controls.
-- GitHub Actions run 47515560851 passed: **83 passed, 5 warnings**. Render includes the preview/confirmation flow in live deployment `dep-dc9vhen3idrs7387g3vg`.
+- Added an end-to-end API test that previews a mixed-validity XML, verifies no listings or runs exist, then explicitly confirms the same XML and verifies one valid listing plus one audited partial run.
+- GitHub Actions run 47516446917 passed: **84 passed, 5 warnings**. Render deployment `dep-dc9vku8ae00c73dej4dg` for commit `992a533a5431dbde71705852e4614920891114df` reached **live** at 2026-12-05 11:51:32 UTC.
 - Stale previews are invalidated when the selected file or source changes. The UI checks the original file and source immediately before import.
 - No partner has been connected and no external listings have been collected; the full confirm-after-preview flow is covered by an API end-to-end test.
 
