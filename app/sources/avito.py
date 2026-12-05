@@ -363,7 +363,7 @@ def _xml_first_text(element: ET.Element, names: set[str]) -> str:
 
 
 def _html_to_text(value: str) -> str:
-    value = re.sub(r"(?is)<(script|style|noscript).*?>.*?</\\1>", " ", value)
+    value = re.sub(r"(?is)<(script|style|noscript).*?>.*?</\1>", " ", value)
     value = re.sub(r"(?s)<[^>]+>", " ", value)
     return _clean_text(unescape(value))
 
@@ -396,8 +396,8 @@ def parse_search_rss(xml_text: str) -> list[AvitoCard]:
         if urlsplit(url).hostname not in {"avito.ru", "www.avito.ru"}:
             continue
 
-        id_match = re.search(r"(\\d{8,})(?:[^0-9]*)$", urlsplit(url).path)
-        guid_digits = re.sub(r"\\D", "", guid)
+        id_match = re.search(r"(\d{8,})(?:[^0-9]*)$", urlsplit(url).path)
+        guid_digits = re.sub(r"\D", "", guid)
         listing_id = guid_digits if len(guid_digits) >= 8 else (id_match.group(1) if id_match else None)
         if not listing_id:
             continue
@@ -407,16 +407,16 @@ def parse_search_rss(xml_text: str) -> list[AvitoCard]:
         explicit_price = _xml_first_text(entry, {"price"})
         price_text = ""
         if explicit_price:
-            digits = re.sub(r"\\D", "", explicit_price)
+            digits = re.sub(r"\D", "", explicit_price)
             if digits and int(digits) >= 1000:
                 price_text = f"{int(digits):,}".replace(",", " ") + " ₽"
         if not price_text:
             price_match = re.search(
-                r"(?:цена|стоимость)\\s*[:\\-]?\\s*(\\d[\\d\\s\\u00a0\\u202f]*?)\\s*(?:₽|руб(?:\\.|лей|ля|ль)?)",
+                r"(?:цена|стоимость)\s*[:\-]?\s*(\d[\d\s\u00a0\u202f]*?)\s*(?:₽|руб(?:\.|лей|ля|ль)?)",
                 description,
                 flags=re.IGNORECASE,
             ) or re.search(
-                r"(\\d[\\d\\s\\u00a0\\u202f]*?)\\s*(?:₽|руб(?:\\.|лей|ля|ль)?)",
+                r"(\d[\d\s\u00a0\u202f]*?)\s*(?:₽|руб(?:\.|лей|ля|ль)?)",
                 description,
                 flags=re.IGNORECASE,
             )
@@ -425,7 +425,7 @@ def parse_search_rss(xml_text: str) -> list[AvitoCard]:
 
         address = _xml_first_text(entry, {"address"})
         if not address:
-            address_match = re.search(r"(?:адрес|местоположение)\\s*[:\\-]\\s*([^\\n.;]+)", description, flags=re.IGNORECASE)
+            address_match = re.search(r"(?:адрес|местоположение)\s*[:\-]\s*([^\n.;]+)", description, flags=re.IGNORECASE)
             address = _clean_text(address_match.group(1)) if address_match else ""
 
         seller = _xml_first_text(entry, {"author", "seller", "creator"}) or None
@@ -435,7 +435,7 @@ def parse_search_rss(xml_text: str) -> list[AvitoCard]:
                 candidate = element.attrib.get("url") or element.attrib.get("href") or ""
                 if candidate.startswith("https://"):
                     photos.append(candidate)
-        for match in re.finditer(r"""(?:src|data-src)\\s*=\\s*["'](https://[^"']+)["']""", description_html, flags=re.IGNORECASE):
+        for match in re.finditer(r"""(?:src|data-src)\s*=\s*["'](https://[^"']+)["']""", description_html, flags=re.IGNORECASE):
             photos.append(unescape(match.group(1)))
 
         cards.append(AvitoCard(
