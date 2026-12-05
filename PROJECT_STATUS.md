@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.11-dev — persistent login-attempt throttling; 58 tests expected; CI/Render verification pending; Avito import off  
+**Checkpoint:** 0.3.11-dev — persistent login-attempt throttling; 58 tests pass; Render live; Avito import off  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -79,7 +79,10 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - The limit is persisted in PostgreSQL so a Render restart does not reset it. Only a keyed HMAC digest is stored; raw email and client IP are not written to the attempt table.
 - After the limit is reached, the login endpoint returns HTTP 429 with a `Retry-After` header. Successful sign-in clears that pair's failed-attempt bucket.
 - Alembic migration `20261205_0006` creates the indexed `login_attempts` table. Old attempt rows older than one day are pruned on subsequent failed attempts.
-- Added regression tests for throttling, retry metadata, identifier privacy and successful-login reset. CI and Render migration/deployment status must be recorded after this commit is pushed.
+- Added regression tests for throttling, retry metadata, identifier privacy and successful-login reset.
+- GitHub Actions run 47510181508 for commit `1ae792ed4b9557318225246ceffef6d823f3bd08` passed: **58 passed, 5 warnings**.
+- Render deployment `dep-dc9ui63bc2fs73dtadh0` for commit `1ae792ed4b9557318225246ceffef6d823f3bd08` reached **live** at 2026-12-05 10:37:15 UTC. Startup logs confirmed PostgreSQL and Alembic upgrade `20261205_0005 -> 20261205_0006`.
+- The migration adds only the failed-login attempt table and index; existing accounts and listing rows were not rewritten. Avito sitemap probe and importer remained disabled.
 
 ## Browser moderation workspace — 0.3.10-dev
 
