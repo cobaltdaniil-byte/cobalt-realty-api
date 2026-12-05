@@ -1,9 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.classification import classify_seller
+from app.database import Base, get_db
 from app.main import app
+from app import models  # noqa: F401 - register all tables
 from app.schemas import (
     ListingValidateRequest,
     SellerActivity,
@@ -11,7 +16,70 @@ from app.schemas import (
     SellerType,
 )
 
+TEST_ENGINE = create_engine(
+    "sqlite://",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestingSessionLocal = sessionmaker(bind=TEST_ENGINE, autoflush=False, expire_on_commit=False)
+
+
+def override_get_db():
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+app.dependency_overrides[get_db] = override_get_db
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def reset_database():
+    Base.metadata.drop_all(bind=TEST_ENGINE)
+    Base.metadata.create_all(bind=TEST_ENGINE)
+    yield
+
+
+def listing_payload(**overrides):
+    payload = {
+        "property_type": "apartment",
+        "deal_type": "sale",
+        "price": 10000000,
+        "currency": "RUB",
+        "country_code": "RU",
+        "region": "Башкортостан",
+        "city": "Уфа",
+        "street": "Ленина",
+        "house_number": "10",
+        "area_total_m2": 45,
+        "rooms": 2,
+        "floor": 3,
+        "floors_total": 9,
+        "source": "avito",
+        "source_listing_id": "avito-001",
+        "source_url": "https://example.test/avito-001",
+        "photos": ["https://img.example.test/1.jpg"],
+        "seller": {
+            "source_account_id": "avito-user-1",
+            "source_seller_label": "Собственник",
+            "profile_name": "Иван",
+        },
+    }
+    payload.update(overrides)
+    return payload
+
+
+def create_listing(payload=None, *, api_key="test-write-key"):
+    import os
+    os.environ["API_WRITE_KEY"] = api_key
+    return client.post(
+        "/api/v1/listings",
+        json=payload or listing_payload(),
+        headers={"X-API-Key": api_key},
+    )
 
 
 @pytest.mark.parametrize(
@@ -40,6 +108,7 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["service"] == "cobalt-realty-api"
+    assert response.json()["version"] == "0.2.0"
 
 
 def test_validate_endpoint_accepts_house_rent():
@@ -126,3 +195,97 @@ def test_land_rent_endpoint_returns_validation_error():
         "property_type": "land", "deal_type": "rent", "price": 1000, "source": "test"
     })
     assert response.status_code == 422
+
+
+def test_listing_writes_require_configured_api_key(monkeypatch):
+    monkeypatch.delenv("API_WRITE_KEY", raising=False)
+    response = client.post("/api/v1/listings", json=listing_payload())
+    assert response.status_code == 503
+
+
+def test_listing_create_search_and_price_history(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    created = client.post(
+        "/api/v1/listings", json=listing_payload(), headers={"X-API-Key": "test-write-key"}
+    )
+    assert created.status_code == 200, created.text
+    first = created.json()
+    assert first["seller"]["seller_type"] == "private_owner"
+    assert first["seller"]["exclude_from_private_only_filter"] is False
+    assert len(first["price_history"]) == 1
+    listing_id = first["id"]
+
+    # Re-ingesting the same source ID updates one record and appends only a real price change.
+    updated_payload = listing_payload(price=9750000)
+    updated = client.post(
+        "/api/v1/listings", json=updated_payload, headers={"X-API-Key": "test-write-key"}
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["id"] == listing_id
+    assert updated.json()["price"] == 9750000
+    assert len(updated.json()["price_history"]) == 2
+
+    detail = client.get(f"/api/v1/listings/{listing_id}")
+    assert detail.status_code == 200
+    assert detail.json()["property"]["city"] == "Уфа"
+
+    owner_results = client.get("/api/v1/listings", params={"private_owner_only": "true"})
+    assert owner_results.status_code == 200
+    assert owner_results.json()["total"] == 1
+    assert owner_results.json()["items"][0]["id"] == listing_id
+
+
+def test_listing_without_owner_evidence_is_excluded(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    payload = listing_payload(source_listing_id="avito-unknown")
+    payload["seller"] = {"source_account_id": "unknown-account"}
+    response = client.post(
+        "/api/v1/listings", json=payload, headers={"X-API-Key": "test-write-key"}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["seller"]["seller_type"] == "unknown"
+    assert response.json()["seller"]["exclude_from_private_only_filter"] is True
+
+    results = client.get("/api/v1/listings", params={"private_owner_only": "true"})
+    assert results.json()["total"] == 0
+
+
+def test_cross_source_same_address_uses_one_canonical_property(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    first = client.post(
+        "/api/v1/listings", json=listing_payload(), headers={"X-API-Key": "test-write-key"}
+    )
+    second_payload = listing_payload(
+        source="cian",
+        source_listing_id="cian-999",
+        source_url="https://example.test/cian-999",
+    )
+    second_payload["seller"] = {
+        "source_account_id": "cian-user-2",
+        "source_seller_label": "Собственник",
+    }
+    second = client.post(
+        "/api/v1/listings", json=second_payload, headers={"X-API-Key": "test-write-key"}
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["property"]["id"] == second.json()["property"]["id"]
+
+
+def test_eighteen_distinct_objects_move_conflicted_owner_out_of_owner_filter(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    for number in range(18):
+        payload = listing_payload(
+            source_listing_id=f"avito-many-{number}",
+            street=f"Улица {number}",
+        )
+        response = client.post(
+            "/api/v1/listings", json=payload, headers={"X-API-Key": "test-write-key"}
+        )
+        assert response.status_code == 200, response.text
+
+    last = response.json()
+    assert last["seller"]["seller_type"] == "agent"
+    assert last["seller"]["needs_review"] is True
+    results = client.get("/api/v1/listings", params={"private_owner_only": "true"})
+    assert results.json()["total"] == 0
