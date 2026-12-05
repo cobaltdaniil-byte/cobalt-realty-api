@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.20-dev — strict apartment identity (full address or exact coordinates); YRL parser/address tests pending; 0.3.18 release is live; no partner connected  
+**Checkpoint:** 0.3.20 — strict apartment identity, YRL address normalization and cadastral identity; **76 tests pass**; Render deployment is live; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -79,8 +79,10 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Exact leading city/region/district components are stripped from the parsed street value. If the address does not contain a clear street plus house number (for example only city, district and a number), both structured fields remain empty so the source cannot accidentally create an unsafe apartment merge key.
 - Added mapping of YRL `cadastral-number`, allowing land listings to use the existing cadastral identity key.
 - Initial CI run 47513872150 passed 73 tests but showed that the ambiguous-address test still contained exact coordinates; coordinates plus unit number correctly produce a separate safe identity. The fixture now removes coordinates to test the intended no-key fallback.
-- A retry showed the existing apartment identity rule still allowed city-only plus apartment number. Tightened it to require street + house number or both exact coordinates; added positive and negative API regressions. CI pending.
-- Tests cover standard addresses, city/district-prefixed addresses, ambiguous-address rejection and cadastral identity. CI/Render verification pending.
+- The existing apartment identity rule was also tightened: apartment/commercial identity now needs a unit number plus street + house number or both exact coordinates. A city name plus an apartment number alone can no longer merge unrelated buildings.
+- Regression coverage includes no-address/no-coordinate non-merge and exact-coordinate same-unit merge. Manual merge candidates intentionally remain stricter and are offered only when the full structured address is present.
+- GitHub Actions run 47514177610 for commit `3ab49f6c5e731821e637aabbd22b7a1e85e5d3a2` passed: **76 passed, 5 warnings**.
+- Render deployment `dep-dc9v8ae7bikc7398kii0` for the same commit reached **live** at 2026-12-05 11:24:27 UTC.
 - Official Yandex residential YRL documentation describes `address` as city, street and building number, with latitude/longitude as the alternative and `apartment` as the unit field: https://yandex.ru/support/realty/ru/feed/requirements-sale-housing.
 
 ## YRL partner-file upload UI — 0.3.18-dev
@@ -285,7 +287,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 ## Not implemented yet
 
 - Full production security review and abuse protections before opening public registration widely.
-- The YRL parser is implemented in 0.3.16-dev, but the protected YRL upload route/UI is not yet connected. Other source-specific parsers/adapters, polling/scheduling, price/status monitoring and detail enrichment remain. No partner is connected.
+- The YRL parser, protected partner-feed upload endpoint and `/moderation/feeds` XML file selector are implemented in 0.3.16–0.3.18. No authorized partner feed has been registered or used with a real source file. Other source-specific parsers/adapters, polling/scheduling, price/status monitoring and detail enrichment remain.
 - Email verification and password reset (requires an approved transactional email provider).
 - Durable production database, backups, VPS migration and production domain.
 - API usage quotas, billing/subscriptions and usage analytics.
@@ -294,9 +296,9 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
 2. Catalogue search, account-owned saved searches, listing detail gallery and seller-review badges are implemented. Remaining catalogue work: map and richer location presentation.
-3. Seller moderation workspace is implemented. Duplicate-property matching, manual merge API and audit storage are implemented in 0.3.12-dev; browser controls remain.
+3. Seller moderation workspace, duplicate-property matching, manual merge API, audit storage and browser controls are implemented. The candidate queue deliberately requires a complete structured address.
 3a. Customer sign-in now has a persistent failed-attempt limit; email verification and password reset remain blocked on selecting a transactional email provider.
-4. Partner-feed JSON intake and its administrator UI are implemented in 0.3.14/0.3.15; next validate an actual authorized partner connection and add parsers for agreed partner feed formats. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
+4. Partner-feed registry and admin UI, JSON batch import, YRL/XML parser and protected file-upload UI are implemented in 0.3.14–0.3.18; YRL address/cadastral normalization and conservative apartment identity are verified in 0.3.19–0.3.20. Next validate one genuinely authorized partner file end to end, then add additional formats/adapters only where a partner supplies an agreed feed. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
 5. Add API usage analytics, quotas and account-level access controls.
 6. Plan migration from temporary Render Free PostgreSQL to an approved durable database. Do not upgrade to paid Render without explicit approval.
 
