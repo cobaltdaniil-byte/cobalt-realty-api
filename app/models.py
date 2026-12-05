@@ -165,3 +165,51 @@ class SellerActivitySnapshot(Base):
     unique_addresses: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     unique_regions: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     measured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class WebUser(Base):
+    __tablename__ = "web_users"
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_web_users_email"),
+        Index("web_users_active_idx", "is_active"),
+    )
+
+    id: Mapped[object] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class DeveloperSession(Base):
+    __tablename__ = "developer_sessions"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_developer_sessions_token_hash"),
+        Index("developer_sessions_user_expiry_idx", "user_id", "expires_at"),
+    )
+
+    id: Mapped[object] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[object] = mapped_column(Uuid(as_uuid=True), ForeignKey("web_users.id", ondelete="CASCADE"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DeveloperAPIKey(Base):
+    __tablename__ = "developer_api_keys"
+    __table_args__ = (
+        UniqueConstraint("key_hash", name="uq_developer_api_keys_key_hash"),
+        Index("developer_api_keys_user_created_idx", "user_id", "created_at"),
+        Index("developer_api_keys_prefix_idx", "key_prefix", "revoked_at"),
+    )
+
+    id: Mapped[object] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[object] = mapped_column(Uuid(as_uuid=True), ForeignKey("web_users.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    key_prefix: Mapped[str] = mapped_column(String(24), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

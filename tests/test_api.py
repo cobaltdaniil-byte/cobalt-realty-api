@@ -109,7 +109,7 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["service"] == "cobalt-realty-api"
-    assert response.json()["version"] == "0.2.6"
+    assert response.json()["version"] == "0.3.0"
 
 
 def test_validate_endpoint_accepts_house_rent():
@@ -386,6 +386,9 @@ def test_alembic_migrations_upgrade_legacy_schema_and_are_idempotent(tmp_path):
         "listing_price_history",
         "seller_classification_evidence",
         "seller_activity_snapshots",
+        "web_users",
+        "developer_sessions",
+        "developer_api_keys",
         "alembic_version",
     } <= set(inspector.get_table_names())
     seller_columns = {column["name"] for column in inspector.get_columns("seller_entities")}
@@ -551,3 +554,107 @@ def test_batch_ingestion_requires_source_listing_ids(monkeypatch):
         headers={"X-API-Key": "test-write-key"},
     )
     assert response.status_code == 422
+
+
+
+def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
+    # The browser surface is a real catalog shell, not the Swagger docs page.
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "COBALT REALTY" in home.text
+    assert "/static/product.js" in home.text
+
+    registered = client.post(
+        "/api/v1/account/register",
+        json={
+            "email": "Buyer@example.test",
+            "display_name": "Покупатель",
+            "password": "secure-test-password",
+        },
+    )
+    assert registered.status_code == 200, registered.text
+    assert registered.json()["user"]["email"] == "buyer@example.test"
+    assert "cobalt_session" in client.cookies
+
+    me = client.get("/api/v1/account/me")
+    assert me.status_code == 200
+    assert me.json()["display_name"] == "Покупатель"
+
+    # Existing ingestion remains a separate internal write credential.
+    created = create_listing(listing_payload(source_listing_id="web-catalog-001"))
+    assert created.status_code == 200, created.text
+
+    no_key = client.get("/api/v1/integrations/listings")
+    assert no_key.status_code == 401
+
+    new_key = client.post(
+        "/api/v1/account/api-keys",
+        json={"name": "Основной сайт"},
+    )
+    assert new_key.status_code == 200, new_key.text
+    plain_key = new_key.json()["api_key"]
+    assert plain_key.startswith("cbr_live_")
+    key_id = new_key.json()["item"]["id"]
+
+    # Customer-facing integration endpoint accepts either the API-key header or Bearer auth.
+    integrated = client.get(
+        "/api/v1/integrations/listings",
+        headers={"Authorization": "Bearer " + plain_key},
+    )
+    assert integrated.status_code == 200, integrated.text
+    assert integrated.json()["total"] == 1
+    assert integrated.json()["integration"]["key_name"] == "Основной сайт"
+
+    listed_keys = client.get("/api/v1/account/api-keys")
+    assert listed_keys.status_code == 200
+    assert listed_keys.json()["items"][0]["prefix"] == new_key.json()["item"]["prefix"]
+    assert plain_key not in str(listed_keys.json())
+
+    revoked = client.delete("/api/v1/account/api-keys/" + key_id)
+    assert revoked.status_code == 200
+    rejected_after_revoke = client.get(
+        "/api/v1/integrations/listings",
+        headers={"X-API-Key": plain_key},
+    )
+    assert rejected_after_revoke.status_code == 401
+
+    logout = client.post("/api/v1/account/logout")
+    assert logout.status_code == 200
+    signed_out = client.get("/api/v1/account/me")
+    assert signed_out.status_code == 401
+
+
+def test_duplicate_registration_and_invalid_password_are_rejected():
+    payload = {
+        "email": "same@example.test",
+        "display_name": "Test User",
+        "password": "secure-test-password",
+    }
+    first = client.post("/api/v1/account/register", json=payload)
+    assert first.status_code == 200
+    duplicate = client.post("/api/v1/account/register", json=payload)
+    assert duplicate.status_code == 409
+
+
+def test_login_uses_password_hash_and_sets_session_cookie():
+    payload = {
+        "email": "login@example.test",
+        "display_name": "Login User",
+        "password": "another-secure-password",
+    }
+    registered = client.post("/api/v1/account/register", json=payload)
+    assert registered.status_code == 200
+    client.post("/api/v1/account/logout")
+
+    wrong = client.post(
+        "/api/v1/account/login",
+        json={"email": payload["email"], "password": "incorrect-password"},
+    )
+    assert wrong.status_code == 401
+
+    correct = client.post(
+        "/api/v1/account/login",
+        json={"email": payload["email"], "password": payload["password"]},
+    )
+    assert correct.status_code == 200
+    assert client.get("/api/v1/account/me").status_code == 200

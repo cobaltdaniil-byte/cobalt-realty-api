@@ -1,0 +1,404 @@
+"""Customer account, API-key management and first product web pages."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import os
+import re
+import secrets
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import DeveloperAPIKey, DeveloperSession, PropertyObject, SellerEntity, SourceListing, WebUser
+from app.persistence import listing_to_dict
+
+SESSION_COOKIE = "cobalt_session"
+SESSION_TTL = timedelta(days=14)
+PASSWORD_ITERATIONS = 310_000
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _token_hash(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _password_hash(password: str) -> str:
+    salt = os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PASSWORD_ITERATIONS)
+    return "pbkdf2_sha256:" + str(PASSWORD_ITERATIONS) + ":" + base64.urlsafe_b64encode(salt).decode("ascii") + ":" + base64.urlsafe_b64encode(digest).decode("ascii")
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        algorithm, rounds, salt_text, digest_text = stored.split(":", 3)
+        if algorithm != "pbkdf2_sha256":
+            return False
+        salt = base64.urlsafe_b64decode(salt_text.encode("ascii"))
+        expected = base64.urlsafe_b64decode(digest_text.encode("ascii"))
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, int(rounds))
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def get_current_user(request: Request, db: Session = Depends(get_db)) -> WebUser:
+    raw = request.cookies.get(SESSION_COOKIE)
+    if not raw:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    session = db.query(DeveloperSession).filter(
+        DeveloperSession.token_hash == _token_hash(raw)
+    ).one_or_none()
+    if session is None or session.revoked_at is not None:
+        raise HTTPException(status_code=401, detail="Session is not valid.")
+    expires = session.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= _now():
+        raise HTTPException(status_code=401, detail="Session has expired.")
+    user = db.get(WebUser, session.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Account is not active.")
+    return user
+
+
+def require_developer_api_key(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    db: Session = Depends(get_db),
+) -> DeveloperAPIKey:
+    raw = x_api_key
+    if not raw and authorization and authorization.lower().startswith("bearer "):
+        raw = authorization[7:].strip()
+    if not raw:
+        raise HTTPException(status_code=401, detail="A customer API key is required.")
+    key = db.query(DeveloperAPIKey).filter(
+        DeveloperAPIKey.key_prefix == raw[:24],
+        DeveloperAPIKey.revoked_at.is_(None),
+    ).one_or_none()
+    if key is None or not hmac.compare_digest(key.key_hash, _token_hash(raw)):
+        raise HTTPException(status_code=401, detail="Invalid or revoked API key.")
+    key.last_used_at = _now()
+    db.commit()
+    return key
+
+
+class RegisterPayload(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=10, max_length=200)
+    display_name: str = Field(min_length=2, max_length=100)
+
+
+class LoginPayload(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class APIKeyCreatePayload(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+
+
+def _public_user(user: WebUser) -> dict:
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "display_name": user.display_name,
+        "created_at": user.created_at,
+    }
+
+
+def _api_key_item(key: DeveloperAPIKey) -> dict:
+    return {
+        "id": str(key.id),
+        "name": key.name,
+        "prefix": key.key_prefix,
+        "created_at": key.created_at,
+        "last_used_at": key.last_used_at,
+        "revoked_at": key.revoked_at,
+        "active": key.revoked_at is None,
+    }
+
+
+def _apply_filters(
+    query,
+    property_type: str | None,
+    deal_type: str | None,
+    city: str | None,
+    min_price: float | None,
+    max_price: float | None,
+    private_owner_only: bool,
+):
+    query = query.join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
+    if property_type:
+        query = query.filter(PropertyObject.property_type == property_type)
+    if deal_type:
+        query = query.filter(SourceListing.deal_type == deal_type)
+    if city:
+        query = query.filter(PropertyObject.city.ilike("%{}%".format(city.strip())))
+    if min_price is not None:
+        query = query.filter(SourceListing.price >= min_price)
+    if max_price is not None:
+        query = query.filter(SourceListing.price <= max_price)
+    if private_owner_only:
+        query = query.outerjoin(SellerEntity, SourceListing.seller_entity_id == SellerEntity.id)
+        query = query.filter(
+            SellerEntity.seller_type == "private_owner",
+            SellerEntity.needs_review.is_(False),
+        )
+    return query
+
+
+PRODUCT_HTML = """<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cobalt Realty — недвижимость и API</title>
+<style>
+:root{--ink:#17243d;--muted:#718096;--blue:#2763e8;--line:#e6ebf2;--paper:#f5f7fb}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+a{color:inherit;text-decoration:none}button,input,select{font:inherit}.top{background:#101c36;color:white}
+.nav{max-width:1180px;margin:auto;padding:17px 22px;display:flex;align-items:center;gap:26px}
+.brand{font-weight:850;font-size:19px;letter-spacing:-.4px}.mark{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#29c2cc,#4778f2);margin-right:9px}
+.links{display:flex;align-items:center;gap:20px;margin-left:auto;color:#d4deef;font-size:14px}.navbtn{border:1px solid #53617b;border-radius:10px;padding:8px 14px}.wrap{max-width:1180px;margin:auto;padding:0 22px}
+.hero{background:radial-gradient(ellipse at 80% 10%,#293f76,transparent 42%),linear-gradient(120deg,#101c36,#182c55);color:white;padding:58px 0 64px}
+.hero h1{font-size:clamp(34px,5vw,52px);line-height:1.07;letter-spacing:-1.9px;max-width:680px;margin:0 0 16px}
+.hero p{color:#c4d2e8;max-width:640px;margin:0 0 28px;font-size:17px}
+.search{display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:10px;background:white;padding:10px;border-radius:15px;max-width:920px}
+.search input,.search select{min-width:0;border:1px solid var(--line);border-radius:9px;padding:12px;color:var(--ink);background:white}
+.btn{border:0;border-radius:10px;background:var(--blue);color:white;padding:11px 18px;font-weight:700;cursor:pointer}
+.section{padding:36px 0 70px}.heading{display:flex;align-items:end;justify-content:space-between;margin-bottom:20px}
+h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.card{background:white;border:1px solid #e8edf4;border-radius:15px;overflow:hidden}.cover{height:205px;background:linear-gradient(135deg,#e1e9f5,#f3f6fa);overflow:hidden}
+.cover img{width:100%;height:100%;object-fit:cover}.body{padding:16px}.price{font-size:22px;font-weight:800}.title{font-weight:650;margin:3px 0}.spec{font-size:12px;color:#5d6b80;padding-top:12px;border-top:1px solid #edf0f5}
+.empty{grid-column:1/-1;background:white;border:1px dashed #cbd5e1;border-radius:15px;padding:38px;text-align:center}.page{min-height:65vh;padding:38px 0 70px}
+.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:24px;max-width:650px;margin:24px auto}
+.field{display:grid;gap:6px;margin:14px 0}.field label{font-size:13px;font-weight:650}.field input{border:1px solid #dce3ed;border-radius:9px;padding:12px}
+.key{padding:14px 0;border-bottom:1px solid var(--line)}.detailgrid{display:grid;grid-template-columns:1.2fr .8fr;gap:24px}.detailphoto{width:100%;height:400px;object-fit:cover;background:#e5ebf3;border-radius:14px}.detailfacts{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:18px}.fact{background:#f5f7fb;padding:12px;border-radius:10px}.fact small{display:block;color:var(--muted);font-size:12px}.fact b{font-size:15px}.badge{font-size:11px;padding:4px 8px;border-radius:20px;background:#eaf8f1;color:#087b52}.badge.off{background:#f0f2f5;color:#687487}.error{color:#b42318;background:#fff2f0;padding:10px 12px;border-radius:9px;margin:12px 0}.success{color:#087b52;background:#edfcf5;padding:11px 13px;border-radius:9px;margin:12px 0;overflow-wrap:anywhere}.btn.ghost{background:#f0f3f8;color:#35445d}.notice{font-size:13px;color:var(--muted)}
+.footer{border-top:1px solid var(--line);padding:24px 0;color:var(--muted);font-size:13px}.hidden{display:none}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.search{grid-template-columns:1fr 1fr}.detailgrid{grid-template-columns:1fr}}
+@media(max-width:580px){.nav{padding:14px 16px}.links{gap:10px;font-size:12px}.wrap{padding:0 16px}.hero{padding:42px 0}.search,.grid{grid-template-columns:1fr}.cover{height:220px}}
+</style></head>
+<body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
+<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
+<main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
+<script src="/static/product.js"></script></body></html>"""
+
+
+def register_web_routes(app: FastAPI) -> None:
+    app.mount(
+        "/static",
+        StaticFiles(directory=str(Path(__file__).resolve().parent / "static")),
+        name="static",
+    )
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/listing/{listing_id}", response_class=HTMLResponse, include_in_schema=False)
+    def product_page() -> HTMLResponse:
+        return HTMLResponse(PRODUCT_HTML)
+
+    @app.post("/api/v1/account/register", tags=["accounts"])
+    def register_account(
+        payload: RegisterPayload,
+        request: Request,
+        response: Response,
+        db: Session = Depends(get_db),
+    ) -> dict:
+        email = payload.email.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            raise HTTPException(status_code=422, detail="Enter a valid email address.")
+        if db.query(WebUser).filter(func.lower(WebUser.email) == email).first():
+            raise HTTPException(status_code=409, detail="An account with this email already exists.")
+        user = WebUser(
+            email=email,
+            display_name=payload.display_name.strip(),
+            password_hash=_password_hash(payload.password),
+        )
+        db.add(user)
+        db.flush()
+        raw = secrets.token_urlsafe(48)
+        db.add(DeveloperSession(
+            user_id=user.id,
+            token_hash=_token_hash(raw),
+            expires_at=_now() + SESSION_TTL,
+        ))
+        db.commit()
+        db.refresh(user)
+        response.set_cookie(
+            SESSION_COOKIE, raw, max_age=int(SESSION_TTL.total_seconds()),
+            httponly=True, secure=request.url.scheme == "https",
+            samesite="strict", path="/",
+        )
+        return {"user": _public_user(user)}
+
+    @app.post("/api/v1/account/login", tags=["accounts"])
+    def login_account(
+        payload: LoginPayload,
+        request: Request,
+        response: Response,
+        db: Session = Depends(get_db),
+    ) -> dict:
+        email = payload.email.strip().lower()
+        user = db.query(WebUser).filter(func.lower(WebUser.email) == email).one_or_none()
+        if user is None or not user.is_active or not _verify_password(payload.password, user.password_hash):
+            raise HTTPException(status_code=401, detail="Invalid email or password.")
+        raw = secrets.token_urlsafe(48)
+        db.add(DeveloperSession(
+            user_id=user.id, token_hash=_token_hash(raw), expires_at=_now() + SESSION_TTL
+        ))
+        db.commit()
+        response.set_cookie(
+            SESSION_COOKIE, raw, max_age=int(SESSION_TTL.total_seconds()),
+            httponly=True, secure=request.url.scheme == "https",
+            samesite="strict", path="/",
+        )
+        return {"user": _public_user(user)}
+
+    @app.post("/api/v1/account/logout", tags=["accounts"])
+    def logout_account(
+        request: Request,
+        response: Response,
+        db: Session = Depends(get_db),
+    ) -> dict:
+        raw = request.cookies.get(SESSION_COOKIE)
+        if raw:
+            session = db.query(DeveloperSession).filter(
+                DeveloperSession.token_hash == _token_hash(raw)
+            ).one_or_none()
+            if session and session.revoked_at is None:
+                session.revoked_at = _now()
+                db.commit()
+        response.delete_cookie(
+            SESSION_COOKIE, path="/", httponly=True, samesite="strict"
+        )
+        return {"status": "logged_out"}
+
+    @app.get("/api/v1/account/me", tags=["accounts"])
+    def account_me(user: WebUser = Depends(get_current_user)) -> dict:
+        return _public_user(user)
+
+    @app.get("/api/v1/account/api-keys", tags=["accounts"])
+    def list_api_keys(
+        user: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        items = db.query(DeveloperAPIKey).filter(
+            DeveloperAPIKey.user_id == user.id
+        ).order_by(DeveloperAPIKey.created_at.desc()).all()
+        return {"items": [_api_key_item(item) for item in items]}
+
+    @app.post("/api/v1/account/api-keys", tags=["accounts"])
+    def create_api_key(
+        payload: APIKeyCreatePayload,
+        user: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        raw = "cbr_live_" + secrets.token_urlsafe(32)
+        record = DeveloperAPIKey(
+            user_id=user.id,
+            name=payload.name.strip(),
+            key_prefix=raw[:16],
+            key_hash=_token_hash(raw),
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+        return {"item": _api_key_item(record), "api_key": raw}
+
+    @app.delete("/api/v1/account/api-keys/{key_id}", tags=["accounts"])
+    def revoke_api_key(
+        key_id: UUID,
+        user: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        record = db.query(DeveloperAPIKey).filter(
+            DeveloperAPIKey.id == key_id,
+            DeveloperAPIKey.user_id == user.id,
+        ).one_or_none()
+        if record is None:
+            raise HTTPException(status_code=404, detail="API key not found.")
+        if record.revoked_at is None:
+            record.revoked_at = _now()
+            db.commit()
+        return {"status": "revoked", "id": str(record.id)}
+
+    @app.get("/web/listings", tags=["web catalog"])
+    def web_search(
+        property_type: str | None = None,
+        deal_type: str | None = None,
+        city: str | None = None,
+        min_price: float | None = Query(default=None, gt=0),
+        max_price: float | None = Query(default=None, gt=0),
+        private_owner_only: bool = False,
+        limit: int = Query(default=30, ge=1, le=100),
+        offset: int = Query(default=0, ge=0),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        query = _apply_filters(
+            db.query(SourceListing), property_type, deal_type, city,
+            min_price, max_price, private_owner_only,
+        )
+        total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
+        items = query.order_by(
+            SourceListing.last_seen_at.desc(), SourceListing.id.desc()
+        ).offset(offset).limit(limit).all()
+        return {
+            "items": [listing_to_dict(db, item) for item in items],
+            "total": total, "limit": limit, "offset": offset,
+        }
+
+    @app.get("/web/listings/{listing_id}", tags=["web catalog"])
+    def web_listing(listing_id: UUID, db: Session = Depends(get_db)) -> dict:
+        item = db.get(SourceListing, listing_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Listing not found.")
+        return listing_to_dict(db, item)
+
+    @app.get("/api/v1/integrations/listings", tags=["customer integrations"])
+    def integration_search(
+        key: DeveloperAPIKey = Depends(require_developer_api_key),
+        property_type: str | None = None,
+        deal_type: str | None = None,
+        city: str | None = None,
+        min_price: float | None = Query(default=None, gt=0),
+        max_price: float | None = Query(default=None, gt=0),
+        private_owner_only: bool = False,
+        limit: int = Query(default=50, ge=1, le=100),
+        offset: int = Query(default=0, ge=0),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        query = _apply_filters(
+            db.query(SourceListing), property_type, deal_type, city,
+            min_price, max_price, private_owner_only,
+        )
+        total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
+        items = query.order_by(
+            SourceListing.last_seen_at.desc(), SourceListing.id.desc()
+        ).offset(offset).limit(limit).all()
+        return {
+            "items": [listing_to_dict(db, item) for item in items],
+            "total": total, "limit": limit, "offset": offset,
+            "integration": {"key_id": str(key.id), "key_name": key.name},
+        }
+
+    @app.get("/api/v1/integrations/listings/{listing_id}", tags=["customer integrations"])
+    def integration_listing(
+        listing_id: UUID,
+        key: DeveloperAPIKey = Depends(require_developer_api_key),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        item = db.get(SourceListing, listing_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="Listing not found.")
+        return listing_to_dict(db, item)

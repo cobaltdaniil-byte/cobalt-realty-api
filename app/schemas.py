@@ -148,7 +148,7 @@ class ListingValidateRequest(BaseModel):
 class APIHealth(BaseModel):
     status: str = "ok"
     service: str = "cobalt-realty-api"
-    version: str = "0.2.6"
+    version: str = "0.3.0"
 
 
 class ListingValidationResult(BaseModel):

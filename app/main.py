@@ -17,6 +17,7 @@ from app.database import DATABASE_URL, SessionLocal, get_db, init_db
 from app.models import PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
 from app.persistence import create_or_update_listing, listing_to_dict, save_seller_review, seller_to_dict
 from app.smoke_test import run_database_persistence_smoke_test, run_runtime_smoke_test
+from app.web import register_web_routes
 from app.schemas import (
     APIHealth,
     ListingBatchRequest,
@@ -64,7 +65,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Cobalt Realty API",
-    version="0.2.6",
+    version="0.3.0",
     description=(
         "Independent Cobalt Inc real-estate API. Includes explainable seller "
         "classification, persistent listings, price history and owner-only search."
@@ -103,7 +104,7 @@ def require_admin_key(
 
 @app.get("/health", response_model=APIHealth, tags=["system"])
 def health() -> APIHealth:
-    return APIHealth(version="0.2.6")
+    return APIHealth(version="0.3.0")
 
 
 @app.get("/health/ready", tags=["system"])
@@ -129,7 +130,7 @@ def runtime_self_test_health(db: Session = Depends(get_db)) -> dict:
     return {
         "status": "ok",
         "service": "cobalt-realty-api",
-        "version": "0.2.6",
+        "version": "0.3.0",
         "database": "ok",
         "database_engine": db.get_bind().dialect.name,
         "runtime_smoke_test": _RUNTIME_SMOKE_TEST_RESULT,
@@ -367,3 +368,6 @@ def get_listing(listing_id: UUID, db: Session = Depends(get_db)) -> dict:
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found.")
     return listing_to_dict(db, listing)
+
+
+register_web_routes(app)
