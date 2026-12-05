@@ -743,10 +743,15 @@ def register_web_routes(app: FastAPI) -> None:
         db: Session = Depends(get_db),
     ) -> dict:
         name = payload.name.strip()
-        existing = db.query(PartnerFeed).filter(
-            func.lower(PartnerFeed.name) == name.lower()
-        ).first()
-        if existing:
+        # SQLite's built-in lower() is ASCII-only, so it does not normalize
+        # Cyrillic partner names consistently with PostgreSQL/Python.
+        existing_names = db.query(PartnerFeed.name).all()
+        existing = next(
+            (stored_name for (stored_name,) in existing_names
+             if stored_name.casefold() == name.casefold()),
+            None,
+        )
+        if existing is not None:
             raise HTTPException(status_code=409, detail="A partner feed with this name already exists.")
         feed = PartnerFeed(
             name=name,

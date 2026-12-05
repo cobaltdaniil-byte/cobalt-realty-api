@@ -81,7 +81,8 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Administrators can list feeds, disable a feed and inspect its run history. The routes reuse the existing moderator session; no new public endpoint or partner credential is created.
 - Alembic migration `20261205_0008` creates `partner_feeds` and `partner_feed_ingestion_runs`.
 - This is a partner-supplied JSON transport, not a portal crawler. No partner feed has been connected and no external listing has been imported through this feature. XML/YML parsing, source adapters and scheduling remain separate tasks.
-- Added regression coverage for authorization, duplicate registration, source allow-listing, idempotent updates, run history, deactivation and migration tables. CI/Render status must be recorded after this code checkpoint is pushed.
+- Initial CI run 47511646753 exposed SQLite's ASCII-only `lower()` behavior for Cyrillic feed names (62 passed, 1 failed). The duplicate-name check now uses Python Unicode `casefold()` consistently, and the regression test checks differently cased Cyrillic names.
+- Added regression coverage for authorization, duplicate registration, source allow-listing, idempotent updates, run history, deactivation and migration tables. CI/Render status must be recorded after this fix is pushed.
 
 ## Duplicate-property moderation browser UI — 0.3.13-dev
 

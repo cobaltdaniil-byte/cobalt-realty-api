@@ -1135,7 +1135,7 @@ def test_partner_feed_registry_and_audited_idempotent_ingestion(monkeypatch):
     assert feed["last_status"] == "not_run"
 
     duplicate = client.post("/api/v1/moderation/feeds", json={
-        "name": "Уфа — агентство Альфа",
+        "name": "уфа — агентство альфа",
         "partner_name": "Агентство Альфа",
         "source_keys": ["avito"],
         "authorization_reference": "contract-alpha-2026-12",
