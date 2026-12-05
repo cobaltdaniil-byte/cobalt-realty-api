@@ -725,8 +725,8 @@
             '<div class="feed-hint">До 100 объявлений за один запуск. Каждое объявление должно содержать source_listing_id и соответствовать схеме ListingCreateRequest. Данные отправляются только после нажатия кнопки.</div><button class="btn" type="submit"'+(feed.is_active?"":" disabled")+'>Загрузить партию</button><div class="feed-run-result" aria-live="polite">'+summary(r)+errors(r&&r.errors)+'</div></form>' +
             '<form class=\"feed-yrl-import\" data-feed-id=\"'+esc(feed.id)+'\"><div class=\"feed-create-grid\"><label class=\"filter-field\">Площадка<select name=\"source\">'+yrlOptions+'</select></label>' +
             '<label class=\"filter-field\">Файл YRL/XML<input type=\"file\" name=\"xml_file\" accept=\".xml,text/xml,application/xml\" required></label></div>' +
-            '<div class=\"feed-hint\">Загрузите файл, полученный непосредственно от партнёра. До 5 МиБ и 100 объявлений; файл не скачивается с портала автоматически.</div>' +
-            '<button class=\"btn\" type=\"submit\"'+(feed.is_active?"":" disabled")+'">Проверить и импортировать YRL</button><div class=\"feed-run-result\" aria-live=\"polite\"></div></form>' +
+            '<div class=\"feed-hint\">Загрузите файл, полученный непосредственно от партнёра. До 5 МиБ и 100 объявлений; файл не скачивается с портала автоматически. Сначала будет предпросмотр без записи в каталог.</div>' +
+            '<button class=\"btn\" type=\"submit\"'+(feed.is_active?"":" disabled")+'">Предварительно проверить YRL</button><div class=\"feed-run-result\" aria-live=\"polite\"></div></form>' +
             '<div class=\"feed-history hidden\"></div></article>';
         }).join("");
         const options=Object.entries(sourceLabels).map(([k,v])=>'<label class="feed-source"><input type="checkbox" name="source_keys" value="'+esc(k)+'"> '+esc(v)+'</label>').join("");
@@ -762,20 +762,41 @@
           const file=fileInput.files&&fileInput.files[0];
           const source=form.elements.namedItem("source").value;
           const out=form.querySelector(".feed-run-result");
-          const button=form.querySelector("button[type=submit]");
+          const previewButton=form.querySelector("button[type=submit]");
           if(!file){out.textContent="Выберите XML-файл партнёра.";return}
           if(file.size>5*1024*1024){out.textContent="Файл превышает лимит 5 МиБ.";return}
-          button.disabled=true;out.textContent="Читаем и проверяем YRL/XML…";
+          previewButton.disabled=true;
+          out.textContent="Проверяем файл без записи в каталог…";
           try{
             const xml=await file.text();
-            const result=await api("/api/v1/moderation/feeds/"+encodeURIComponent(form.dataset.feedId)+"/runs/yrl",{
-              method:"POST",
-              headers:{"Content-Type":"application/json"},
-              body:JSON.stringify({source,xml})
+            const preview=await api("/api/v1/moderation/feeds/"+encodeURIComponent(form.dataset.feedId)+"/runs/yrl/preview",{
+              method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source,xml})
             });
-            out.innerHTML=summary(result.run)+errors(result.run.errors);
-            await loadFeeds();
-          }catch(error){out.textContent=error.message;button.disabled=false}
+            const rows=(preview.items||[]).map(item=>{
+              const address=[item.city,item.street,item.house_number,item.unit_number].filter(Boolean).join(", ");
+              const details=[item.area_total_m2?item.area_total_m2+" м²":"",item.rooms?item.rooms+" комн.":""].filter(Boolean).join(" · ");
+              return '<div class="feed-history-row"><b>'+esc(item.property_type)+'</b> · '+esc(address||"Адрес не распознан")+'<br>'+esc(money(item.price,item.currency))+(details?" · "+esc(details):"")+(item.photo_count?" · "+esc(item.photo_count)+" фото":"")+'</div>';
+            }).join("");
+            const rowErrors=(preview.errors||[]).slice(0,8).map(item=>'<li>Строка '+esc(Number(item.index)+1)+': '+esc(item.error||"Ошибка проверки")+'</li>').join("");
+            out.innerHTML='<div class="feed-stats"><span>В файле: <b>'+esc(preview.total_offers)+'</b></span><span>Корректных: <b>'+esc(preview.valid_count)+'</b></span><span>Отклонено: <b>'+esc(preview.rejected_count)+'</b></span></div>'+(rows?'<div class="feed-history">'+rows+'</div>':"")+(rowErrors?'<ul class="feed-history-errors">'+rowErrors+'</ul>':"")+(preview.valid_count?'<p class="feed-hint">Предпросмотр ничего не записал. Импорт будет выполнен только после отдельного подтверждения.</p>':'<div class="notice">Нет корректных объявлений для импорта.</div>');
+            if(preview.valid_count>0){
+              const confirmButton=document.createElement("button");
+              confirmButton.type="button";confirmButton.className="btn";
+              confirmButton.textContent="Подтвердить импорт "+preview.valid_count+" объявлений";
+              confirmButton.onclick=async()=>{
+                confirmButton.disabled=true;previewButton.disabled=true;
+                try{
+                  const result=await api("/api/v1/moderation/feeds/"+encodeURIComponent(form.dataset.feedId)+"/runs/yrl",{
+                    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source,xml})
+                  });
+                  out.innerHTML=summary(result.run)+errors(result.run.errors);
+                  await loadFeeds();
+                }catch(error){out.textContent=error.message;confirmButton.disabled=false;previewButton.disabled=false}
+              };
+              out.appendChild(confirmButton);
+            }
+          }catch(error){out.textContent=error.message}
+          finally{previewButton.disabled=false}
         });
         document.querySelectorAll(".feed-history-button").forEach(button=>button.onclick=async()=>{
           const card=button.closest(".feed-card");const box=card.querySelector(".feed-history");if(!box.classList.contains("hidden")){box.classList.add("hidden");return}
