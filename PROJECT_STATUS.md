@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.12-dev — moderator-controlled duplicate-property merge backend; CI/Render verification pending; Avito import off  
+**Checkpoint:** 0.3.13-dev — duplicate-property moderation UI; backend 0.3.12 passed 60 tests and Render is live; UI verification pending; Avito import off  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -73,6 +73,13 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - This update adds no database migration and no records. No synthetic listings were added.
 
 
+## Duplicate-property moderation browser UI — 0.3.13-dev
+
+- Added a dedicated `/moderation/properties` screen using the existing 8-hour administrator session. It displays each strict-match pair side by side, including address, unit/cadastral identity, area, rooms, floor and attached listing counts.
+- The moderator explicitly chooses which side survives, records their name and an optional note, and confirms the merge before the browser posts to the protected API.
+- The page includes merge-history rows and a link back to seller moderation. No moderation API actions are available without an administrator session.
+- Added a route/static-bundle regression test and bumped the cache-busting asset version to 0.3.13. CI and Render verification remain pending for this UI commit.
+
 ## Duplicate-property merge backend — 0.3.12-dev
 
 - Added a moderator-only candidate queue. Apartments and commercial units require the same normalized full address and unit number; houses require the same structured full address; land requires the same cadastral number. Missing or ambiguous identifiers are excluded.
@@ -80,7 +87,9 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Duplicate rows and their unique canonical keys are retained as redirect aliases, not physically deleted. Future ingestion follows the alias to the surviving object, protects the survivor's property attributes from conflicting old-alias data, and public catalogue/API queries hide redirect rows.
 - Added a protected merge-history endpoint and Alembic migration `20261205_0007` for redirect references and the audit table.
 - Added regression coverage for moderator authorization, strict candidate matching, field preservation, listing reassignment, retained audit, hidden aliases and duplicate re-ingestion.
-- This is the backend milestone; the browser moderation screen for reviewing/confirming merges remains the next UI slice. CI and Render rollout status must be recorded after this code checkpoint is pushed.
+- GitHub Actions run 47510843742 for commit `080b9973a52625edeb25e41084867dec000e34bc` passed: **60 passed, 5 warnings**.
+- Render deployment `dep-dc9ulsu7bikc73981k4g` for the same commit reached **live** at 2026-12-05 10:44:57 UTC.
+- Browser moderation screen for reviewing and confirming merges is being added in 0.3.13-dev.
 
 ## Login protection — 0.3.11-dev
 
@@ -212,7 +221,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - Email verification and password reset (requires an approved transactional email provider).
 - Full production security review and abuse protections before opening public registration widely.
 - Avito pagination, detail-page enrichment, price/status monitoring and scheduled refresh; connectors for Cian, Domclick, Youla and Yandex Realty.
-- Browser interface for reviewing and confirming duplicate-property merges; backend candidate, merge and audit APIs are implemented in 0.3.12-dev.
+- Final verification of the duplicate-property moderation browser interface in 0.3.13-dev.
 - Durable production database, backups, VPS migration and production domain.
 - API usage quotas, billing/subscriptions and usage analytics.
 

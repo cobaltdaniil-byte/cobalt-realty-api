@@ -1090,3 +1090,17 @@ def test_property_merge_candidates_exclude_different_apartment_units(monkeypatch
     candidates = client.get("/api/v1/moderation/properties/merge-candidates")
     assert candidates.status_code == 200
     assert candidates.json()["total"] == 0
+
+
+
+def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
+    page = client.get("/moderation/properties")
+    assert page.status_code == 200
+    assert "Дубли объектов" in page.text
+    assert "product.js?v=0.3.13" in page.text
+
+    bundle = client.get("/static/product.js?v=0.3.13")
+    assert bundle.status_code == 200
+    assert "async function propertyModeration()" in bundle.text
+    assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
+    assert "/api/v1/moderation/properties/merge-history" in bundle.text

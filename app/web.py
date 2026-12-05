@@ -440,6 +440,17 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 .seller-pill.verified{background:#e7f7ef;color:#087b52}.seller-pill.pending{background:#fff5df;color:#946200}
 .history-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:9px 0;font-size:13px}
 .history-row:first-of-type{margin-top:10px}.history-row span{color:var(--muted)}.description-text{white-space:pre-line}
+.property-merge-wrap{max-width:1120px}.merge-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.merge-side{background:#fbfcfe;border:1px solid var(--line);border-radius:13px;padding:16px;min-width:0}
+.merge-side h3{margin:0 0 12px;font-size:16px}.merge-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.merge-fact{background:#f1f4f9;border-radius:9px;padding:9px;min-width:0}.merge-fact span{display:block;color:var(--muted);font-size:11px}.merge-fact b{display:block;font-size:13px;overflow-wrap:anywhere}
+.merge-choice{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:13px;font-weight:700;cursor:pointer}
+.merge-form{border-top:1px solid var(--line);padding-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
+.merge-form .merge-note{grid-column:1/-1}.merge-form textarea{border:1px solid #dfe5ee;border-radius:9px;padding:11px 12px;font:inherit;resize:vertical}
+.merge-form button{justify-self:start}.merge-history{margin-top:30px;background:white;border:1px solid var(--line);border-radius:14px;padding:18px}
+.merge-history-row{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:12px}
+.merge-status{font-size:12px;color:var(--muted)}.merge-match{font-size:12px;color:var(--muted);margin:6px 0}
+@media(max-width:700px){.merge-pair{grid-template-columns:1fr}.merge-form{grid-template-columns:1fr}.merge-form .merge-note{grid-column:auto}.merge-history-row{flex-direction:column}}
 .moderation-wrap{max-width:980px}.moderation-summary{display:flex;align-items:baseline;gap:10px;padding:14px 18px;background:#eef3fb;border-radius:12px;margin:18px 0 22px}
 .moderation-summary b{font-size:26px}.moderation-summary span{font-size:13px;color:var(--muted)}
 .moderation-list{display:grid;gap:16px}.review-card{padding:20px;background:white;border:1px solid var(--line);border-radius:15px}
@@ -454,9 +465,9 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 @media(max-width:580px){.nav{padding:14px 16px}.links{gap:10px;font-size:12px}.wrap{padding:0 16px}.hero{padding:42px 0}.search,.grid,.filter-grid{grid-template-columns:1fr}.cover{height:220px}.filter-bottom{align-items:flex-start;flex-direction:column}.filter-actions{width:100%}.filter-actions .btn{flex:1}.saved-search{align-items:flex-start;flex-direction:column;width:100%}}
 </style></head>
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
-<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
+<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.10"></script></body></html>"""
+<script src="/static/product.js?v=0.3.13"></script></body></html>"""
 
 
 def register_web_routes(app: FastAPI) -> None:
@@ -470,6 +481,7 @@ def register_web_routes(app: FastAPI) -> None:
     @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/moderation", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/moderation/properties", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/listing/{listing_id}", response_class=HTMLResponse, include_in_schema=False)
     def product_page() -> HTMLResponse:
         return HTMLResponse(PRODUCT_HTML)

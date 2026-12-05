@@ -134,7 +134,7 @@ def _upsert_property(
         db.add(property_obj)
         db.flush()
 
-    if key and property_obj.canonical_key is None:
+    if key and property_obj.canonical_key is None and not redirected_alias:
         property_obj.canonical_key = key
 
     # Data arriving through a merged alias may conflict with the surviving object.

@@ -557,6 +557,140 @@
     }
   }
 
+  async function propertyModeration() {
+    async function showLogin(message) {
+      shell('<section class="page"><div class="wrap moderation-wrap"><div class="panel">' +
+        '<h1>Модерация дублей объектов</h1><p class="muted">Доступ только администратору Cobalt Realty. Перед объединением выберите объект, который останется основным.</p>' +
+        (message ? '<div class="error" role="alert">' + esc(message) + '</div>' : '') +
+        '<form id="propertyModeratorLogin"><label class="filter-field">Ключ администратора<input name="admin_key" type="password" autocomplete="current-password" maxlength="1024" required></label>' +
+        '<button class="btn" type="submit" style="margin-top:14px">Войти в модерацию</button></form></div></div></section>');
+      document.getElementById("propertyModeratorLogin").onsubmit = async (event) => {
+        event.preventDefault();
+        const field = event.target.elements.namedItem("admin_key");
+        const adminKey = field.value;
+        field.value = "";
+        try {
+          await api("/api/v1/moderation/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ admin_key: adminKey })
+          });
+          await loadQueue();
+        } catch (error) {
+          showLogin(error.message);
+        }
+      };
+    }
+
+    async function loadQueue() {
+      shell('<section class="page"><div class="wrap property-merge-wrap"><div class="panel">Загрузка кандидатов на объединение…</div></div></section>');
+      try {
+        await api("/api/v1/moderation/session");
+        const [data, history] = await Promise.all([
+          api("/api/v1/moderation/properties/merge-candidates?limit=50"),
+          api("/api/v1/moderation/properties/merge-history?limit=10")
+        ]);
+        const pairs = (data.items || []).map((pair, pairIndex) => {
+          const radioName = "canonical_side_" + pairIndex;
+          const renderSide = (property, side, isDefault) => {
+            const address = [
+              property.city, property.district, property.street, property.house_number
+            ].filter(Boolean).join(", ") || "Адрес не указан";
+            const details = [
+              ["Тип", typeNames[property.property_type] || property.property_type || "—"],
+              ["Адрес", address],
+              ["Помещение", property.unit_number || "—"],
+              ["Кадастровый номер", property.cadastral_number || "—"],
+              ["Площадь", property.area_total_m2 == null ? "—" : property.area_total_m2 + " м²"],
+              ["Комнаты", property.rooms == null ? "—" : property.rooms],
+              ["Этаж", property.floor == null ? "—" : property.floor],
+              ["Объявлений", property.listing_count || 0]
+            ];
+            return '<div class="merge-side"><h3>' + (side === "left" ? "Объект A" : "Объект B") + '</h3>' +
+              '<div class="merge-facts">' + details.map(([label,value]) =>
+                '<div class="merge-fact"><span>' + esc(label) + '</span><b>' + esc(value) + '</b></div>'
+              ).join("") + '</div>' +
+              '<label class="merge-choice"><input type="radio" name="' + radioName + '" value="' + side + '"' +
+              (isDefault ? " checked" : "") + '> Оставить этот объект основным</label></div>';
+          };
+          return '<article class="review-card"><div class="review-card-head"><div><h2>Проверка возможного дубля</h2>' +
+            '<p class="merge-match">' + (pair.match_type === "cadastral_number" ? "Совпадает кадастровый номер" : "Совпадают адрес и номер помещения") + '</p></div>' +
+            '<span class="seller-pill pending">Требуется решение</span></div>' +
+            '<form class="property-merge-form merge-form" data-left-id="' + esc(pair.left.id) + '" data-right-id="' + esc(pair.right.id) + '" data-radio-name="' + radioName + '">' +
+            '<div class="merge-pair">' + renderSide(pair.left, "left", true) + renderSide(pair.right, "right", false) + '</div>' +
+            '<label class="filter-field">Кто проверил<input name="reviewed_by" value="Администратор Cobalt Realty" minlength="2" maxlength="160" required></label>' +
+            '<label class="filter-field merge-note">Комментарий<textarea name="note" rows="2" maxlength="1000" placeholder="Почему это один и тот же объект?"></textarea></label>' +
+            '<button class="btn" type="submit">Объединить выбранные записи</button><span class="merge-status" aria-live="polite"></span>' +
+            '</form></article>';
+        }).join("");
+
+        const historyRows = (history.items || []).map((item) =>
+          '<div class="merge-history-row"><div><b>' + esc(item.reviewed_by) + '</b> · ' +
+          esc(item.moved_listing_count) + ' объявлений перенесено</div><div class="muted">' +
+          esc(item.canonical_property_id) + ' ← ' + esc(item.duplicate_property_id) + '</div></div>'
+        ).join("");
+
+        shell('<section class="page"><div class="wrap property-merge-wrap">' +
+          '<div class="heading"><div><h1>Дубли объектов</h1><p class="muted">Сравните кандидатов и вручную выберите запись, которая останется основной. Исходная запись сохранится в истории.</p></div>' +
+          '<div class="filter-actions"><a class="btn ghost" href="/moderation">Модерация продавцов</a><button class="btn ghost" id="propertyModeratorLogout" type="button">Завершить сессию</button></div></div>' +
+          '<div class="moderation-summary"><b>' + esc(data.total || 0) + '</b><span>пар возможных дублей найдено</span></div>' +
+          '<div class="moderation-list">' + (pairs || '<div class="empty"><b>Подходящих дублей пока нет</b><p class="muted">В очередь попадают только записи с надёжным совпадением адреса и номера помещения или кадастрового номера.</p></div>') + '</div>' +
+          '<section class="merge-history"><h2>История объединений</h2>' +
+          (historyRows || '<p class="muted">Объединений пока не выполнялось.</p>') + '</section>' +
+          '</div></section>');
+
+        document.getElementById("propertyModeratorLogout").onclick = async () => {
+          try { await api("/api/v1/moderation/session", { method: "DELETE" }); } catch (error) {}
+          showLogin("");
+        };
+        document.querySelectorAll(".property-merge-form").forEach((form) => {
+          form.onsubmit = async (event) => {
+            event.preventDefault();
+            const payload = Object.fromEntries(new FormData(form).entries());
+            const leftId = form.dataset.leftId;
+            const rightId = form.dataset.rightId;
+            const selected = form.querySelector('input[name="' + form.dataset.radioName + '"]:checked');
+            if (!selected) return;
+            const canonicalId = selected.value === "right" ? rightId : leftId;
+            const duplicateId = selected.value === "right" ? leftId : rightId;
+            if (!window.confirm("Объединить объявления в выбранный основной объект? Исходная запись останется в журнале аудита.")) return;
+            const button = form.querySelector('button[type="submit"]');
+            const status = form.querySelector(".merge-status");
+            button.disabled = true;
+            status.textContent = "Объединяем…";
+            try {
+              await api("/api/v1/moderation/properties/merge", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  canonical_property_id: canonicalId,
+                  duplicate_property_id: duplicateId,
+                  reviewed_by: payload.reviewed_by,
+                  note: payload.note || null
+                })
+              });
+              status.textContent = "Объект объединён, история сохранена.";
+              await loadQueue();
+            } catch (error) {
+              status.textContent = error.message;
+              button.disabled = false;
+            }
+          };
+        });
+      } catch (error) {
+        if (error.status === 401) showLogin("Сессия истекла. Войдите снова.");
+        else showLogin(error.message);
+      }
+    }
+
+    try {
+      await api("/api/v1/moderation/session");
+      await loadQueue();
+    } catch (error) {
+      showLogin(error.status === 401 ? "" : error.message);
+    }
+  }
+
   async function nav() {
     try {
       await api("/api/v1/account/me");
@@ -568,6 +702,7 @@
   if (path === "/login") renderAuth(false);
   else if (path === "/dashboard") dashboard();
   else if (path === "/moderation") moderation();
+  else if (path === "/moderation/properties") propertyModeration();
   else if (path.indexOf("/listing/") === 0) detail(path.split("/").pop());
   else catalog();
 })();
