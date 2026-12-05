@@ -595,7 +595,12 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert me.json()["display_name"] == "Покупатель"
 
     # Existing ingestion remains a separate internal write credential.
-    created = create_listing(listing_payload(source_listing_id="web-catalog-001"))
+    created = create_listing(listing_payload(
+        source_listing_id="web-catalog-001",
+        district="Центр",
+        area_total_m2=45,
+        rooms=2,
+    ))
     assert created.status_code == 200, created.text
 
     no_key = client.get("/api/v1/integrations/listings")
@@ -613,10 +618,17 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     # Customer-facing integration endpoint accepts either the API-key header or Bearer auth.
     integrated = client.get(
         "/api/v1/integrations/listings",
+        params={
+            "district": "Цент",
+            "min_area": 40,
+            "max_area": 50,
+            "rooms": 2,
+        },
         headers={"Authorization": "Bearer " + plain_key},
     )
     assert integrated.status_code == 200, integrated.text
     assert integrated.json()["total"] == 1
+    assert integrated.json()["items"][0]["property"]["district"] == "Центр"
     assert integrated.json()["integration"]["key_name"] == "Основной сайт"
 
     listed_keys = client.get("/api/v1/account/api-keys")

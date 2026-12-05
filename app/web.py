@@ -520,17 +520,27 @@ def register_web_routes(app: FastAPI) -> None:
         key: DeveloperAPIKey = Depends(require_developer_api_key),
         property_type: str | None = None,
         deal_type: str | None = None,
-        city: str | None = None,
+        city: str | None = Query(default=None, max_length=120),
+        district: str | None = Query(default=None, max_length=120),
         min_price: float | None = Query(default=None, gt=0),
         max_price: float | None = Query(default=None, gt=0),
+        min_area: float | None = Query(default=None, gt=0),
+        max_area: float | None = Query(default=None, gt=0),
+        rooms: int | None = Query(default=None, ge=1, le=50),
         private_owner_only: bool = False,
         limit: int = Query(default=50, ge=1, le=100),
         offset: int = Query(default=0, ge=0),
         db: Session = Depends(get_db),
     ) -> dict:
+        if min_price is not None and max_price is not None and min_price > max_price:
+            raise HTTPException(status_code=422, detail="Minimum price cannot exceed maximum price.")
+        if min_area is not None and max_area is not None and min_area > max_area:
+            raise HTTPException(status_code=422, detail="Minimum area cannot exceed maximum area.")
+        if property_type == "land" and deal_type == "rent":
+            raise HTTPException(status_code=422, detail="Land listings can be filtered for sale only.")
         query = _apply_filters(
-            db.query(SourceListing), property_type, deal_type, city,
-            min_price, max_price, private_owner_only,
+            db.query(SourceListing), property_type, deal_type, city, district,
+            min_price, max_price, min_area, max_area, rooms, private_owner_only,
         )
         total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
         items = query.order_by(
