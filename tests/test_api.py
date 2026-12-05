@@ -1483,3 +1483,84 @@ def test_partner_feed_browser_has_native_yrl_file_picker():
     assert r'type=\"file\"' in bundle.text
     assert r'accept=\".xml,text/xml,application/xml\"' in bundle.text
     assert "/runs/yrl" in bundle.text
+
+
+
+def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeypatch):
+    from app.models import PartnerFeed, PartnerFeedIngestionRun, SourceListing
+
+    client.cookies.delete("cobalt_moderator")
+    monkeypatch.setenv("API_ADMIN_KEY", "yrl-preview-admin-secret")
+    feed_response = client.post("/api/v1/moderation/feeds", json={
+        "name": "YRL preview partner",
+        "partner_name": "Агентство Preview",
+        "source_keys": ["yandex_realty"],
+        "authorization_reference": "partner-contract-preview-2026",
+    })
+    assert feed_response.status_code == 401
+
+    assert client.post("/api/v1/moderation/session", json={
+        "admin_key": "yrl-preview-admin-secret",
+    }).status_code == 200
+    feed_response = client.post("/api/v1/moderation/feeds", json={
+        "name": "YRL preview partner",
+        "partner_name": "Агентство Preview",
+        "source_keys": ["yandex_realty"],
+        "authorization_reference": "partner-contract-preview-2026",
+    })
+    assert feed_response.status_code == 200, feed_response.text
+    feed_id = feed_response.json()["item"]["id"]
+
+    xml = """<realty-feed xmlns="http://webmaster.yandex.ru/schemas/feed/realty/2010-06">
+      <offer internal-id="preview-001">
+        <type>продажа</type><property-type>жилая</property-type><category>квартира</category>
+        <creation-date>2026-12-01T10:00:00+03:00</creation-date>
+        <location><country>Россия</country><locality-name>Уфа</locality-name><address>Ленина, 10</address><apartment>17</apartment></location>
+        <sales-agent><category>agency</category><phone>+79990001122</phone></sales-agent>
+        <price><value>60000</value><currency>RUR</currency><unit>кв. м</unit></price>
+        <area><value>45</value><unit>кв. м</unit></area><rooms>2</rooms>
+      </offer>
+      <offer internal-id="">
+        <type>продажа</type><category>квартира</category>
+      </offer>
+    </realty-feed>"""
+
+    denied = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs/yrl/preview",
+        json={"source": "cian", "xml": xml},
+    )
+    assert denied.status_code == 409
+
+    preview = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs/yrl/preview",
+        json={"source": "yandex_realty", "xml": xml},
+    )
+    assert preview.status_code == 200, preview.text
+    result = preview.json()
+    assert result["valid"] is True
+    assert result["total_offers"] == 2
+    assert result["valid_count"] == 1
+    assert result["rejected_count"] == 1
+    assert result["items"][0]["city"] == "Уфа"
+    assert result["items"][0]["price"] == 2_700_000
+
+    db = TestingSessionLocal()
+    try:
+        feed = db.get(PartnerFeed, UUID(feed_id))
+        assert feed.last_status == "not_run"
+        assert db.query(SourceListing).filter(
+            SourceListing.source == "yandex_realty"
+        ).count() == 0
+        assert db.query(PartnerFeedIngestionRun).filter(
+            PartnerFeedIngestionRun.feed_id == UUID(feed_id)
+        ).count() == 0
+    finally:
+        db.close()
+
+    malformed_preview = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs/yrl/preview",
+        json={"source": "yandex_realty", "xml": "<realty-feed><offer>"},
+    )
+    assert malformed_preview.status_code == 200
+    assert malformed_preview.json()["valid"] is False
+    assert malformed_preview.json()["valid_count"] == 0

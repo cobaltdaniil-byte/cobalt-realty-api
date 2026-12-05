@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.23 — city-qualified address identity for houses/apartments; **81 tests pass**; Render deployment is live; no partner connected  
+**Checkpoint:** 0.3.24-dev — non-destructive YRL file preview before import; CI/Render verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -83,6 +83,13 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Added parser tests for missing address/coordinates, partial coordinate pairs, missing creation date and missing seller phone. CI/Render verification pending.
 - Source: Yandex official residential YRL specification, sections “Расположение” and “Информация о продавце или арендодателе”: https://yandex.ru/support/realty/ru/feed/requirements-sale-housing.
 
+## Non-destructive YRL preview — 0.3.24-dev
+
+- Added moderator-protected `POST /api/v1/moderation/feeds/{feed_id}/runs/yrl/preview`. It validates the active feed, allowed source key and partner XML, then returns valid/rejected counts and up to 10 sample rows.
+- Preview performs no writes: it creates no ingestion run, does not update feed status and does not create/update listings.
+- The admin UI confirmation step will be added next; for now the endpoint is ready for integration.
+- Added API regressions for moderator session, source allow-list, malformed XML and the no-side-effects guarantee. CI/Render verification pending.
+- No partner has been connected and no external listings have been collected.
 ## YRL address and cadastral identity — 0.3.19-dev
 
 - The YRL residential feed puts city/street/building together inside `location/address`. The parser now conservatively splits a clear final house-number component into `street` and `house_number`, while retaining the original `address_raw`.

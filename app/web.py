@@ -923,6 +923,59 @@ def register_web_routes(app: FastAPI) -> None:
         db.refresh(feed)
         return {"run": _partner_feed_run_item(run), "feed": _partner_feed_item(feed)}
 
+    @app.post("/api/v1/moderation/feeds/{feed_id}/runs/yrl/preview", tags=["partner feeds"])
+    def moderation_preview_partner_yrl_feed(
+        feed_id: UUID,
+        payload: PartnerYRLImportPayload,
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        """Validate a partner YRL file without writing a run or listing."""
+        feed = db.get(PartnerFeed, feed_id)
+        if feed is None:
+            raise HTTPException(status_code=404, detail="Partner feed not found.")
+        if not feed.is_active:
+            raise HTTPException(status_code=409, detail="This partner feed is disabled.")
+        if payload.source not in set(feed.source_keys or []):
+            raise HTTPException(status_code=409, detail="This source is not approved for this partner feed.")
+
+        try:
+            parsed = parse_yrl_feed(payload.xml, payload.source)
+        except YRLFeedError as exc:
+            return {
+                "valid": False,
+                "total_offers": 0,
+                "valid_count": 0,
+                "rejected_count": 1,
+                "items": [],
+                "errors": [{"index": 0, "source": payload.source, "error": str(exc)[:240]}],
+            }
+
+        preview_items = []
+        for item in parsed.items[:10]:
+            preview_items.append({
+                "source_listing_id": item.source_listing_id,
+                "property_type": item.property_type.value,
+                "deal_type": item.deal_type.value,
+                "price": item.price,
+                "currency": item.currency,
+                "city": item.city,
+                "district": item.district,
+                "street": item.street,
+                "house_number": item.house_number,
+                "unit_number": item.unit_number,
+                "area_total_m2": item.area_total_m2,
+                "rooms": item.rooms,
+                "photo_count": len(item.photos),
+            })
+        return {
+            "valid": bool(parsed.items),
+            "total_offers": parsed.total_offers,
+            "valid_count": len(parsed.items),
+            "rejected_count": len(parsed.errors),
+            "items": preview_items,
+            "errors": parsed.errors[:50],
+        }
     @app.post("/api/v1/moderation/feeds/{feed_id}/runs/yrl", tags=["partner feeds"])
     def moderation_ingest_partner_yrl_feed(
         feed_id: UUID,
