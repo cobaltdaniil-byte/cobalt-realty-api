@@ -79,7 +79,7 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - The browser checks the 5 MiB file limit, reads the selected file locally and sends it only after an explicit submit to the protected `/runs/yrl` endpoint.
 - Per-run totals and parser/import errors use the same audit display as JSON batch uploads. Inactive feeds cannot submit.
 - Added a browser regression test for the file picker, accepted XML MIME/extensions and protected endpoint link; static bundle cache version advanced to 0.3.16.
-- CI/Render verification pending for 0.3.18-dev. No partner feed has been registered or used with a real source file yet.
+- Initial UI CI run 47513346356 passed 71 tests and failed only because the test expected unescaped attribute quotes in the raw JS bundle. The assertions now check the actual escaped source representation. No partner feed has been registered or used with a real source file yet.
 
 ## YRL upload integration — 0.3.17-dev
 

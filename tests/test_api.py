@@ -1389,6 +1389,6 @@ def test_partner_feed_browser_has_native_yrl_file_picker():
     bundle = client.get("/static/product.js?v=0.3.16")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
-    assert 'type="file"' in bundle.text
-    assert 'accept=".xml,text/xml,application/xml"' in bundle.text
+    assert r'type=\"file\"' in bundle.text
+    assert r'accept=\".xml,text/xml,application/xml\"' in bundle.text
     assert "/runs/yrl" in bundle.text
