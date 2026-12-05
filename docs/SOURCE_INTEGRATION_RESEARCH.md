@@ -197,4 +197,10 @@ Each adapter should:
 - No source-specific XML/YML parser, external pull adapter or scheduled ingestion worker is implemented yet.
 - No third-party provider has been purchased or connected. No synthetic listings are to be inserted.
 
+### YRL/XML partner file format
+
+- Yandex's official real-estate feed documentation identifies the residential format as YRL (XML), with a `realty-feed` root and one `offer` per property, using `internal-id`, `type`, `category`, `location`, `sales-agent`, `price`, and property-detail elements.
+- Cobalt's bounded residential YRL parser is introduced in 0.3.16-dev. It is an offline parser for files a partner is permitted to provide, not a crawler or an automatic Yandex connection.
+- References: https://www.yandex.ru/support/realty/ru/feed/content-requirements ; https://yandex.ru/support/realty/ru/feed/requirements-sale-housing
+
 **No Metrapi API. No paid third-party dependency without explicit approval. No bypass of access controls.**

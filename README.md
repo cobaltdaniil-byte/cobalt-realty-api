@@ -104,6 +104,10 @@ All routes require the existing administrator browser session. Each run records 
 
 The administrator interface for this workflow is available at `/moderation/feeds`. It can register and pause feeds, accept a pasted normalized JSON batch, and show each feed's recent ingestion history. The authorization reference is an audit field only; a person must verify the underlying permission documents before enabling a feed.
 
+## Partner YRL format support
+
+A bounded parser for partner-supplied residential YRL XML files is being added. It accepts a `realty-feed` document, maps supported fields and validates each offer; it does not fetch files from external websites or insert records by itself. A registered partner feed and administrator-triggered upload are required.
+
 ## Database and deployment
 
 The app uses PostgreSQL through `DATABASE_URL` and SQLite for local development. Alembic migrations run on startup. Render currently hosts the test service in Frankfurt, connected to a temporary Free PostgreSQL database. That free database expires on **2027-01-04** and has no built-in backups; it is not permanent production storage. No paid resources have been added.

@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.15-dev — partner-feed management browser UI; partner-feed API 63 tests pass and Render migration 0008 is live; UI verification pending; no partner connected  
+**Checkpoint:** 0.3.16-dev — partner-supplied YRL XML parser; partner feed UI 64 tests pass and Render is live; parser verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -73,13 +73,25 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - This update adds no database migration and no records. No synthetic listings were added.
 
 
+## Partner YRL parser — 0.3.16-dev
+
+- Added a pure parser for partner-supplied residential YRL/XML feeds. It handles namespaced `realty-feed` documents, stable `internal-id`, offer category/type, location, seller signals, price/currency, area, room/floor/building attributes, photos, description and source URL.
+- Area-based YRL prices are converted to a total listing price only when the corresponding unit area is present. Rental period and original category/price unit are retained in property attributes.
+- Contact phone is never copied into the normalized listing. A SHA-256 contact fingerprint is used for classification matching.
+- The parser rejects DTD/entity declarations, non-YRL roots, non-Russian locations, unsupported categories, invalid URLs/dates, feeds over 5 MiB and batches over 100 offers. Invalid individual offers are returned as per-row errors while valid offers remain available.
+- It performs no network access and imports no listings by itself. A future protected upload endpoint/UI step will connect this parser to a registered partner feed.
+- Source format is based on Yandex's published YRL documentation: `https://www.yandex.ru/support/realty/ru/feed/content-requirements` and `https://yandex.ru/support/realty/ru/feed/requirements-sale-housing`.
+- Parser tests cover apartments, rooms, land, price-per-area conversion, seller fingerprint privacy, per-offer errors, XML hardening and size/count bounds. CI/Render status pending.
+
 ## Partner-feed management browser UI — 0.3.15-dev
 
 - Added `/moderation/feeds` under the existing 8-hour moderator session. Administrators can register a partner, record an authorization reference, select permitted source keys, and enable/disable feeds.
 - Each feed card shows latest status, timestamps, created/updated/rejected counts and the last bounded errors. The page exposes up to 20 historical runs per feed.
 - Added a bounded JSON batch editor supporting either an array or an `{ "items": [...] }` object. The UI rejects invalid JSON and batches outside 1–100 items before sending them to the protected endpoint.
 - The screen explicitly warns that the authorization reference is recorded metadata, not proof of legal rights; the administrator must verify permission to transmit, process and display source data.
-- Added browser route/static-bundle regression coverage and cache-busted the script at `/static/product.js?v=0.3.15`. CI and Render verification remain pending for this UI commit.
+- Added browser route/static-bundle regression coverage and cache-busted the script at `/static/product.js?v=0.3.15`.
+- GitHub Actions run 47512052780 for commit `2d70bd82dc829df0b1eaafbbd73ba90d630b571d` passed: **64 passed, 5 warnings**.
+- Render deployment `dep-dc9usr49v7es73f6uqf0` for the same commit reached **live** at 2026-12-05 10:59:42 UTC.
 
 ## Authorized partner feed registry — 0.3.14-dev
 
@@ -242,7 +254,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 ## Not implemented yet
 
 - Full production security review and abuse protections before opening public registration widely.
-- Source-specific XML/YML parsers, approved external source adapters, polling/scheduling, price/status monitoring and detail enrichment. The JSON intake and admin UI are implemented, but no partner is connected.
+- The YRL parser is implemented in 0.3.16-dev, but the protected YRL upload route/UI is not yet connected. Other source-specific parsers/adapters, polling/scheduling, price/status monitoring and detail enrichment remain. No partner is connected.
 - Email verification and password reset (requires an approved transactional email provider).
 - Durable production database, backups, VPS migration and production domain.
 - API usage quotas, billing/subscriptions and usage analytics.
