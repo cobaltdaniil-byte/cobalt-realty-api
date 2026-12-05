@@ -491,6 +491,26 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 .seller-pill.verified{background:#e7f7ef;color:#087b52}.seller-pill.pending{background:#fff5df;color:#946200}
 .history-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:9px 0;font-size:13px}
 .history-row:first-of-type{margin-top:10px}.history-row span{color:var(--muted)}.description-text{white-space:pre-line}
+.partner-feed-wrap{max-width:1120px}.feed-create{max-width:none;margin:18px 0 24px}
+.feed-create-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.feed-sources{display:flex;flex-wrap:wrap;gap:8px 14px;padding:12px 0}
+.feed-source{display:flex;align-items:center;gap:7px;font-size:13px;color:#42516a}
+.feed-source input{accent-color:var(--blue)}.feed-hint{font-size:12px;color:var(--muted);max-width:850px}
+.feed-list{display:grid;gap:16px}.feed-card{background:#fff;border:1px solid var(--line);border-radius:15px;padding:20px}
+.feed-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.feed-head h2{font-size:19px;margin:0}
+.feed-meta{color:var(--muted);font-size:12px;margin-top:4px}.feed-chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.feed-chip{padding:4px 8px;border-radius:20px;background:#eef2f8;color:#40516d;font-size:11px}
+.feed-status{padding:5px 9px;border-radius:20px;background:#eef2f8;color:#40516d;font-size:11px;font-weight:700;white-space:nowrap}
+.feed-status.succeeded{background:#e8f7ef;color:#087b52}.feed-status.partial{background:#fff5e6;color:#9a5c00}.feed-status.failed{background:#fff0ee;color:#b42318}
+.feed-stats{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:12px;color:var(--muted);margin:12px 0}
+.feed-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.feed-import{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.feed-import textarea{width:100%;min-height:145px;border:1px solid #dfe5ee;border-radius:10px;padding:12px;font:12px/1.5 ui-monospace,monospace;resize:vertical}
+.feed-import button{margin-top:9px}.feed-run-result{font-size:12px;margin-top:10px}
+.feed-history{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.feed-history-row{padding:10px 0;border-bottom:1px solid #edf0f5;font-size:12px}
+.feed-history-errors{color:#b42318;margin:5px 0 0;padding-left:17px}
+@media(max-width:680px){.feed-create-grid{grid-template-columns:1fr}.feed-head{flex-direction:column}.feed-card{padding:15px}}
 .property-merge-wrap{max-width:1120px}.merge-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
 .merge-side{background:#fbfcfe;border:1px solid var(--line);border-radius:13px;padding:16px;min-width:0}
 .merge-side h3{margin:0 0 12px;font-size:16px}.merge-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -516,9 +536,9 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 @media(max-width:580px){.nav{padding:14px 16px}.links{gap:10px;font-size:12px}.wrap{padding:0 16px}.hero{padding:42px 0}.search,.grid,.filter-grid{grid-template-columns:1fr}.cover{height:220px}.filter-bottom{align-items:flex-start;flex-direction:column}.filter-actions{width:100%}.filter-actions .btn{flex:1}.saved-search{align-items:flex-start;flex-direction:column;width:100%}}
 </style></head>
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
-<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
+<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.13"></script></body></html>"""
+<script src="/static/product.js?v=0.3.15"></script></body></html>"""
 
 
 def register_web_routes(app: FastAPI) -> None:
@@ -533,6 +553,7 @@ def register_web_routes(app: FastAPI) -> None:
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/moderation", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/moderation/properties", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/moderation/feeds", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/listing/{listing_id}", response_class=HTMLResponse, include_in_schema=False)
     def product_page() -> HTMLResponse:
         return HTMLResponse(PRODUCT_HTML)

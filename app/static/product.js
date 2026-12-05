@@ -691,6 +691,76 @@
     }
   }
 
+  async function partnerFeeds() {
+    const sourceLabels = {avito:"Avito",cian:"Циан",domclick:"Домклик",yandex:"Яндекс",yandex_realty:"Яндекс Недвижимость",youla:"Юла"};
+    const statusLabels = {not_run:"Ещё не запускалась",running:"Выполняется",succeeded:"Успешно",partial:"Частично",failed:"Ошибка"};
+    async function showLogin(message) {
+      shell('<section class="page"><div class="wrap moderation-wrap"><div class="panel"><h1>Партнёрские ленты</h1><p class="muted">Управление загрузкой объявлений, которые партнёр вправе передавать Cobalt Realty.</p>' +
+        (message ? '<div class="error" role="alert">' + esc(message) + '</div>' : '') +
+        '<form id="feedModeratorLogin"><label class="filter-field">Ключ администратора<input name="admin_key" type="password" autocomplete="current-password" maxlength="1024" required></label><button class="btn" type="submit" style="margin-top:14px">Войти в модерацию</button></form></div></div></section>');
+      document.getElementById("feedModeratorLogin").onsubmit = async (e) => {
+        e.preventDefault(); const field=e.target.elements.namedItem("admin_key"); const key=field.value; field.value="";
+        try { await api("/api/v1/moderation/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({admin_key:key})}); await loadFeeds(); }
+        catch(error){showLogin(error.message);}
+      };
+    }
+    async function loadFeeds() {
+      shell('<section class="page"><div class="wrap partner-feed-wrap"><div class="panel">Загрузка реестра лент…</div></div></section>');
+      try {
+        await api("/api/v1/moderation/session");
+        const data=await api("/api/v1/moderation/feeds?limit=100");
+        const dateText=(v)=>{if(!v)return "—";const d=new Date(v);return Number.isNaN(d.getTime())?"—":d.toLocaleString("ru-RU")};
+        const summary=(r)=>!r?'<span class="muted">Запусков пока не было</span>':'<div class="feed-stats"><span>Всего: <b>'+esc(r.total_items)+'</b></span><span>Новых: <b>'+esc(r.created_count)+'</b></span><span>Обновлено: <b>'+esc(r.updated_count)+'</b></span><span>Отклонено: <b>'+esc(r.rejected_count)+'</b></span></div>';
+        const errors=(items)=>(items||[]).length?'<ul class="feed-history-errors">'+items.slice(0,5).map(x=>'<li>Строка '+esc(Number(x.index)+1)+' · '+esc(x.source||"")+': '+esc(x.error||"Ошибка")+'</li>').join("")+'</ul>':"";
+        const cards=(data.items||[]).map(feed=>{
+          const st=feed.last_status||"not_run";
+          const chips=(feed.source_keys||[]).map(k=>'<span class="feed-chip">'+esc(sourceLabels[k]||k)+'</span>').join("");
+          const r=feed.latest_run;
+          return '<article class="feed-card" data-feed-id="'+esc(feed.id)+'"><div class="feed-head"><div><h2>'+esc(feed.name)+'</h2><div class="feed-meta">'+esc(feed.partner_name)+' · основание: '+esc(feed.authorization_reference)+'</div></div><span class="feed-status '+esc(st)+'">'+esc(statusLabels[st]||st)+'</span></div>' +
+            '<div class="feed-chips">'+chips+'</div><div class="feed-stats"><span>Последний запуск: <b>'+esc(dateText(feed.last_run_at))+'</b></span><span>Успешная загрузка: <b>'+esc(dateText(feed.last_success_at))+'</b></span><span>Состояние: <b>'+(feed.is_active?"Включена":"Отключена")+'</b></span></div>' +
+            (feed.last_error?'<div class="notice">'+esc(feed.last_error)+'</div>':"")+
+            '<div class="feed-actions"><button class="btn ghost feed-toggle" type="button" data-active="'+(feed.is_active?"true":"false")+'">'+(feed.is_active?"Отключить ленту":"Включить ленту")+'</button><button class="btn ghost feed-history-button" type="button">История запусков</button></div>' +
+            '<form class="feed-import" data-feed-id="'+esc(feed.id)+'"><label class="filter-field">JSON с нормализованными объявлениями<textarea name="payload" required spellcheck="false" placeholder=\'{"items":[{"source":"avito","source_listing_id":"partner-123", ...}]}\'></textarea></label>' +
+            '<div class="feed-hint">До 100 объявлений за один запуск. Каждое объявление должно содержать source_listing_id и соответствовать схеме ListingCreateRequest. Данные отправляются только после нажатия кнопки.</div><button class="btn" type="submit"'+(feed.is_active?"":" disabled")+'>Загрузить партию</button><div class="feed-run-result" aria-live="polite">'+summary(r)+errors(r&&r.errors)+'</div></form><div class="feed-history hidden"></div></article>';
+        }).join("");
+        const options=Object.entries(sourceLabels).map(([k,v])=>'<label class="feed-source"><input type="checkbox" name="source_keys" value="'+esc(k)+'"> '+esc(v)+'</label>').join("");
+        shell('<section class="page"><div class="wrap partner-feed-wrap"><div class="heading"><div><h1>Партнёрские ленты</h1><p class="muted">Управляйте разрешёнными источниками и загрузкой объявлений.</p></div><div class="filter-actions"><a class="btn ghost" href="/moderation">Продавцы</a><a class="btn ghost" href="/moderation/properties">Дубли объектов</a><button class="btn ghost" id="feedModeratorLogout" type="button">Завершить сессию</button></div></div>' +
+          '<div class="panel feed-create"><h2>Подключить партнёра</h2><p class="feed-hint">Сначала вручную проверьте договор и права на передачу, обработку и показ объявлений. Номер основания лишь фиксируется в журнале и сам по себе не подтверждает права.</p><form id="partnerFeedCreate"><div class="feed-create-grid">' +
+          '<label class="filter-field">Название ленты<input name="name" minlength="3" maxlength="120" required placeholder="Например, Агентство Альфа — Уфа"></label><label class="filter-field">Партнёр<input name="partner_name" minlength="2" maxlength="160" required placeholder="Название партнёра"></label><label class="filter-field">Номер договора / ссылка на основание<input name="authorization_reference" minlength="8" maxlength="300" required placeholder="contract-2026-001"></label></div>' +
+          '<div class="filter-field">Разрешённые источники</div><div class="feed-sources">'+options+'</div><button class="btn" type="submit">Зарегистрировать ленту</button><span class="merge-status" id="feedCreateStatus" aria-live="polite"></span></form></div>' +
+          '<div class="heading"><div><h2>Зарегистрированные ленты</h2><p class="muted">Каждая партия проходит проверку и получает отдельную запись в истории.</p></div><span class="muted">'+esc(data.total||0)+' шт.</span></div><div class="feed-list">'+(cards||'<div class="empty"><b>Партнёрских лент пока нет</b><p class="muted">Создайте запись выше после проверки прав и получения согласованного формата данных.</p></div>')+'</div></div></section>');
+        document.getElementById("feedModeratorLogout").onclick=async()=>{try{await api("/api/v1/moderation/session",{method:"DELETE"})}catch(e){}showLogin("")};
+        document.getElementById("partnerFeedCreate").onsubmit=async(e)=>{
+          e.preventDefault();const form=e.target;const values=new FormData(form);const payload=Object.fromEntries(values.entries());payload.source_keys=values.getAll("source_keys");
+          const status=document.getElementById("feedCreateStatus");if(!payload.source_keys.length){status.textContent="Выберите хотя бы один источник.";return}
+          const button=form.querySelector('button[type="submit"]');button.disabled=true;status.textContent="Сохраняем…";
+          try{await api("/api/v1/moderation/feeds",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});await loadFeeds()}
+          catch(error){status.textContent=error.message;button.disabled=false}
+        };
+        document.querySelectorAll(".feed-toggle").forEach(button=>button.onclick=async()=>{
+          const feedId=button.closest(".feed-card").dataset.feedId;button.disabled=true;
+          try{await api("/api/v1/moderation/feeds/"+encodeURIComponent(feedId),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({is_active:button.dataset.active!=="true"})});await loadFeeds()}
+          catch(error){window.alert(error.message);button.disabled=false}
+        });
+        document.querySelectorAll(".feed-import").forEach(form=>form.onsubmit=async(e)=>{
+          e.preventDefault();const field=form.elements.namedItem("payload");const out=form.querySelector(".feed-run-result");const button=form.querySelector('button[type="submit"]');let parsed;
+          try{parsed=JSON.parse(field.value.trim());if(Array.isArray(parsed))parsed={items:parsed};if(!parsed||!Array.isArray(parsed.items)||parsed.items.length<1||parsed.items.length>100)throw new Error("Нужен массив items от 1 до 100 объявлений.")}
+          catch(error){out.textContent=error instanceof SyntaxError?"Некорректный JSON.":error.message;return}
+          button.disabled=true;out.textContent="Проверяем и загружаем партию…";
+          try{const result=await api("/api/v1/moderation/feeds/"+encodeURIComponent(form.dataset.feedId)+"/runs",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items:parsed.items})});out.innerHTML=summary(result.run)+errors(result.run.errors);await loadFeeds()}
+          catch(error){out.textContent=error.message;button.disabled=false}
+        });
+        document.querySelectorAll(".feed-history-button").forEach(button=>button.onclick=async()=>{
+          const card=button.closest(".feed-card");const box=card.querySelector(".feed-history");if(!box.classList.contains("hidden")){box.classList.add("hidden");return}
+          button.disabled=true;
+          try{const result=await api("/api/v1/moderation/feeds/"+encodeURIComponent(card.dataset.feedId)+"/runs?limit=20");box.innerHTML=result.items.map(r=>'<div class="feed-history-row"><b>'+esc(statusLabels[r.status]||r.status)+'</b> · '+esc(dateText(r.started_at))+summary(r)+errors(r.errors)+'</div>').join("")||'<p class="muted">Запусков пока нет.</p>';box.classList.remove("hidden")}
+          catch(error){box.textContent=error.message;box.classList.remove("hidden")}finally{button.disabled=false}
+        });
+      } catch(error) {if(error.status===401)showLogin("Сессия истекла. Войдите снова.");else showLogin(error.message)}
+    }
+    try{await api("/api/v1/moderation/session");await loadFeeds()}catch(error){showLogin(error.status===401?"":error.message)}
+  }
+
   async function nav() {
     try {
       await api("/api/v1/account/me");
@@ -703,6 +773,7 @@
   else if (path === "/dashboard") dashboard();
   else if (path === "/moderation") moderation();
   else if (path === "/moderation/properties") propertyModeration();
+  else if (path === "/moderation/feeds") partnerFeeds();
   else if (path.indexOf("/listing/") === 0) detail(path.split("/").pop());
   else catalog();
 })();

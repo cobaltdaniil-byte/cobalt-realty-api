@@ -638,8 +638,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.13" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.13")
+    assert "/static/product.js?v=0.3.15" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.15")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -1099,9 +1099,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.13" in page.text
+    assert "product.js?v=0.3.15" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.13")
+    bundle = client.get("/static/product.js?v=0.3.15")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1230,3 +1230,17 @@ def test_partner_feed_rejects_duplicate_source_keys_and_short_rights_reference(m
         "authorization_reference": "short",
     })
     assert missing_rights.status_code == 422
+
+
+
+def test_partner_feed_moderation_browser_screen_is_routed_and_served():
+    page = client.get("/moderation/feeds")
+    assert page.status_code == 200
+    assert "Партнёрские ленты" in page.text
+    assert "product.js?v=0.3.15" in page.text
+
+    bundle = client.get("/static/product.js?v=0.3.15")
+    assert bundle.status_code == 200
+    assert "async function partnerFeeds()" in bundle.text
+    assert "/api/v1/moderation/feeds" in bundle.text
+    assert "/api/v1/moderation/feeds/" in bundle.text

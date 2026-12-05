@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.14-dev — authorized partner-feed registry and audited JSON ingestion; CI/Render verification pending; no partner connected  
+**Checkpoint:** 0.3.15-dev — partner-feed management browser UI; partner-feed API 63 tests pass and Render migration 0008 is live; UI verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -73,6 +73,14 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - This update adds no database migration and no records. No synthetic listings were added.
 
 
+## Partner-feed management browser UI — 0.3.15-dev
+
+- Added `/moderation/feeds` under the existing 8-hour moderator session. Administrators can register a partner, record an authorization reference, select permitted source keys, and enable/disable feeds.
+- Each feed card shows latest status, timestamps, created/updated/rejected counts and the last bounded errors. The page exposes up to 20 historical runs per feed.
+- Added a bounded JSON batch editor supporting either an array or an `{ "items": [...] }` object. The UI rejects invalid JSON and batches outside 1–100 items before sending them to the protected endpoint.
+- The screen explicitly warns that the authorization reference is recorded metadata, not proof of legal rights; the administrator must verify permission to transmit, process and display source data.
+- Added browser route/static-bundle regression coverage and cache-busted the script at `/static/product.js?v=0.3.15`. CI and Render verification remain pending for this UI commit.
+
 ## Authorized partner feed registry — 0.3.14-dev
 
 - Added an administrator-only partner feed registry. A feed records the partner name, source keys it may submit, an authorization/contract reference, active state and latest run/success/error status.
@@ -82,7 +90,9 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Alembic migration `20261205_0008` creates `partner_feeds` and `partner_feed_ingestion_runs`.
 - This is a partner-supplied JSON transport, not a portal crawler. No partner feed has been connected and no external listing has been imported through this feature. XML/YML parsing, source adapters and scheduling remain separate tasks.
 - Initial CI run 47511646753 exposed SQLite's ASCII-only `lower()` behavior for Cyrillic feed names (62 passed, 1 failed). The duplicate-name check now uses Python Unicode `casefold()` consistently, and the regression test checks differently cased Cyrillic names.
-- Added regression coverage for authorization, duplicate registration, source allow-listing, idempotent updates, run history, deactivation and migration tables. CI/Render status must be recorded after this fix is pushed.
+- GitHub Actions run 47511732017 for commit `63ea2115ad067b7018833823cc81d7db26ea5ead` passed: **63 passed, 5 warnings**.
+- Render deployment `dep-dc9uqve7bikc739872k0` for the same commit reached **live** at 2026-12-05 10:55:52 UTC. Startup logs confirmed PostgreSQL migration `20261205_0007 -> 20261205_0008`; both Avito startup flags remained disabled.
+- Partner-feed browser management interface is being added in 0.3.15-dev.
 
 ## Duplicate-property moderation browser UI — 0.3.13-dev
 
@@ -232,7 +242,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 ## Not implemented yet
 
 - Full production security review and abuse protections before opening public registration widely.
-- Source-specific XML/YML parsers, approved external source adapters, polling/scheduling, price/status monitoring and detail enrichment. The 0.3.14 JSON partner-feed transport is implemented but no partner is connected.
+- Source-specific XML/YML parsers, approved external source adapters, polling/scheduling, price/status monitoring and detail enrichment. The JSON intake and admin UI are implemented, but no partner is connected.
 - Email verification and password reset (requires an approved transactional email provider).
 - Durable production database, backups, VPS migration and production domain.
 - API usage quotas, billing/subscriptions and usage analytics.
@@ -243,7 +253,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 2. Catalogue search, account-owned saved searches, listing detail gallery and seller-review badges are implemented. Remaining catalogue work: map and richer location presentation.
 3. Seller moderation workspace is implemented. Duplicate-property matching, manual merge API and audit storage are implemented in 0.3.12-dev; browser controls remain.
 3a. Customer sign-in now has a persistent failed-attempt limit; email verification and password reset remain blocked on selecting a transactional email provider.
-4. Partner-feed JSON intake is implemented in 0.3.14-dev; next add parsers for agreed partner feed formats and validate an actual authorized partner connection. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
+4. Partner-feed JSON intake and its administrator UI are implemented in 0.3.14/0.3.15; next validate an actual authorized partner connection and add parsers for agreed partner feed formats. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
 5. Add API usage analytics, quotas and account-level access controls.
 6. Plan migration from temporary Render Free PostgreSQL to an approved durable database. Do not upgrade to paid Render without explicit approval.
 

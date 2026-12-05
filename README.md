@@ -102,6 +102,8 @@ The administrator can register a partner feed after recording the contractual/pe
 
 All routes require the existing administrator browser session. Each run records created/updated/rejected counts and bounded error details; each listing uses the existing idempotent source/source-listing-ID key and price history. Items from sources not approved on that feed are rejected. This is a partner-supplied JSON ingestion interface, not a crawler or an automatic connection to Avito/Cian/Domclick/Yandex/Youla. Do not register a source until the partner's right to transmit and Cobalt's right to process/display the data have been verified.
 
+The administrator interface for this workflow is available at `/moderation/feeds`. It can register and pause feeds, accept a pasted normalized JSON batch, and show each feed's recent ingestion history. The authorization reference is an audit field only; a person must verify the underlying permission documents before enabling a feed.
+
 ## Database and deployment
 
 The app uses PostgreSQL through `DATABASE_URL` and SQLite for local development. Alembic migrations run on startup. Render currently hosts the test service in Frankfurt, connected to a temporary Free PostgreSQL database. That free database expires on **2027-01-04** and has no built-in backups; it is not permanent production storage. No paid resources have been added.

@@ -191,7 +191,7 @@ Each adapter should:
 ## Current implementation state (updated 5 Dec 2026)
 
 - Existing Cobalt database, listing models, price history, idempotent batch ingest, public catalogue, customer read API and seller/property moderation are implemented.
-- **Partner-feed registry and audited normalized JSON batch ingestion are implemented in checkpoint 0.3.14.** An administrator must record the authorization reference and explicitly allow each source key before the feed can submit records. Each run stores counts and bounded error details; unauthorized source keys are rejected.
+- **Partner-feed registry, audited normalized JSON batch ingestion and administrator UI are implemented in checkpoints 0.3.14–0.3.15.** At `/moderation/feeds`, an administrator records the partner/authorization reference, explicitly allows source keys, enables/disables a feed and submits a bounded batch. Each run stores counts and bounded error details; unauthorized source keys are rejected.
 - This is an ingestion transport/API for inventory a partner is permitted to transmit. It does not crawl portals and does not establish that Cobalt has a legal basis merely because a feed was registered.
 - No partner feed has been registered or connected yet; no live portal data has been imported through it.
 - No source-specific XML/YML parser, external pull adapter or scheduled ingestion worker is implemented yet.
