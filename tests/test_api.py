@@ -729,8 +729,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.18" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.18")
+    assert "/static/product.js?v=0.3.19" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.19")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -740,6 +740,10 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert "История цены" in browser_bundle.text
     assert "Собственник подтверждён" in browser_bundle.text
     assert "photo-count-badge" in browser_bundle.text
+    assert "function locationMap(property)" in browser_bundle.text
+    assert "openstreetmap.org/export/embed.html" in browser_bundle.text
+    assert "Положение округлено до примерной области" in browser_bundle.text
+    assert "Источник не передал координаты" in browser_bundle.text
     assert "activeFilters = readForm()" in browser_bundle.text
     assert 'name="district"' in browser_bundle.text
     assert 'name="min_area"' in browser_bundle.text
@@ -828,6 +832,8 @@ def test_listing_detail_api_exposes_photo_gallery_seller_review_and_price_histor
             "https://img.example.test/2.jpg",
             "https://img.example.test/3.jpg",
         ],
+        latitude=54.7355,
+        longitude=55.9587,
     )
     created = create_listing(payload)
     assert created.status_code == 200, created.text
@@ -837,6 +843,8 @@ def test_listing_detail_api_exposes_photo_gallery_seller_review_and_price_histor
     assert detail.status_code == 200, detail.text
     data = detail.json()
     assert data["photos"] == payload["photos"]
+    assert data["property"]["latitude"] == 54.7355
+    assert data["property"]["longitude"] == 55.9587
     assert data["seller"]["seller_type"] == "private_owner"
     assert data["seller"]["needs_review"] is False
     assert data["seller"]["display_name"] == "Иван"
@@ -1190,9 +1198,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.18" in page.text
+    assert "product.js?v=0.3.19" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.18")
+    bundle = client.get("/static/product.js?v=0.3.19")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1328,9 +1336,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.18" in page.text
+    assert "product.js?v=0.3.19" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.18")
+    bundle = client.get("/static/product.js?v=0.3.19")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -1475,9 +1483,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.18" in page.text
+    assert "product.js?v=0.3.19" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.18")
+    bundle = client.get("/static/product.js?v=0.3.19")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -1570,9 +1578,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.18" in page.text
+    assert "product.js?v=0.3.19" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.18")
+    bundle = client.get("/static/product.js?v=0.3.19")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text

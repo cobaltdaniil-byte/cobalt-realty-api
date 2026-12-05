@@ -479,6 +479,14 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 .load-more-wrap{text-align:center;padding:24px 0}.saved-search{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 0;border-bottom:1px solid var(--line)}
 .saved-search:last-child{border-bottom:0}.saved-actions .btn{font-size:13px;padding:8px 12px}
 .detail-panel{max-width:none}.detail-gallery{display:grid;gap:10px}.gallery-main{position:relative}
+.location-card{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:13px;background:#fbfcfe}
+.location-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.location-heading h3{margin:0;font-size:16px}.location-heading p{margin:4px 0 0;font-size:13px}
+.location-approx{flex:0 0 auto;padding:4px 8px;border-radius:20px;background:#eef2f8;color:#526078;font-size:11px;font-weight:700}
+.location-map{display:block;width:100%;height:310px;border:0;border-radius:10px;background:#e6ecf4}
+.location-footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding-top:10px;font-size:11px;color:var(--muted)}
+.location-footer a{color:var(--blue);font-weight:650}
+@media(max-width:580px){.location-map{height:240px}.location-card{padding:13px}.location-footer{gap:7px 11px}}
 .detailphoto{display:block;width:100%;height:440px;object-fit:cover;background:#e6ecf4;border-radius:14px}
 .photo-counter{position:absolute;right:13px;bottom:13px;padding:5px 10px;border-radius:20px;background:rgba(16,28,54,.78);color:#fff;font-size:12px}
 .card-badges{position:absolute;left:11px;right:11px;top:11px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
@@ -544,7 +552,7 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.18"></script></body></html>"""
+<script src="/static/product.js?v=0.3.19"></script></body></html>"""
 
 
 def register_web_routes(app: FastAPI) -> None:

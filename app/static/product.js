@@ -53,7 +53,8 @@
         esc(sellerLabels[sellerType] || sellerLabels.unknown) + '</span>',
       photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : ""
     ].filter(Boolean).join("");
-    const address = [p.city, p.district].filter(Boolean).join(", ") || "Местоположение уточняется";
+    const streetAddress = [p.street, p.house_number].filter(Boolean).join(", ");
+    const address = [p.city || p.region, p.district, streetAddress].filter(Boolean).join(", ") || "Местоположение уточняется";
     const details = [
       p.area_total_m2 ? p.area_total_m2 + " м²" : "",
       p.rooms ? p.rooms + " комн." : "",
@@ -67,6 +68,51 @@
       '<div class="spec">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") +
       (details ? " · " + details : "") + '</div></div></a>';
   }
+  function locationMap(property) {
+    const rawLat = property && property.latitude;
+    const rawLon = property && property.longitude;
+    const latitude = Number(rawLat);
+    const longitude = Number(rawLon);
+    const hasCoordinates = rawLat !== null && rawLat !== undefined && String(rawLat).trim() !== "" &&
+      rawLon !== null && rawLon !== undefined && String(rawLon).trim() !== "" &&
+      Number.isFinite(latitude) && Number.isFinite(longitude) &&
+      latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180;
+    const address = [property && (property.city || property.region), property && property.district,
+      [property && property.street, property && property.house_number].filter(Boolean).join(", ")]
+      .filter(Boolean).join(", ");
+    if (!hasCoordinates) {
+      return '<section class="location-card"><h3>Местоположение</h3>' +
+        (address ? '<p class="muted">' + esc(address) + '</p>' : '') +
+        '<p class="muted">Источник не передал координаты. Мы не определяем точку по одному только тексту адреса.</p></section>';
+    }
+
+    // Round the public marker to an approximate area rather than exposing exact
+    // source coordinates for a residential property.
+    const mapLat = Number(latitude.toFixed(3));
+    const mapLon = Number(longitude.toFixed(3));
+    const delta = 0.008;
+    const bbox = [
+      (mapLon - delta).toFixed(5),
+      (mapLat - delta).toFixed(5),
+      (mapLon + delta).toFixed(5),
+      (mapLat + delta).toFixed(5)
+    ].join(",");
+    const marker = mapLat.toFixed(3) + "," + mapLon.toFixed(3);
+    const embedUrl = "https://www.openstreetmap.org/export/embed.html?bbox=" +
+      encodeURIComponent(bbox) + "&layer=mapnik&marker=" + encodeURIComponent(marker);
+    const mapUrl = "https://www.openstreetmap.org/#map=15/" + marker;
+
+    return '<section class="location-card"><div class="location-heading"><div><h3>Местоположение</h3>' +
+      '<p class="muted">' + esc(address || "Расположение по координатам источника") + '</p></div>' +
+      '<span class="location-approx">Примерно</span></div>' +
+      '<iframe class="location-map" title="Примерное расположение объекта на карте" loading="lazy" src="' +
+      esc(embedUrl) + '"></iframe>' +
+      '<div class="location-footer"><span>Положение округлено до примерной области</span>' +
+      '<a href="' + esc(mapUrl) + '" target="_blank" rel="noopener noreferrer">Открыть карту</a>' +
+      '<a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Сообщить об ошибке</a>' +
+      '<span>© OpenStreetMap contributors</span></div></section>';
+  }
+
   function shell(content) { root.innerHTML = content; }
   async function catalog() {
     shell(
@@ -306,6 +352,7 @@
       const detailsHtml = '<div class="detailfacts">' + facts.map((fact) =>
         '<div class="fact"><small>' + esc(fact[0]) + '</small><b>' + esc(fact[1]) + '</b></div>'
       ).join("") + '</div>';
+      const locationHtml = locationMap(p);
       shell('<section class="page"><div class="wrap"><p><a href="/">← В каталог</a></p>' +
         '<div class="panel detail-panel"><div class="detailgrid"><div>' +
         photoGallery +
@@ -313,7 +360,7 @@
         '</div><div><div class="muted">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") + '</div>' +
         '<h1>' + money(item.price, item.currency) + '</h1><h2 class="listing-detail-title">' + esc(titleOf(item)) + '</h2>' +
         '<p class="muted">' + esc([p.city, p.district, p.street, p.house_number].filter(Boolean).join(", ")) + '</p>' +
-        detailsHtml + sellerHtml + historyHtml +
+        detailsHtml + locationHtml + sellerHtml + historyHtml +
         (source ? '<p style="margin-top:20px"><a class="btn" target="_blank" rel="noopener noreferrer" href="' + esc(source) + '">Открыть источник</a></p>' : "") +
         '<p class="notice">Контактные данные находятся на исходной площадке. Источник: ' + esc(item.source) + '</p>' +
         '<p class="notice">Информация о продавце отображается по данным классификации; неподтверждённый статус не означает, что продавец является собственником.</p>' +

@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.25-dev — YRL preview invalidates when file/source changes; CI/Render verification pending; no partner connected  
+**Checkpoint:** 0.3.26-dev — approximate OpenStreetMap location on listing details; CI/Render verification pending; 0.3.25 YRL preview CI passed (83 tests); no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -83,6 +83,16 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Added parser tests for missing address/coordinates, partial coordinate pairs, missing creation date and missing seller phone. CI/Render verification pending.
 - Source: Yandex official residential YRL specification, sections “Расположение” and “Информация о продавце или арендодателе”: https://yandex.ru/support/realty/ru/feed/requirements-sale-housing.
 
+
+## Approximate listing location map — 0.3.26-dev
+
+- Listing detail pages embed an OpenStreetMap view only when the persisted property record contains a valid latitude/longitude pair.
+- The public marker is rounded to three decimal places to show an approximate area rather than expose the exact source coordinates of a residential property.
+- If coordinates are missing or invalid, the page explains that the source did not supply them; it does not geocode a text address or invent a pin.
+- Catalogue cards now show structured street and house number when those fields are present.
+- The map includes OpenStreetMap attribution, a link to open the view on OpenStreetMap, and a map-issue link.
+- Static bundle cache version advanced to 0.3.19. CI/Render verification pending.
+
 ## Non-destructive YRL preview — 0.3.24-dev
 
 - Added moderator-protected `POST /api/v1/moderation/feeds/{feed_id}/runs/yrl/preview`. It validates the active feed, allowed source key and partner XML, then returns valid/rejected counts and up to 10 sample rows.
@@ -91,7 +101,7 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Added API regressions for moderator session, source allow-list, malformed XML and the no-side-effects guarantee, plus browser test for both preview and confirmation controls. CI/Render verification pending.
 - No partner has been connected and no external listings have been collected.
 - A preview cannot be confirmed after the selected file or source changes. The UI removes the old confirmation action and checks that the original file and source are still selected immediately before import.
-- Regression assertions cover the confirmation action and stale-preview invalidation. CI/Render verification pending.
+- Regression assertions cover the confirmation action and stale-preview invalidation. GitHub Actions run 47515628802 for commit `0900607882de4914d672ac4cd9fbd7edc360b57a` completed successfully: **83 passed, 5 warnings**. Render deployment verification remains pending.
 
 ## YRL address and cadastral identity — 0.3.19-dev
 
@@ -317,7 +327,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 ## Product roadmap
 
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
-2. Catalogue search, account-owned saved searches, listing detail gallery and seller-review badges are implemented. Remaining catalogue work: map and richer location presentation.
+2. Catalogue search, account-owned saved searches, listing detail gallery and seller-review badges are implemented. Approximate coordinate-based map and structured location details are in progress in 0.3.26; only source-provided coordinates may be used, with no geocoding of missing addresses.
 3. Seller moderation workspace, duplicate-property matching, manual merge API, audit storage and browser controls are implemented. The candidate queue deliberately requires a complete structured address.
 3a. Customer sign-in now has a persistent failed-attempt limit; email verification and password reset remain blocked on selecting a transactional email provider.
 4. Partner-feed registry/admin UI, JSON batch import, YRL/XML parser and protected file-upload UI are implemented in 0.3.14–0.3.18. YRL address/cadastral normalization, required-field validation, room-area fallback and city-qualified property identity are verified in 0.3.19–0.3.23. Next validate one genuinely authorized partner file end to end; do not activate any source without documented rights and a real partner-supplied file. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
