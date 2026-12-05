@@ -371,7 +371,7 @@ def _html_to_text(value: str) -> str:
 def parse_search_rss(xml_text: str) -> list[AvitoCard]:
     """Parse ordinary RSS 2.0 or Atom search-feed entries without inventing fields."""
     try:
-        root = ET.fromstring(xml_text)
+        root = ET.fromstring(xml_text.lstrip())
     except ET.ParseError as exc:
         raise AvitoSourceError("invalid_feed", f"Avito response is not valid RSS/XML: {exc}") from exc
 
