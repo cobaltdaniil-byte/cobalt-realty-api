@@ -33,23 +33,51 @@ def _clean(value: str | None) -> str:
 
 
 def _canonical_property_key(payload: ListingCreateRequest) -> str | None:
-    """Conservative cross-source key; no address/coordinates means no automatic merge."""
-    address = ""
-    if payload.street and payload.house_number:
-        address = f"{payload.street} {payload.house_number}"
-    elif payload.address_raw and re.search(r"\d", payload.address_raw):
-        address = payload.address_raw
+    """Create a key only when the input identifies one physical unit with enough certainty."""
+    property_type = payload.property_type.value
 
-    if address:
-        location = _clean("|".join((payload.country_code, payload.region or "", payload.city or "", address)))
-    elif payload.latitude is not None and payload.longitude is not None:
-        location = f"{payload.country_code}|{payload.latitude:.5f}|{payload.longitude:.5f}"
+    # Address + floor + area is not enough to distinguish apartments in one building.
+    unit_number = payload.unit_number
+    if not unit_number and payload.address_raw:
+        match = re.search(
+            r"(?:\bкв(?:артира)?\.?|\bпом(?:ещение)?\.?|\bоф(?:ис)?\.?|\bunit|\bsuite)\s*(?:№|#)?\s*([A-Za-zА-Яа-я0-9/-]+)",
+            payload.address_raw,
+            flags=re.IGNORECASE,
+        )
+        if match:
+            unit_number = match.group(1)
+
+    if property_type == "land":
+        if not payload.cadastral_number:
+            return None
+        location = f"{payload.country_code}|cad:{_clean(payload.cadastral_number)}"
+    elif property_type in ("apartment", "commercial"):
+        if not unit_number:
+            return None
+        address = " ".join(
+            value for value in (payload.region, payload.city, payload.street, payload.house_number) if value
+        )
+        if not address and payload.latitude is not None and payload.longitude is not None:
+            address = f"{payload.latitude:.5f}|{payload.longitude:.5f}"
+        if not address:
+            return None
+        location = f"{payload.country_code}|{_clean(address)}|unit:{_clean(unit_number)}"
     else:
-        return None
+        address = ""
+        if payload.street and payload.house_number:
+            address = f"{payload.street} {payload.house_number}"
+        elif payload.address_raw and re.search(r"\d", payload.address_raw):
+            address = payload.address_raw
 
-    # Physical-property fields reduce accidental merges of different units in one building.
+        if address:
+            location = _clean("|".join((payload.country_code, payload.region or "", payload.city or "", address)))
+        elif payload.latitude is not None and payload.longitude is not None:
+            location = f"{payload.country_code}|{payload.latitude:.5f}|{payload.longitude:.5f}"
+        else:
+            return None
+
     details = "|".join((
-        payload.property_type.value,
+        property_type,
         location,
         str(round(payload.area_total_m2, 1)) if payload.area_total_m2 is not None else "",
         str(payload.rooms) if payload.rooms is not None else "",
@@ -88,7 +116,7 @@ def _upsert_property(
         property_obj.canonical_key = key
 
     for field in (
-        "region", "city", "district", "street", "house_number", "address_raw",
+        "region", "city", "district", "street", "house_number", "unit_number", "cadastral_number", "address_raw",
         "latitude", "longitude", "area_total_m2", "area_living_m2", "area_kitchen_m2",
         "land_area_sotka", "rooms", "floor", "floors_total", "year_built",
     ):
@@ -282,6 +310,8 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
             "district": property_obj.district,
             "street": property_obj.street,
             "house_number": property_obj.house_number,
+            "unit_number": property_obj.unit_number,
+            "cadastral_number": property_obj.cadastral_number,
             "address_raw": property_obj.address_raw,
             "latitude": property_obj.latitude,
             "longitude": property_obj.longitude,

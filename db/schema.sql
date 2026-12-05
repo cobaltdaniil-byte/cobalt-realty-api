@@ -33,6 +33,8 @@ CREATE TABLE property_objects (
     district VARCHAR(160),
     street VARCHAR(200),
     house_number VARCHAR(40),
+    unit_number VARCHAR(40),
+    cadastral_number VARCHAR(80),
     address_raw TEXT,
     latitude DOUBLE PRECISION CHECK (latitude BETWEEN -90 AND 90),
     longitude DOUBLE PRECISION CHECK (longitude BETWEEN -180 AND 180),

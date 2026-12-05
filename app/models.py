@@ -70,6 +70,8 @@ class PropertyObject(Base):
     district: Mapped[str | None] = mapped_column(String(160))
     street: Mapped[str | None] = mapped_column(String(200))
     house_number: Mapped[str | None] = mapped_column(String(40))
+    unit_number: Mapped[str | None] = mapped_column(String(40))
+    cadastral_number: Mapped[str | None] = mapped_column(String(80))
     address_raw: Mapped[str | None] = mapped_column(Text)
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)

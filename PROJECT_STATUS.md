@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.2.0 — persistent listings and owner-only search  
+**Checkpoint:** 0.2.1 — safer cross-source property matching  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -25,7 +25,7 @@
 - Price history records the initial observation and only appends a row when price or currency actually changes.
 - Seller activity in the rolling 30-day window is computed from distinct linked property records, not raw listing rows; activity snapshots and classification evidence are retained.
 - Seller classes: `private_owner`, `agent`, `agency`, `developer`, `unknown`; conflict and review flags are preserved.
-- Conservative cross-source canonical key when sufficient address or coordinate data is available. Ads without sufficient location data are not automatically merged.
+- Conservative cross-source canonical key: houses use address/coordinates and property details; apartments and commercial units require a unit number; land plots require cadastral number. Ambiguous ads remain separate rather than being auto-merged.
 - Listing writes are protected by `X-API-Key`; they return 503 until the `API_WRITE_KEY` secret is configured. Reads and health checks remain available.
 - Existing `dom.cobaltinc.ru` website and Android app remain untouched.
 
@@ -42,7 +42,7 @@
 - Public URL: https://cobalt-realty-api-test-4i30.onrender.com
 - Region/plan: Frankfurt / Free
 - Previously verified deployment: commit `d99ebf90850b9f76c8f27789c8b13aeed26ecca9`, build and deploy succeeded.
-- The 0.2.0 code has passed CI; its new Render deployment still needs to finish and be verified.
+- Render reports the 0.2.0 API deployment as live and internal health checks return HTTP 200.
 - No Render PostgreSQL database has been provisioned. Without `DATABASE_URL`, the service uses its local SQLite file; the Render free service filesystem is not a durable data store.
 - Write endpoints remain disabled on Render until `API_WRITE_KEY` is configured.
 

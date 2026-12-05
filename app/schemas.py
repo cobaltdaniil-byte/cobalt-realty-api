@@ -112,6 +112,8 @@ class ListingValidateRequest(BaseModel):
     district: str | None = None
     street: str | None = None
     house_number: str | None = None
+    unit_number: str | None = Field(default=None, max_length=40)
+    cadastral_number: str | None = Field(default=None, max_length=80)
     address_raw: str | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
@@ -184,6 +186,8 @@ class PropertySummary(BaseModel):
     district: str | None = None
     street: str | None = None
     house_number: str | None = None
+    unit_number: str | None = None
+    cadastral_number: str | None = None
     address_raw: str | None = None
     latitude: float | None = None
     longitude: float | None = None

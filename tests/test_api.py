@@ -54,6 +54,7 @@ def listing_payload(**overrides):
         "city": "Уфа",
         "street": "Ленина",
         "house_number": "10",
+        "unit_number": "17",
         "area_total_m2": 45,
         "rooms": 2,
         "floor": 3,
@@ -289,3 +290,64 @@ def test_eighteen_distinct_objects_move_conflicted_owner_out_of_owner_filter(mon
     assert last["seller"]["needs_review"] is True
     results = client.get("/api/v1/listings", params={"private_owner_only": "true"})
     assert results.json()["total"] == 0
+
+
+def test_apartments_same_building_are_not_merged_without_same_unit_number(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    first = client.post(
+        "/api/v1/listings",
+        json=listing_payload(unit_number="17"),
+        headers={"X-API-Key": "test-write-key"},
+    )
+    second = client.post(
+        "/api/v1/listings",
+        json=listing_payload(source="cian", source_listing_id="cian-flat-18", unit_number="18"),
+        headers={"X-API-Key": "test-write-key"},
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["property"]["id"] != second.json()["property"]["id"]
+
+
+def test_apartments_without_unit_number_are_not_automatically_deduplicated(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    first_payload = listing_payload()
+    first_payload.pop("unit_number")
+    second_payload = listing_payload(source="cian", source_listing_id="cian-no-unit")
+    second_payload.pop("unit_number")
+    first = client.post(
+        "/api/v1/listings", json=first_payload, headers={"X-API-Key": "test-write-key"}
+    )
+    second = client.post(
+        "/api/v1/listings", json=second_payload, headers={"X-API-Key": "test-write-key"}
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["property"]["id"] != second.json()["property"]["id"]
+
+
+def test_land_deduplication_uses_cadastral_number(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    base = {
+        "property_type": "land",
+        "deal_type": "sale",
+        "price": 2500000,
+        "region": "Башкортостан",
+        "city": "Уфа",
+        "land_area_sotka": 8,
+        "source": "avito",
+        "source_listing_id": "land-avito-1",
+        "cadastral_number": "02:55:010101:123",
+        "seller": {"source_account_id": "land-owner-1", "source_seller_label": "Собственник"},
+    }
+    second = dict(base, source="cian", source_listing_id="land-cian-1")
+    first = client.post("/api/v1/listings", json=base, headers={"X-API-Key": "test-write-key"})
+    second_response = client.post("/api/v1/listings", json=second, headers={"X-API-Key": "test-write-key"})
+    assert first.status_code == 200, first.text
+    assert second_response.status_code == 200, second_response.text
+    assert first.json()["property"]["id"] == second_response.json()["property"]["id"]
+
+    third = dict(second, source_listing_id="land-cian-2", cadastral_number="02:55:010101:124")
+    different = client.post("/api/v1/listings", json=third, headers={"X-API-Key": "test-write-key"})
+    assert different.status_code == 200, different.text
+    assert different.json()["property"]["id"] != first.json()["property"]["id"]
