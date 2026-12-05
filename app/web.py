@@ -308,7 +308,7 @@ def register_web_routes(app: FastAPI) -> None:
         record = DeveloperAPIKey(
             user_id=user.id,
             name=payload.name.strip(),
-            key_prefix=raw[:16],
+            key_prefix=raw[:24],
             key_hash=_token_hash(raw),
         )
         db.add(record)
