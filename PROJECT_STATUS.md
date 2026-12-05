@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.2.3 — audited manual seller review (CI green; Render rollout pending)  
+**Checkpoint:** 0.2.3 — audited manual seller review (CI green; Render live)  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -35,8 +35,8 @@
 
 ## Verified CI
 
-- Latest workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47494367780
-- Tested commit: `33a456c378c72f072685ff6640501599875778c8`
+- Latest workflow run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47494515310
+- Application code commit: `33a456c378c72f072685ff6640501599875778c8`; checkpoint-only follow-up: `8e9e55fc1a11b75d20cb034ec01653c6773ee5ba`.
 - Result: **32 passed**, 5 dependency/configuration deprecation warnings. No test failures.
 - Earlier migration-only run: https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47493832714 — 29 passed.
 
@@ -45,9 +45,10 @@
 - Service: `cobalt-realty-api-test-4i30`, Frankfurt / Free.
 - URL: https://cobalt-realty-api-test-4i30.onrender.com
 - Dashboard: https://dashboard.render.com/web/srv-dc9rfvek1f9s73ft5dmg
-- Last confirmed live app version: `0.2.2`; its deploy includes Alembic upgrades `20261205_0001` and `20261205_0002`.
-- Code commit `33a456c378c72f072685ff6640501599875778c8` contains seller review and passed all 32 tests.
-- Render deployment for that code commit is currently reported as `build_in_progress`; do not call 0.2.3 live until a final successful deploy event and health checks are confirmed.
+- Live application version: `0.2.3`, code commit `33a456c378c72f072685ff6640501599875778c8`.
+- Render deployment `dep-dc9rr8q9lscs739tle60` finished with status `live`.
+- Startup logs explicitly confirm Alembic upgrades `20261205_0001`, `20261205_0002` and `20261205_0003`; the third migration adds persistent manual seller-review fields.
+- Render reports the service as live and emits `Your service is live`; internal startup/health checks passed.
 - Render internal health-check requests returned HTTP 200 after startup.
 - No PostgreSQL database has been provisioned; neither `API_WRITE_KEY` nor `API_ADMIN_KEY` has been configured. Write and admin endpoints remain disabled until these secrets are set.
 - Without `DATABASE_URL`, the test service uses its local SQLite fallback. Do not store important listings there; this is not durable production storage.
