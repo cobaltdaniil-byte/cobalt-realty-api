@@ -23,7 +23,7 @@ The ingestion API uses a conservative canonical key when it has a street + house
 
 Seller types: `private_owner`, `agent`, `agency`, `developer`, `unknown`.
 
-Classification evidence, confidence, classifier version, review state and reasons are stored with the seller. Account activity is computed from distinct canonical property records over the last 30 days, not raw listing-row count. A source label claiming "owner" is not sufficient when conflicting professional signals exist.
+Classification evidence, confidence, classifier version, review state and reasons are stored with the seller. A rolling 30-day activity snapshot is also retained after each ingestion. Account activity is computed from distinct canonical property records over the last 30 days, not raw listing-row count. A source label claiming "owner" is not sufficient when conflicting professional signals exist.
 
 The `private_owner_only` search filter includes only records where the server-side result is `private_owner` and `needs_review=false`. Unknown, agents, agencies, developers and conflicted accounts are excluded.
 
