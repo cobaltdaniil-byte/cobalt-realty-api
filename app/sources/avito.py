@@ -100,7 +100,9 @@ class _CardHTMLParser(HTMLParser):
                 "photos": [],
             }
             self.root_tag = tag
-            self.stack = []
+            # Keep the outer card as a sentinel so nested <div> elements do not
+            # prematurely finish the card when they close.
+            self.stack = [(tag, None)]
             return
 
         if self.card is None:
@@ -143,7 +145,7 @@ class _CardHTMLParser(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if self.card is None:
             return
-        if tag == self.root_tag and not self.stack:
+        if tag == self.root_tag and len(self.stack) == 1 and self.stack[0][0] == self.root_tag:
             self._finish_card()
             return
         for index in range(len(self.stack) - 1, -1, -1):
