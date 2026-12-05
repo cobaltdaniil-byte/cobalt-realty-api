@@ -44,6 +44,29 @@ _POSTGRES_SMOKE_TEST_RESULT: dict[str, bool | int | str] | None = None
 async def lifespan(_: FastAPI):
     global _RUNTIME_SMOKE_TEST_RESULT, _POSTGRES_SMOKE_TEST_RESULT
     init_db()
+    if os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true":
+        from app.sources.avito import AvitoSearchConfig, AvitoSourceError, import_avito_search_page
+
+        try:
+            with SessionLocal() as avito_db:
+                avito_result = import_avito_search_page(avito_db, AvitoSearchConfig.from_env())
+            logger.info(
+                "AVITO_ONE_SHOT_IMPORT status=%s found=%s created=%s updated=%s skipped=%s url=%s",
+                avito_result.get("status"),
+                avito_result.get("found", 0),
+                avito_result.get("created", 0),
+                avito_result.get("updated", 0),
+                avito_result.get("skipped", 0),
+                avito_result.get("search_url"),
+            )
+        except AvitoSourceError as exc:
+            logger.warning(
+                "AVITO_ONE_SHOT_IMPORT status=%s http_status=%s message=%s",
+                exc.kind, exc.status_code, str(exc),
+            )
+        except Exception:
+            # A source outage or access challenge must not take the catalogue offline.
+            logger.exception("AVITO_ONE_SHOT_IMPORT failed; application startup continues")
     if os.getenv("RUN_RUNTIME_SMOKE_TEST", "").strip().lower() == "true":
         try:
             _RUNTIME_SMOKE_TEST_RESULT = run_runtime_smoke_test()

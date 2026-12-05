@@ -1,0 +1,381 @@
+"""Conservative Avito public-page importer.
+
+This client makes one ordinary HTTP request to a configured public search page.
+It respects robots.txt, identifies itself, and stops on challenges/blocks. It
+does not use browser impersonation, cookies, proxies, CAPTCHA solvers or retries.
+"""
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from urllib.error import HTTPError, URLError
+from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.request import Request, urlopen
+from urllib.robotparser import RobotFileParser
+
+from sqlalchemy.orm import Session
+
+from app.models import SourceListing
+from app.persistence import create_or_update_listing
+from app.schemas import ListingCreateRequest
+
+USER_AGENT = "CobaltRealtyCrawler/0.1 (+https://cobalt-realty-api-test-4i30.onrender.com/)"
+DEFAULT_SEARCH_URL = "https://www.avito.ru/ufa/kvartiry/prodam"
+MAX_RESPONSE_BYTES = 6 * 1024 * 1024
+BLOCK_STATUSES = {403, 429, 439}
+FIELD_MARKERS = {
+    "item-title",
+    "item-price",
+    "item-address",
+    "item-description",
+    "item-date",
+    "item-seller",
+}
+
+
+class AvitoSourceError(RuntimeError):
+    """A transparent source/network/parser error; never retry around a block."""
+
+    def __init__(self, kind: str, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.kind = kind
+        self.status_code = status_code
+
+
+@dataclass(frozen=True)
+class AvitoSearchConfig:
+    search_url: str = DEFAULT_SEARCH_URL
+    city: str = "Уфа"
+    region: str = "Башкортостан"
+    property_type: str = "apartment"
+    deal_type: str = "sale"
+    timeout_seconds: int = 20
+
+    @classmethod
+    def from_env(cls) -> "AvitoSearchConfig":
+        return cls(
+            search_url=os.getenv("AVITO_SEARCH_URL", DEFAULT_SEARCH_URL).strip(),
+            city=os.getenv("AVITO_CITY", "Уфа").strip(),
+            region=os.getenv("AVITO_REGION", "Башкортостан").strip(),
+            property_type=os.getenv("AVITO_PROPERTY_TYPE", "apartment").strip(),
+            deal_type=os.getenv("AVITO_DEAL_TYPE", "sale").strip(),
+            timeout_seconds=int(os.getenv("AVITO_TIMEOUT_SECONDS", "20")),
+        )
+
+
+@dataclass
+class AvitoCard:
+    source_listing_id: str | None
+    title: str
+    url: str
+    price_text: str
+    address: str
+    description: str
+    seller_label: str | None
+    photos: list[str]
+
+
+class _CardHTMLParser(HTMLParser):
+    """Extract normal result cards identified by Avito's public data markers."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.cards: list[dict] = []
+        self.card: dict | None = None
+        self.root_tag: str | None = None
+        self.stack: list[tuple[str, str | None]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = {key: value for key, value in attrs if value is not None}
+        marker = values.get("data-marker")
+
+        if marker == "item" and self.card is None:
+            self.card = {
+                "id": values.get("data-item-id"),
+                "fields": {name: [] for name in FIELD_MARKERS},
+                "url": "",
+                "photos": [],
+            }
+            self.root_tag = tag
+            self.stack = []
+            return
+
+        if self.card is None:
+            return
+
+        if values.get("data-item-id") and not self.card["id"]:
+            self.card["id"] = values["data-item-id"]
+
+        active_marker = marker if marker in FIELD_MARKERS else None
+        self.stack.append((tag, active_marker))
+
+        if tag == "a" and not self.card["url"]:
+            href = values.get("href", "")
+            if href.startswith("/") and not href.startswith("//"):
+                self.card["url"] = href.split("#", 1)[0]
+
+        if tag == "img":
+            for key in ("src", "data-src"):
+                image_url = values.get(key, "")
+                if image_url.startswith("https://"):
+                    self.card["photos"].append(image_url)
+                    break
+            else:
+                srcset = values.get("srcset", "")
+                if srcset:
+                    candidate = srcset.split(",", 1)[0].strip().split(" ", 1)[0]
+                    if candidate.startswith("https://"):
+                        self.card["photos"].append(candidate)
+
+    def handle_data(self, data: str) -> None:
+        if self.card is None:
+            return
+        text = data.strip()
+        if not text:
+            return
+        for _, marker in self.stack:
+            if marker:
+                self.card["fields"][marker].append(text)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.card is None:
+            return
+        if tag == self.root_tag and not self.stack:
+            self._finish_card()
+            return
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
+
+    def close(self) -> None:
+        super().close()
+        if self.card is not None:
+            self._finish_card()
+
+    def _finish_card(self) -> None:
+        assert self.card is not None
+        fields = self.card["fields"]
+        self.cards.append({
+            "source_listing_id": self.card["id"],
+            "title": _clean_text(" ".join(fields["item-title"])),
+            "url": self.card["url"],
+            "price_text": _clean_text(" ".join(fields["item-price"])),
+            "address": _clean_text(" ".join(fields["item-address"])),
+            "description": _clean_text(" ".join(fields["item-description"])),
+            "seller_label": _clean_text(" ".join(fields["item-seller"])) or None,
+            "photos": list(dict.fromkeys(self.card["photos"])),
+        })
+        self.card = None
+        self.root_tag = None
+        self.stack = []
+
+
+def _clean_text(value: str) -> str:
+    return re.sub(r"\s+", " ", value.replace("\u00a0", " ").replace("\u202f", " ")).strip()
+
+
+def _robots_url(search_url: str) -> str:
+    parts = urlsplit(search_url)
+    return urlunsplit((parts.scheme, parts.netloc, "/robots.txt", "", ""))
+
+
+def _read_robots(search_url: str, timeout: int) -> RobotFileParser:
+    request = Request(_robots_url(search_url), headers={"User-Agent": USER_AGENT, "Accept": "text/plain"})
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            status = response.status
+            body = response.read(256 * 1024 + 1)
+    except HTTPError as exc:
+        if exc.code in {404, 410}:
+            parser = RobotFileParser()
+            parser.parse([])
+            return parser
+        raise AvitoSourceError("robots_unavailable", f"robots.txt returned HTTP {exc.code}", exc.code) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise AvitoSourceError("network_error", f"Could not read robots.txt: {exc}") from exc
+
+    if status != 200 or len(body) > 256 * 1024:
+        raise AvitoSourceError("robots_unavailable", f"Unexpected robots.txt response: HTTP {status}")
+    parser = RobotFileParser()
+    parser.parse(body.decode("utf-8", errors="replace").splitlines())
+    return parser
+
+
+def _fetch_html(search_url: str, timeout: int) -> str:
+    parts = urlsplit(search_url)
+    if parts.scheme != "https" or parts.hostname not in {"avito.ru", "www.avito.ru"}:
+        raise AvitoSourceError("invalid_url", "AVITO_SEARCH_URL must be an HTTPS URL on avito.ru")
+
+    robots = _read_robots(search_url, timeout)
+    if not robots.can_fetch(USER_AGENT, search_url):
+        raise AvitoSourceError("robots_disallowed", "robots.txt does not allow this search URL")
+
+    request = Request(
+        search_url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "ru-RU,ru;q=0.9",
+        },
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            status = response.status
+            content_type = response.headers.get("Content-Type", "")
+            body = response.read(MAX_RESPONSE_BYTES + 1)
+    except HTTPError as exc:
+        if exc.code in BLOCK_STATUSES:
+            raise AvitoSourceError("blocked", f"Avito denied the ordinary public-page request (HTTP {exc.code})", exc.code) from exc
+        raise AvitoSourceError("http_error", f"Avito returned HTTP {exc.code}", exc.code) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise AvitoSourceError("network_error", f"Could not fetch the Avito search page: {exc}") from exc
+
+    if status in BLOCK_STATUSES:
+        raise AvitoSourceError("blocked", f"Avito denied the ordinary public-page request (HTTP {status})", status)
+    if status != 200:
+        raise AvitoSourceError("http_error", f"Avito returned HTTP {status}", status)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise AvitoSourceError("response_too_large", "Avito search page exceeded the 6 MiB safety limit", status)
+    if "html" not in content_type.lower():
+        raise AvitoSourceError("unexpected_content_type", f"Expected HTML, received {content_type or 'unknown'}", status)
+
+    html = body.decode("utf-8", errors="replace")
+    lowered = html.lower()
+    challenge_markers = (
+        "captcha",
+        "доступ ограничен",
+        "проверка браузера",
+        "подтвердите, что вы не робот",
+        "firewall captcha",
+    )
+    if any(marker in lowered for marker in challenge_markers):
+        raise AvitoSourceError("challenge", "Avito returned a challenge page; collection stopped", status)
+    return html
+
+
+def parse_search_html(html: str) -> list[AvitoCard]:
+    parser = _CardHTMLParser()
+    parser.feed(html)
+    parser.close()
+    results: list[AvitoCard] = []
+    for item in parser.cards:
+        listing_id = str(item["source_listing_id"] or "").strip()
+        title = item["title"]
+        url_path = item["url"]
+        if not listing_id or not title or not url_path:
+            continue
+        url = urljoin("https://www.avito.ru/", url_path)
+        if urlsplit(url).hostname not in {"avito.ru", "www.avito.ru"}:
+            continue
+        results.append(AvitoCard(
+            source_listing_id=listing_id,
+            title=title,
+            url=url,
+            price_text=item["price_text"],
+            address=item["address"],
+            description=item["description"],
+            seller_label=item["seller_label"],
+            photos=item["photos"],
+        ))
+    return results
+
+
+def _price_value(text: str) -> int | None:
+    match = re.search(r"\d[\d\s\u00a0\u202f]*", text)
+    if not match:
+        return None
+    digits = re.sub(r"\D", "", match.group(0))
+    if not digits:
+        return None
+    value = int(digits)
+    if value < 1000:
+        return None
+    return value
+
+
+def _title_attributes(title: str) -> tuple[int | None, float | None, int | None]:
+    normalized = _clean_text(title)
+    rooms_match = re.search(r"(\d+)\s*[-‑]?\s*к", normalized, flags=re.IGNORECASE)
+    area_match = re.search(r"(\d+(?:[,.]\d+)?)\s*(?:м²|м2)", normalized, flags=re.IGNORECASE)
+    floor_match = re.search(r"(\d+)\s*/\s*(\d+)\s*(?:эт|этаж)", normalized, flags=re.IGNORECASE)
+    rooms = int(rooms_match.group(1)) if rooms_match else None
+    area = float(area_match.group(1).replace(",", ".")) if area_match else None
+    floor = int(floor_match.group(1)) if floor_match else None
+    return rooms, area, floor
+
+
+def card_to_payload(card: AvitoCard, config: AvitoSearchConfig) -> ListingCreateRequest | None:
+    price = _price_value(card.price_text)
+    if price is None:
+        return None
+    rooms, area, floor = _title_attributes(card.title)
+    seller_text = card.seller_label or card.description
+    return ListingCreateRequest.model_validate({
+        "property_type": config.property_type,
+        "deal_type": config.deal_type,
+        "price": price,
+        "currency": "RUB",
+        "country_code": "RU",
+        "region": config.region or None,
+        "city": config.city or None,
+        "address_raw": card.address or None,
+        "area_total_m2": area,
+        "rooms": rooms,
+        "floor": floor,
+        "photos": card.photos[:10],
+        "description": card.description or None,
+        "title": card.title,
+        "source": "avito",
+        "source_listing_id": card.source_listing_id,
+        "source_url": card.url,
+        "status": "active",
+        "seller": {
+            "source_seller_label": seller_text[:120] if seller_text else None,
+            "description": card.description[:5000] if card.description else None,
+        },
+        "attributes": {
+            "avito_price_text": card.price_text or None,
+            "source_parser": "avito-public-html-0.1",
+        },
+    })
+
+
+def import_avito_search_page(db: Session, config: AvitoSearchConfig) -> dict:
+    """Fetch one public search page and idempotently import its real listing cards."""
+    html = _fetch_html(config.search_url, config.timeout_seconds)
+    cards = parse_search_html(html)
+    summary = {
+        "status": "ok",
+        "search_url": config.search_url,
+        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "found": len(cards),
+        "created": 0,
+        "updated": 0,
+        "skipped": 0,
+        "rejected": 0,
+    }
+    for card in cards:
+        payload = card_to_payload(card, config)
+        if payload is None:
+            summary["skipped"] += 1
+            continue
+        existed = (
+            db.query(SourceListing)
+            .filter(
+                SourceListing.source == "avito",
+                SourceListing.source_listing_id == card.source_listing_id,
+            )
+            .one_or_none()
+            is not None
+        )
+        try:
+            create_or_update_listing(db, payload)
+            summary["updated" if existed else "created"] += 1
+        except Exception:
+            db.rollback()
+            summary["rejected"] += 1
+    return summary

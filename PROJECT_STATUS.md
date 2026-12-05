@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.0 — catalog, account registration and customer API keys deployed to Render; 39 tests passing  
+**Checkpoint:** 0.3.1-dev — Avito public-page importer added behind a one-shot flag; 5 new parser tests pending CI  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -20,37 +20,26 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Customer read-only integration endpoints: `GET /api/v1/integrations/listings` and `GET /api/v1/integrations/listings/{id}`, requiring `X-API-Key` or `Authorization: Bearer`. Last-used time is recorded.
 - New Alembic migration `20261205_0004` adds `web_users`, `developer_sessions` and `developer_api_keys`; no existing listing rows are rewritten.
 - Existing listing ingestion, price history, seller classifier, seller-review workflow, PostgreSQL persistence, and batch upsert are retained.
-- Existing `dom.cobaltinc.ru` website and Android app remain untouched.
+- Existing `dom.cobaltinc.ru` website and Android app remain untouched.## Avito connector — first implementation slice
 
-## Confirmed first marketplace source scope (2026-12-05)
+A conservative Avito HTML search-page importer now exists in `app/sources/avito.py`.
 
-The first source wave is fixed as: **Avito, Cian, Domclick, Youla and Yandex Realty**.
+- Makes a single ordinary HTTPS GET to a configurable public search page (default: Ufa apartments for sale).
+- Checks Avito `robots.txt` before requesting the page, identifies itself with a Cobalt crawler User-Agent, and uses no cookies, proxies, browser impersonation, fingerprint spoofing, CAPTCHA solvers, retries or challenge bypass.
+- Stops on robots denial, HTTP 403/429/439, challenge pages, network errors, unexpected content type or oversized responses.
+- Extracts Avito card IDs, original listing URLs, titles, prices, address text, description snippet and photo references from public result-card markers.
+- Normalizes only records with a stable source listing ID, original Avito URL and an unambiguous numeric price; unknown property fields remain null rather than guessed.
+- Writes through existing idempotent Cobalt persistence, preserving price history and first/last-seen fields.
+- Import is disabled by default. `AVITO_IMPORT_ON_STARTUP=true` triggers one page on app startup for a controlled smoke/import run; unset it immediately after that run.
 
-The catalogue is connected to the existing listings database, but no marketplace source adapter or ingestion job is active yet. For Avito, the public frontend route `/web/1/js/items` is an internal endpoint (not an official public-marketplace API) and is protected by firewall/CAPTCHA; the reviewed Avito Terms of Use prohibit automated extraction/reuse of third-party listing content outside the normal interaction path. The official Business API is account-scoped and does not provide a documented whole-marketplace search/export. A third-party candidate, ApiAd (`GET /api/avito/search`, `GET /api/avito/ads`), does expose real Avito search/feed data but requires a provider API key; its price, data freshness SLA and downstream republication rights have not been verified. Therefore Avito stage 1 is **blocked pending a supported partner or licensed-provider acquisition route**. No real records have been imported, no paid provider has been connected, and no demo properties have been inserted.
+The HTML parser is covered by local fixture tests only. A fixture is not a real listing and is never inserted into the production database. Live Avito response verification is still pending; container DNS cannot resolve `www.avito.ru`, so the next check must run from Render. No public catalog entry is claimed as imported until Render logs confirm created/updated records.
 
-Deeper research also found candidate frontend search interfaces on other sites, which remain unverified and must not be used to bypass access controls:
+### Part 1 of 5 — current state
 
-- **Avito:** candidate public frontend search endpoint `https://www.avito.ru/web/1/js/items` (GET), observed in an open-source monitor. Separate from Avito Business API, which is account-oriented.
-- **Cian:** candidate public frontend search endpoint `https://api.cian.ru/search-offers/v2/search-offers-desktop/` (POST JSON). This is a frontend search interface, not a documented redistribution contract.
-- **Domclick:** candidate JSON catalogue endpoint `https://offers-service.domclick.ru/research/v5/offers/`. A public code example uses it; the endpoint may return 403/429 and is not documented as a stable public developer API.
-- **Yandex Realty:** public search HTML embeds initial results in `window.INITIAL_STATE.search.offers.entities` (around 20 results in the observed implementation). Deeper infinite-scroll uses a signed gate API; Cobalt must not bypass that gate or its access controls.
-- **Youla:** official XML/YML integration found is an upload mechanism for publishing a user's own inventory to Youla, not an export of the public catalogue. A current third-party API `/api-youla/ads` exists through Rest-App, but that is an external aggregator's database, not Youla's own API. No durable self-operated public read endpoint has yet been confirmed.
+- Implemented: one-page request/robots gate/parser/normalizer/persistence hook.
+- Pending: live request from Render and actual non-zero real record import.
+- Remaining parts: pagination/search coverage; detail-page enrichment; price/status monitoring; scheduler/operational verification.
 
-### Third-party aggregate feeds found (research only)
-
-- **InPars:** `GET/POST https://inpars.ru/api/v2/estate`, JSON/XML. Its documented source IDs explicitly include Avito=1, Cian=2, Youla=5, Yandex Realty=13 and Domclick=22. Up to 1,000 records/request; 10 requests/min. Paid access is priced by region and sale/rent selection (published price: 3,000 RUB/30 days; Moscow is double). This proves an all-five feed exists commercially, but it is another vendor's collected database, not a source-native feed and not the independent Cobalt ingestion route.
-- **Rest-App:** published JSON/XML endpoints for Cian and Youla and a shared account for Avito, Cian, Youla and other sites. Published access: 15-day trial, then from 4,000 RUB/30 days and a shared 10,000-ads/day limit. Domclick and Yandex were not confirmed on that common plan.
-- **ADS-API:** advertises a collected database and a REST API, but the API Portal catalogue record is marked updated 29 Oct 2025 and says last data updates were December 2024. Do not use it as a fresh primary source without a successful current-data verification.
-
-The technical references, endpoints and limitations are maintained in `docs/SOURCE_INTEGRATION_RESEARCH.md`. These findings are leads for controlled live smoke tests, not claims that adapters already exist or that the endpoints are guaranteed stable. Public visibility or a reachable frontend endpoint does not by itself grant rights to republish photos, descriptions, contact details or personal data. Do not bypass login, CAPTCHA, signed access gates, rate limits or other technical controls. Do not use Metrapi, InPars, Rest-App or ADS-API as Cobalt's production source unless a separate data licence explicitly permits the intended use.
-
-### What we learned from Metrapi's public documentation
-
-Metrapi states that it automatically collects public-source listings. Its public API reveals a pipeline with separate search/discovery and detail refresh stages: its item-refresh endpoint reopens the original listing page; last_seen is refreshed when a listing reappears in search or the card confirms it is live; its 24 Oct changelog says Avito prices are refreshed during daily validity checks; Yandex description provenance distinguishes search feed from card. The service also exposes crawl zones, price history, delisted/relisted event feeds, and stable cross-source duplicate groups.
-
-This strongly supports a source-specific, continuously scheduled crawler architecture. It does not disclose Metrapi's exact internal URLs, infrastructure, anti-bot methods or permissions. Cobalt's own missing layer is the discovery/detail worker + scheduler; database normalization, history, source IDs, upsert and conservative dedupe already exist. Full reconstruction and citations: docs/SOURCE_INTEGRATION_RESEARCH.md.
-
-The catalogue remains honest and empty until real source records are imported. No synthetic demonstration listings are to be inserted.
 
 ## Verification completed
 
