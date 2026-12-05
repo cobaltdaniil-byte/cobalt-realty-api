@@ -41,6 +41,40 @@ _RUNTIME_SMOKE_TEST_RESULT: dict[str, bool | int] | None = None
 _POSTGRES_SMOKE_TEST_RESULT: dict[str, bool | int | str] | None = None
 
 
+def _run_avito_sitemap_probe_once() -> None:
+    """Inspect only Avito's sitemap index; never ingest or fetch child maps."""
+    from app.sources.avito import AvitoSourceError, probe_avito_sitemap_index
+
+    try:
+        result = probe_avito_sitemap_index()
+        message = (
+            "AVITO_SITEMAP_PROBE status={status} sitemaps={total} realty_named={realty} "
+            "external_rejected={external} samples={samples}"
+        ).format(
+            status=result.get("status"),
+            total=result.get("sitemap_count", 0),
+            realty=result.get("realty_named_sitemap_count", 0),
+            external=result.get("rejected_external_count", 0),
+            samples=";".join(result.get("realty_samples", [])[:8]),
+        )
+        logger.info(message)
+        print(message, flush=True)
+    except AvitoSourceError as exc:
+        message = "AVITO_SITEMAP_PROBE status={status} http_status={http} message={message}".format(
+            status=exc.kind, http=exc.status_code, message=str(exc)
+        )
+        logger.warning(message)
+        print(message, flush=True)
+    except Exception:
+        logger.exception("AVITO_SITEMAP_PROBE failed")
+        print(
+            "AVITO_SITEMAP_PROBE status=failed exception={}".format(
+                type(__import__("sys").exc_info()[1]).__name__
+            ),
+            flush=True,
+        )
+
+
 def _run_avito_import_once() -> None:
     """Run the optional one-shot Avito probe without holding application startup."""
     from app.sources.avito import AvitoSearchConfig, AvitoSourceError, import_avito_search_page
@@ -83,6 +117,14 @@ def _run_avito_import_once() -> None:
 async def lifespan(_: FastAPI):
     global _RUNTIME_SMOKE_TEST_RESULT, _POSTGRES_SMOKE_TEST_RESULT
     init_db()
+    sitemap_probe_enabled = os.getenv("AVITO_SITEMAP_PROBE_ON_STARTUP", "").strip().lower() == "true"
+    print("AVITO_SITEMAP_PROBE_FLAG enabled={}".format(sitemap_probe_enabled), flush=True)
+    if sitemap_probe_enabled:
+        threading.Thread(
+            target=_run_avito_sitemap_probe_once,
+            name="avito-sitemap-probe",
+            daemon=True,
+        ).start()
     avito_import_enabled = os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true"
     logger.warning("AVITO_IMPORT_STARTUP_FLAG enabled=%s", avito_import_enabled)
     print("AVITO_IMPORT_STARTUP_FLAG enabled={}".format(avito_import_enabled), flush=True)

@@ -6,6 +6,7 @@ from app.sources.avito import (
     card_to_payload,
     parse_search_html,
     parse_search_rss,
+    parse_sitemap_index,
 )
 
 
@@ -158,3 +159,33 @@ def test_parse_rss_feed_rejects_malformed_xml():
     with pytest.raises(AvitoSourceError) as error:
         parse_search_rss("<rss><channel>")
     assert error.value.kind == "invalid_feed"
+
+
+def test_parse_avito_sitemap_index_reports_realty_shards_without_fetching_them():
+    xml = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <sitemap><loc>https://www.avito.ru/sitemap/site/item_kvartiry_24_0.xml.gz</loc></sitemap>
+      <sitemap><loc>https://www.avito.ru/sitemap/site/item_doma_i_dachi_25_0.xml.gz</loc></sitemap>
+      <sitemap><loc>https://www.avito.ru/sitemap/site/item_electronics_21_0.xml.gz</loc></sitemap>
+      <sitemap><loc>https://example.com/foreign.xml</loc></sitemap>
+    </sitemapindex>
+    """
+    result = parse_sitemap_index(xml)
+    assert result["sitemap_count"] == 3
+    assert result["realty_named_sitemap_count"] == 2
+    assert result["rejected_external_count"] == 1
+    assert all("avito.ru" in url for url in result["realty_samples"])
+
+
+def test_parse_avito_sitemap_index_rejects_urlset_and_malformed_xml():
+    import pytest
+    from app.sources.avito import AvitoSourceError
+
+    with pytest.raises(AvitoSourceError) as wrong_type:
+        parse_sitemap_index("<urlset/>")
+    assert wrong_type.value.kind == "unexpected_sitemap_type"
+
+    with pytest.raises(AvitoSourceError) as malformed:
+        parse_sitemap_index("<sitemapindex>")
+    assert malformed.value.kind == "invalid_sitemap"

@@ -321,6 +321,133 @@ def _fetch_rss(search_url: str, timeout: int) -> str:
             )
     return text
 
+
+
+AVITO_SITEMAP_INDEX_URL = "https://www.avito.ru/sitemap/index.xml"
+_REALTY_SITEMAP_MARKERS = (
+    "realty", "nedvizh", "kvart", "dom", "uchast", "commercial",
+    "flat", "house", "land",
+)
+
+
+def parse_sitemap_index(xml_text: str) -> dict:
+    """Parse only the public sitemap index; never fetch child maps here."""
+    try:
+        root = ET.fromstring(xml_text.lstrip())
+    except ET.ParseError as exc:
+        raise AvitoSourceError("invalid_sitemap", f"Avito sitemap is not valid XML: {exc}") from exc
+
+    root_name = _xml_local_name(root.tag)
+    if root_name != "sitemapindex":
+        raise AvitoSourceError(
+            "unexpected_sitemap_type",
+            f"Expected sitemapindex, received {root_name}",
+        )
+
+    entries: list[dict[str, str]] = []
+    rejected_external = 0
+    for sitemap in root:
+        if _xml_local_name(sitemap.tag) != "sitemap":
+            continue
+        loc = ""
+        for child in sitemap:
+            if _xml_local_name(child.tag) == "loc":
+                loc = (child.text or "").strip()
+                break
+        if not loc:
+            continue
+        parts = urlsplit(loc)
+        if parts.scheme != "https" or parts.hostname not in {"avito.ru", "www.avito.ru"}:
+            rejected_external += 1
+            continue
+        path = (parts.path + "?" + parts.query).lower()
+        entries.append({
+            "url": loc,
+            "path": parts.path,
+            "looks_realty_related": any(marker in path for marker in _REALTY_SITEMAP_MARKERS),
+        })
+
+    matching = [entry for entry in entries if entry["looks_realty_related"]]
+    return {
+        "sitemap_count": len(entries),
+        "realty_named_sitemap_count": len(matching),
+        "rejected_external_count": rejected_external,
+        "realty_samples": [entry["url"] for entry in matching[:30]],
+        "sample_paths": [entry["path"] for entry in entries[:12]],
+    }
+
+
+def probe_avito_sitemap_index(timeout: int = 20) -> dict:
+    """Fetch robots.txt and only the sitemap index, honoring robots and limits."""
+    robots = _read_robots(AVITO_SITEMAP_INDEX_URL, timeout)
+    if not robots.can_fetch(USER_AGENT, AVITO_SITEMAP_INDEX_URL):
+        raise AvitoSourceError(
+            "robots_disallowed",
+            "robots.txt does not allow the Avito sitemap index",
+        )
+
+    request = Request(
+        AVITO_SITEMAP_INDEX_URL,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/xml, text/xml;q=0.9",
+        },
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            status = response.status
+            content_type = response.headers.get("Content-Type", "")
+            body = response.read(MAX_RESPONSE_BYTES + 1)
+    except HTTPError as exc:
+        raise AvitoSourceError(
+            "sitemap_http_error",
+            f"Avito sitemap index returned HTTP {exc.code}",
+            exc.code,
+        ) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise AvitoSourceError(
+            "sitemap_network_error",
+            f"Could not fetch Avito sitemap index: {exc}",
+        ) from exc
+
+    if status != 200:
+        raise AvitoSourceError(
+            "sitemap_http_error",
+            f"Avito sitemap index returned HTTP {status}",
+            status,
+        )
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise AvitoSourceError(
+            "sitemap_too_large",
+            "Avito sitemap index exceeded the 6 MiB safety limit",
+            status,
+        )
+
+    document = body.decode("utf-8-sig", errors="replace")
+    lowered = document.lower()
+    if any(marker in lowered for marker in (
+        "captcha", "доступ ограничен", "проверка браузера",
+        "подтвердите, что вы не робот", "firewall captcha",
+    )):
+        raise AvitoSourceError(
+            "sitemap_challenge",
+            "Avito returned a security page instead of an XML sitemap",
+            status,
+        )
+    if "xml" not in content_type.lower() and not document.lstrip().startswith("<?xml"):
+        raise AvitoSourceError(
+            "sitemap_content_type",
+            f"Expected XML sitemap, received {content_type or 'unknown'}",
+            status,
+        )
+
+    result = parse_sitemap_index(document)
+    result["status"] = "ok"
+    result["url"] = AVITO_SITEMAP_INDEX_URL
+    result["content_type"] = content_type
+    result["robots_allowed"] = True
+    return result
+
 def parse_search_html(html: str) -> list[AvitoCard]:
     parser = _CardHTMLParser()
     parser.feed(html)
