@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.7-dev — advanced search, saved searches, photo gallery and transparent seller detail deployed; Avito import off; 55 tests pass  
+**Checkpoint:** 0.3.8-dev — advanced search, saved searches, listing gallery, seller detail and catalogue badges; 55 tests pass; Avito import off  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -47,6 +47,17 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Follow-up commit `d4164c0558ecd890c3619256e7e0b79a34465471` corrected both test assertions. CI run 47508170033 completed successfully: **55 passed, 5 warnings**.
 - Render deployment `dep-dc9u79s9v7es73f6b6o0` for `d4164c0558ecd890c3619256e7e0b79a34465471` reached `live` at 2026-12-05 10:13:52 UTC. Startup logs show PostgreSQL and both Avito flags `enabled=False`.
 - Detail gallery/seller metadata relies entirely on fields already present in listing records; this step added no DB schema migration and inserted no records.
+
+## Catalogue card update — 0.3.8-dev
+
+- Catalogue cards now show the seller classification at a glance. A green "Собственник подтверждён" badge appears only when the stored seller type is `private_owner` and the record is not flagged for review. Agents, agencies, developers and unknown/review-needed sellers receive neutral text labels; unknown sellers are never presented as owners.
+- Cards show the number of usable source photos when more than one exists.
+- The "Save search" action now reads the current filter form before sending the saved-search request. The user no longer has to click "Find" first for their current unsent filter values to be saved.
+- The static bundle cache key is now `/static/product.js?v=0.3.8`.
+- Tests verify the current bundle cache version, seller status badge, photo-count badge and read-current-form behavior. CI run 47508515133 completed successfully: **55 passed, 5 warnings**.
+- Application code commit: `2e6514302d71664c19a90a77f62dbeaf108ee0f9`. Render auto-deploy was queued as deployment `dep-dc9u9648srqc73bidjcg` at 2026-12-05 10:16:57 UTC; confirm its eventual state before claiming 0.3.8 is live.
+- This update adds no database migration and no records. No synthetic listings were added. Avito sitemap probe and import remain disabled.
+
 
 ## Avito connector — first implementation slice
 
