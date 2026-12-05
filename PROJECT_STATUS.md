@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.23-dev — city-qualified address identity for houses/apartments; YRL validation and room-area CI/Render pending; no partner connected  
+**Checkpoint:** 0.3.23 — city-qualified address identity for houses/apartments; **81 tests pass**; Render deployment is live; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -101,6 +101,8 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - The browser checks the 5 MiB file limit, reads the selected file locally and sends it only after an explicit submit to the protected `/runs/yrl` endpoint.
 - Per-run totals and parser/import errors use the same audit display as JSON batch uploads. Inactive feeds cannot submit.
 - Added a browser regression test for the file picker, accepted XML MIME/extensions and protected endpoint link; static bundle cache version advanced to 0.3.16.
+- YRL required-field validation (0.3.21), room `living-space` fallback (0.3.22) and city-qualified address identity (0.3.23) are covered by CI. Latest GitHub Actions run 47514890783 for `aa20c7df52ebc6c881a4846920a8e91323c4599f`: **81 passed, 5 warnings**.
+- Render deployment `dep-dc9vca68bjmc738mjvfg` for the same commit reached **live** at 2026-12-05 11:33:03 UTC.
 - GitHub Actions run 47513435667 for commit `bcb8231ffbe8993f92ffb4d00f70ff9f2940ba86` passed: **72 passed, 5 warnings**.
 - Render deployment `dep-dc9v498ae00c73de296g` for the same commit reached **live** at 2026-12-05 11:15:35 UTC. Service URL: `https://cobalt-realty-api-test-4i30.onrender.com`; health-check path configured as `/health/self-test`.
 - No partner feed has been registered or used with a real source file yet.
@@ -297,7 +299,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 ## Not implemented yet
 
 - Full production security review and abuse protections before opening public registration widely.
-- The YRL parser, protected partner-feed upload endpoint and `/moderation/feeds` XML file selector are implemented in 0.3.16–0.3.18. No authorized partner feed has been registered or used with a real source file. Other source-specific parsers/adapters, polling/scheduling, price/status monitoring and detail enrichment remain.
+- The YRL parser, protected partner-feed upload endpoint and `/moderation/feeds` XML file selector are implemented in 0.3.16–0.3.18. Required location/date/seller validation, room `living-space` fallback and city-qualified property identity are verified in 0.3.21–0.3.23. No authorized partner feed has been registered or used with a real source file. Other source-specific parsers/adapters, polling/scheduling, price/status monitoring and detail enrichment remain.
 - Email verification and password reset (requires an approved transactional email provider).
 - Durable production database, backups, VPS migration and production domain.
 - API usage quotas, billing/subscriptions and usage analytics.
@@ -308,7 +310,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 2. Catalogue search, account-owned saved searches, listing detail gallery and seller-review badges are implemented. Remaining catalogue work: map and richer location presentation.
 3. Seller moderation workspace, duplicate-property matching, manual merge API, audit storage and browser controls are implemented. The candidate queue deliberately requires a complete structured address.
 3a. Customer sign-in now has a persistent failed-attempt limit; email verification and password reset remain blocked on selecting a transactional email provider.
-4. Partner-feed registry and admin UI, JSON batch import, YRL/XML parser and protected file-upload UI are implemented in 0.3.14–0.3.18; YRL address/cadastral normalization and conservative apartment identity are verified in 0.3.19–0.3.20. Next validate one genuinely authorized partner file end to end, then add additional formats/adapters only where a partner supplies an agreed feed. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
+4. Partner-feed registry/admin UI, JSON batch import, YRL/XML parser and protected file-upload UI are implemented in 0.3.14–0.3.18. YRL address/cadastral normalization, required-field validation, room-area fallback and city-qualified property identity are verified in 0.3.19–0.3.23. Next validate one genuinely authorized partner file end to end; do not activate any source without documented rights and a real partner-supplied file. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
 5. Add API usage analytics, quotas and account-level access controls.
 6. Plan migration from temporary Render Free PostgreSQL to an approved durable database. Do not upgrade to paid Render without explicit approval.
 
