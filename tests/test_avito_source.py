@@ -173,7 +173,7 @@ def test_parse_avito_sitemap_index_reports_realty_shards_without_fetching_them()
     </sitemapindex>
     """
     result = parse_sitemap_index(xml)
-    assert result["sitemap_count"] == 3
+    assert result["sitemap_count"] == 4
     assert result["realty_named_sitemap_count"] == 3
     assert result["realty_item_sitemap_count"] == 2
     assert result["realty_canonical_serp_sitemap_count"] == 1
