@@ -20,7 +20,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import DeveloperAPIKey, DeveloperSession, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
+from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
 from app.persistence import listing_to_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
@@ -28,6 +28,9 @@ SESSION_TTL = timedelta(days=14)
 MODERATOR_COOKIE = "cobalt_moderator"
 MODERATOR_TTL = timedelta(hours=8)
 PASSWORD_ITERATIONS = 310_000
+LOGIN_ATTEMPT_WINDOW = timedelta(minutes=15)
+LOGIN_ATTEMPT_LIMIT = 8
+LOGIN_ATTEMPT_RETENTION = timedelta(days=1)
 
 
 def _now() -> datetime:
@@ -36,6 +39,53 @@ def _now() -> datetime:
 
 def _token_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _login_attempt_key(email: str, request: Request) -> str:
+    """Return a keyed digest for the normalized email/client-IP pair."""
+    client_ip = request.client.host if request.client else "unknown"
+    pepper = (
+        os.getenv("AUTH_RATE_LIMIT_PEPPER")
+        or os.getenv("API_ADMIN_KEY")
+        or os.getenv("API_WRITE_KEY")
+        or "cobalt-login-rate-limit-v1"
+    )
+    value = f"{email.strip().lower()}\\0{client_ip}"
+    return hmac.new(pepper.encode("utf-8"), value.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _enforce_login_limit(db: Session, key_hash: str) -> None:
+    """Reject repeated failed attempts for the same email and client IP pair."""
+    now = _now()
+    cutoff = now - LOGIN_ATTEMPT_WINDOW
+    attempts = db.query(func.count(LoginAttempt.id)).filter(
+        LoginAttempt.key_hash == key_hash,
+        LoginAttempt.attempted_at >= cutoff,
+    ).scalar() or 0
+    if attempts >= LOGIN_ATTEMPT_LIMIT:
+        oldest = db.query(LoginAttempt.attempted_at).filter(
+            LoginAttempt.key_hash == key_hash,
+            LoginAttempt.attempted_at >= cutoff,
+        ).order_by(LoginAttempt.attempted_at.asc()).first()
+        oldest_at = oldest[0] if oldest else now
+        if oldest_at.tzinfo is None:
+            oldest_at = oldest_at.replace(tzinfo=timezone.utc)
+        retry_after = max(1, int((oldest_at + LOGIN_ATTEMPT_WINDOW - now).total_seconds()) + 1)
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed sign-in attempts. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _record_failed_login(db: Session, key_hash: str) -> None:
+    now = _now()
+    # Keep the table bounded without retaining old attempt metadata indefinitely.
+    db.query(LoginAttempt).filter(
+        LoginAttempt.attempted_at < now - LOGIN_ATTEMPT_RETENTION
+    ).delete(synchronize_session=False)
+    db.add(LoginAttempt(key_hash=key_hash, attempted_at=now))
+    db.commit()
 
 
 def _moderator_token(secret: str) -> str:
@@ -392,9 +442,16 @@ def register_web_routes(app: FastAPI) -> None:
         db: Session = Depends(get_db),
     ) -> dict:
         email = payload.email.strip().lower()
+        attempt_key = _login_attempt_key(email, request)
+        _enforce_login_limit(db, attempt_key)
         user = db.query(WebUser).filter(func.lower(WebUser.email) == email).one_or_none()
         if user is None or not user.is_active or not _verify_password(payload.password, user.password_hash):
+            _record_failed_login(db, attempt_key)
             raise HTTPException(status_code=401, detail="Invalid email or password.")
+        # A successful sign-in clears this client's previous failures for this account.
+        db.query(LoginAttempt).filter(
+            LoginAttempt.key_hash == attempt_key
+        ).delete(synchronize_session=False)
         raw = secrets.token_urlsafe(48)
         db.add(DeveloperSession(
             user_id=user.id, token_hash=_token_hash(raw), expires_at=_now() + SESSION_TTL

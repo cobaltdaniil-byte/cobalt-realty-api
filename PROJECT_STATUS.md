@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.10-dev — secure browser moderation workspace for seller review; 56 tests pass; Render live; Avito import off  
+**Checkpoint:** 0.3.11-dev — persistent login-attempt throttling; 58 tests expected; CI/Render verification pending; Avito import off  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -72,6 +72,14 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Render deployment `dep-dc9uaus0916s73d19icg` for `a96564ec1bb4f7320dd06bad0952f9acd7b9d860` reached `live` at 2026-12-05 10:21:56 UTC. Startup logs confirmed PostgreSQL and `AVITO_SITEMAP_PROBE_FLAG enabled=False`, `AVITO_IMPORT_STARTUP_FLAG enabled=False`.
 - This update adds no database migration and no records. No synthetic listings were added.
 
+
+## Login protection — 0.3.11-dev
+
+- Customer sign-in now limits repeated failures to 8 per 15 minutes for each normalized email/client-IP pair.
+- The limit is persisted in PostgreSQL so a Render restart does not reset it. Only a keyed HMAC digest is stored; raw email and client IP are not written to the attempt table.
+- After the limit is reached, the login endpoint returns HTTP 429 with a `Retry-After` header. Successful sign-in clears that pair's failed-attempt bucket.
+- Alembic migration `20261205_0006` creates the indexed `login_attempts` table. Old attempt rows older than one day are pruned on subsequent failed attempts.
+- Added regression tests for throttling, retry metadata, identifier privacy and successful-login reset. CI and Render migration/deployment status must be recorded after this commit is pushed.
 
 ## Browser moderation workspace — 0.3.10-dev
 
@@ -189,18 +197,19 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 
 ## Not implemented yet
 
-- Email verification, password reset and login rate limiting.
+- Email verification and password reset (requires an approved transactional email provider).
 - Full production security review and abuse protections before opening public registration widely.
 - Avito pagination, detail-page enrichment, price/status monitoring and scheduled refresh; connectors for Cian, Domclick, Youla and Yandex Realty.
-- Moderation UI and property merge-resolution interface.
+- Property merge-resolution interface; the seller moderation UI is implemented at `/moderation`.
 - Durable production database, backups, VPS migration and production domain.
 - API usage quotas, billing/subscriptions and usage analytics.
 
 ## Product roadmap
 
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
-2. Catalogue search and account-owned saved searches are implemented. Remaining catalogue work: map, multi-photo gallery, richer seller/owner presentation and moderation cues.
-3. Build the moderation workspace for classifying sellers and resolving duplicate properties.
+2. Catalogue search, account-owned saved searches, listing detail gallery and seller-review badges are implemented. Remaining catalogue work: map and richer location presentation.
+3. Seller moderation workspace is implemented. Next data-quality milestone: safe duplicate-property review/merge with an audit trail.
+3a. Customer sign-in now has a persistent failed-attempt limit; email verification and password reset remain blocked on selecting a transactional email provider.
 4. Complete Avito stages only through a permitted source/authorization path: the sitemap index is reachable, but child maps and listing data are not yet imported because Avito's published terms restrict automated extraction into third-party databases. Do not crawl child item maps or ad pages without an applicable permission/legal basis; do not use paid aggregators or bypass CAPTCHA/firewall/rate limits.
 5. Add API usage analytics, quotas and account-level access controls.
 6. Plan migration from temporary Render Free PostgreSQL to an approved durable database. Do not upgrade to paid Render without explicit approval.

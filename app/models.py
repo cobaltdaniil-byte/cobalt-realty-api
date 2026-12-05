@@ -215,6 +215,18 @@ class DeveloperAPIKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class LoginAttempt(Base):
+    """One failed sign-in attempt; the client identifier is stored only as an HMAC."""
+    __tablename__ = "login_attempts"
+    __table_args__ = (
+        Index("login_attempts_key_time_idx", "key_hash", "attempted_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class SavedSearch(Base):
     __tablename__ = "saved_searches"
     __table_args__ = (

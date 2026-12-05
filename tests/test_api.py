@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 from app.classification import classify_seller
 from app.database import Base, get_db
 from app.main import app
+from app import web as web_module
 from app import models  # noqa: F401 - register all tables
 from app.schemas import (
     ListingValidateRequest,
@@ -913,3 +914,67 @@ def test_login_uses_password_hash_and_sets_session_cookie():
     assert correct.status_code == 200
     assert client.get("/api/v1/account/me").status_code == 200
 
+
+
+
+def test_login_limits_repeated_failures_and_returns_retry_after(monkeypatch):
+    from app.models import LoginAttempt
+
+    monkeypatch.setattr(web_module, "LOGIN_ATTEMPT_LIMIT", 2)
+    payload = {
+        "email": "throttle@example.test",
+        "display_name": "Throttle User",
+        "password": "secure-throttle-password",
+    }
+    registered = client.post("/api/v1/account/register", json=payload)
+    assert registered.status_code == 200
+    assert client.post("/api/v1/account/logout").status_code == 200
+
+    wrong_payload = {"email": payload["email"], "password": "wrong-password"}
+    assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
+    assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
+
+    blocked = client.post("/api/v1/account/login", json={
+        "email": payload["email"], "password": payload["password"]
+    })
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) > 0
+    assert "cobalt_session" not in blocked.headers.get("set-cookie", "")
+
+    db = TestingSessionLocal()
+    try:
+        attempts = db.query(LoginAttempt).all()
+        assert len(attempts) == 2
+        assert len(attempts[0].key_hash) == 64
+        assert payload["email"] not in attempts[0].key_hash
+        assert "testclient" not in attempts[0].key_hash
+    finally:
+        db.close()
+
+
+def test_successful_login_clears_failed_attempt_bucket(monkeypatch):
+    from app.models import LoginAttempt
+
+    monkeypatch.setattr(web_module, "LOGIN_ATTEMPT_LIMIT", 2)
+    payload = {
+        "email": "clear-throttle@example.test",
+        "display_name": "Clear Throttle",
+        "password": "secure-throttle-password",
+    }
+    assert client.post("/api/v1/account/register", json=payload).status_code == 200
+    assert client.post("/api/v1/account/logout").status_code == 200
+    wrong_payload = {"email": payload["email"], "password": "wrong-password"}
+
+    assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
+    assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
+    successful = client.post("/api/v1/account/login", json=payload)
+    assert successful.status_code == 200
+
+    db = TestingSessionLocal()
+    try:
+        assert db.query(LoginAttempt).count() == 0
+    finally:
+        db.close()
+
+    assert client.post("/api/v1/account/logout").status_code == 200
+    assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
