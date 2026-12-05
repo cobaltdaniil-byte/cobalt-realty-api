@@ -24,19 +24,25 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 
 ## Confirmed first marketplace source scope (2026-12-05)
 
-The first source wave is fixed as: **Avito, Cian, Domclick, Youla and Yandex Realty**. The user's spoken name "Yoa" is interpreted as Youla, consistent with the earlier source list.
+The first source wave is fixed as: **Avito, Cian, Domclick, Youla and Yandex Realty**.
 
-The catalogue is connected to the existing listings database, but no marketplace source adapter or ingestion job is active yet. The initial source research found no documented public read API that lets an independent service download the entire public property marketplace across these platforms:
+The catalogue is connected to the existing listings database, but no marketplace source adapter or ingestion job is active yet. Deeper research found first-party frontend search interfaces suitable for technical feasibility testing on four sites, plus third-party data feeds. These are not all official, supported export APIs:
 
-- **Avito:** the documented Business API is account-oriented (the seller's own inventory); a general public-marketplace search/export API has not been confirmed.
-- **Cian:** the public API requires an account-specific access key requested from Cian support. Its API terms restrict automated collection/copying/distribution through that interface without prior permission. This is not a general public-marketplace feed.
-- **Domclick:** the public developer API found during research is for agency chats; the API/statistics material concerns the publisher's own listings. XML feeds are for submitting a partner's inventory to Domclick, not downloading all public listings.
-- **Youla:** the official help describes mass publication of one's own advertisements through a tariff; no public read/search API for the full catalogue was found.
-- **Yandex Realty:** XML integration is for submitting a partner's inventory. The current terms expressly restrict automated copying, reproduction and commercial/public redistribution of service data without prior written permission.
+- **Avito:** candidate public frontend search endpoint `https://www.avito.ru/web/1/js/items` (GET), observed in an open-source monitor. Separate from Avito Business API, which is account-oriented.
+- **Cian:** candidate public frontend search endpoint `https://api.cian.ru/search-offers/v2/search-offers-desktop/` (POST JSON). This is a frontend search interface, not a documented redistribution contract.
+- **Domclick:** candidate JSON catalogue endpoint `https://offers-service.domclick.ru/research/v5/offers/`. A public code example uses it; the endpoint may return 403/429 and is not documented as a stable public developer API.
+- **Yandex Realty:** public search HTML embeds initial results in `window.INITIAL_STATE.search.offers.entities` (around 20 results in the observed implementation). Deeper infinite-scroll uses a signed gate API; Cobalt must not bypass that gate or its access controls.
+- **Youla:** official XML/YML integration found is an upload mechanism for publishing a user's own inventory to Youla, not an export of the public catalogue. A current third-party API `/api-youla/ads` exists through Rest-App, but that is an external aggregator's database, not Youla's own API. No durable self-operated public read endpoint has yet been confirmed.
 
-This is a technical source-access checkpoint, not a legal opinion. Do not treat public visibility as permission to copy/rehost listing descriptions, photographs, seller contact details or personal data. Do not bypass authentication, CAPTCHA, rate limits or other access controls. For each connector, record the exact permitted access basis before activating collection. The product must not use Metrapi's API or database as its source.
+### Third-party aggregate feeds found (research only)
 
-The catalogue remains honest and empty until real source records are imported. No synthetic demonstration listings are to be inserted. The detailed source-by-source findings and next integration steps are in docs/SOURCE_INTEGRATION_RESEARCH.md.
+- **InPars:** `GET/POST https://inpars.ru/api/v2/estate`, JSON/XML. Its documented source IDs explicitly include Avito=1, Cian=2, Youla=5, Yandex Realty=13 and Domclick=22. Up to 1,000 records/request; 10 requests/min. Paid access is priced by region and sale/rent selection (published price: 3,000 RUB/30 days; Moscow is double). This proves an all-five feed exists commercially, but it is another vendor's collected database, not a source-native feed and not the independent Cobalt ingestion route.
+- **Rest-App:** published JSON/XML endpoints for Cian and Youla and a shared account for Avito, Cian, Youla and other sites. Published access: 15-day trial, then from 4,000 RUB/30 days and a shared 10,000-ads/day limit. Domclick and Yandex were not confirmed on that common plan.
+- **ADS-API:** advertises a collected database and a REST API, but the API Portal catalogue record is marked updated 29 Oct 2025 and says last data updates were December 2024. Do not use it as a fresh primary source without a successful current-data verification.
+
+The technical references, endpoints and limitations are maintained in `docs/SOURCE_INTEGRATION_RESEARCH.md`. These findings are leads for controlled live smoke tests, not claims that adapters already exist or that the endpoints are guaranteed stable. Public visibility or a reachable frontend endpoint does not by itself grant rights to republish photos, descriptions, contact details or personal data. Do not bypass login, CAPTCHA, signed access gates, rate limits or other technical controls. Do not use Metrapi, InPars, Rest-App or ADS-API as Cobalt's production source unless a separate data licence explicitly permits the intended use.
+
+The catalogue remains honest and empty until real source records are imported. No synthetic demonstration listings are to be inserted.
 
 ## Verification completed
 
@@ -78,7 +84,7 @@ The catalogue remains honest and empty until real source records are imported. N
 1. Confirm this 0.3.0 vertical slice passes CI and deploys with the new PostgreSQL migration.
 2. Finish the catalogue experience: richer filters, map, image gallery, seller/owner presentation and saved searches.
 3. Build the moderation workspace for classifying sellers and resolving duplicate properties.
-4. Implement the first source connector for the confirmed five-platform scope, beginning with the first source for which a valid read/redistribution channel is confirmed; verify genuine records end-to-end.
+4. Run controlled read-only smoke tests for the four discovered frontend search interfaces, then implement the Avito connector first; resolve a self-operated Youla read path separately. Activate public re-display only after the required rights are checked.
 5. Add API usage analytics, quotas and account-level access controls.
 6. Plan migration from temporary Render Free PostgreSQL to an approved durable database. Do not upgrade to paid Render without explicit approval.
 
@@ -89,4 +95,4 @@ The catalogue remains honest and empty until real source records are imported. N
 - Preserve the existing website and Android app unless specifically requested.
 - Keep uncertain/professional/conflicted sellers out of the confirmed-private-owner filter.
 - Count distinct canonical properties, not listing rows, for seller activity.
-- Do not use Metrapi as a data source. Verify and record a permitted read/redistribution channel for each of Avito, Cian, Domclick, Youla and Yandex Realty before enabling it; never bypass access controls or insert synthetic listings.
+- Do not use Metrapi or a third-party aggregator database as the production source. Verify each connector and the applicable display/processing rights; do not bypass authentication, CAPTCHA, signed gates or rate limits; do not insert synthetic listings.

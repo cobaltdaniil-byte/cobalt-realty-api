@@ -3,52 +3,101 @@
 **Checked:** 2026-12-05  
 **Product:** Cobalt Realty  
 **Confirmed first wave:** Avito, Cian, Domclick, Youla, Yandex Realty  
-**Goal:** Build an independent property catalogue and ingestion pipeline. Metrapi is a product reference only, never a data source.
+**Goal:** Build Cobalt's own property ingestion pipeline. Metrapi is a product reference only, never a data source.
 
-## Why source direction matters
+## What Metrapi discloses about its collection model
 
-Several official marketplace integrations found during research are designed to publish an agency/developer's own XML inventory *to* a portal. That is the opposite direction from Cobalt Realty's requirement: reading public marketplace advertisements *from* a portal into Cobalt Realty. An upload feed must not be mistaken for an export API.
+Metrapi's current API documentation describes a normalized database of advertisements collected from eight external sources. Its public offer says advertisements are collected automatically from open/public sources. Its item refresh endpoint explicitly reopens the original source page and reparses listing fields. This is strong evidence for an independently operated collection-and-normalization pipeline, rather than a single universal first-party feed. It does not disclose their private implementation code.
 
-## Source-by-source status
+References:
+- https://metrapi.ru/api-docs.html
+- https://metrapi.ru/offer.html
 
-| Source | Official interfaces found | What they provide | General public listing read API |
+## Candidate source-native/frontend interfaces
+
+These are observed public frontend routes or page data structures, not guaranteed supported developer APIs. Their purpose here is to identify technical entry points for controlled, read-only smoke tests.
+
+| Source | Candidate interface | Method / response | Status and limitation |
 |---|---|---|---|
-| Avito | Avito Business API / developer catalogue | Account-oriented operations for an authorised seller's own advertisements | Not confirmed |
-| Cian | Public API at public-api.cian.ru; account access key requested via import@cian.ru | Account-level API functionality; API terms govern use and restrict automated collection/copying/distribution through the API without prior permission | Not confirmed |
-| Domclick | Public agency chat API; API statistics material; XML feed integration | Agency chats/statistics for publisher inventory; partner XML is an upload route | Not confirmed |
-| Youla | Official Help Center and paid-tariff bulk publication | Publishing the account holder's own advertisements in bulk | Not found |
-| Yandex Realty | XML/partner feed; official service terms | Submitting a partner's own listings; current terms restrict automated copying and commercial/public redistribution without prior written permission | Not found |
+| Avito | `https://www.avito.ru/web/1/js/items` | GET, JSON search response | Described by an open-source monitor as public search without account cookies. It is an internal frontend endpoint, not an official supported public-marketplace API. |
+| Cian | `https://api.cian.ru/search-offers/v2/search-offers-desktop/` | POST, JSON body containing `jsonQuery` | Described by an open-source monitor as frontend search without login. Internal frontend contract; can change. |
+| Domclick | `https://offers-service.domclick.ru/research/v5/offers/` | GET, JSON | Found in a public code example. Example uses offer/category/deal/address/price/offset/limit. The code treats HTTP 403/429 as BLOCKED. Not an official stable developer contract. |
+| Yandex Realty | Public search page HTML, initial `window.INITIAL_STATE.search.offers.entities` | GET HTML / SSR state | Open-source monitor reports about 20 initial results in HTML. Deeper infinite scroll uses a signed `crc` gate API; do not bypass its gate. |
+| Youla | No current durable source-native read endpoint confirmed | — | Official XML/YML documentation describes uploading an agency's own advertisements to Youla, not exporting the full public catalogue. |
 
-## Primary references
+Technical references:
+- Avito/Cian/Yandex open-source monitor: https://github.com/Miraines/real-estate-parser
+- Domclick endpoint example: https://github.com/BRKME/dacha/blob/main/domclick.py
+- Youla official feed direction: https://help.youla.ru/level-3/avtozagruzka-obyavleniy
 
-- Avito developer API catalogue: https://developers.avito.ru/api-catalog
-- Avito Business API entry point: https://developers.avito.ru/
-- Cian API documentation: https://public-api.cian.ru/docs/latest
-- Cian API usage terms: https://www.cian.ru/legal-documents/usloviya_ispolzovaniya_servisa_api_855
-- Domclick public agency chat API: https://public-api.domclick.ru/chats/swagger
-- Domclick API statistics for publisher listings: https://domclick.ru/fs/public/docs/Статистика_API_Домклик.pdf
-- Youla Help Center, bulk publication: https://help.youla.ru/level-2/podacha
-- Yandex Realty partner feed information: https://realty.yandex.ru/promotion/
-- Yandex Realty current terms: https://yandex.ru/legal/realty_termsofuse/ru/
+### Operational rules for these interfaces
 
-## Engineering decision
+1. Make a read-only smoke test per source and record HTTP status, response shape, listing ID, canonical source URL and observed time.
+2. Respect each site's published limits and robots/terms. On 403, 429, CAPTCHA, a signed gate, or an authentication wall, mark the source blocked and stop. No proxy rotation, TLS fingerprint spoofing, CAPTCHA solving, signed-token bypass or other access-control evasion.
+3. Do not assume the frontend endpoint will remain stable. Version each parser and validate response schemas before ingestion.
+4. Initially retain only fields needed for property search and source attribution. Do not harvest or republish phone numbers or other personal data without a documented lawful basis.
+5. Before public re-display of descriptions, photographs or contact information, confirm the applicable rights and source terms. Public accessibility alone is not a licence.
 
-Do not write five guessed scrapers against page internals and pretend that they are durable integrations. Such code would be brittle, and for some sources the current published terms explicitly restrict automated copying or redistribution.
+## Third-party aggregate APIs (reference only; not Cobalt's production data source)
 
-Build the Cobalt Realty ingestion core independently of any one provider:
+These services prove there is a market for aggregate listing feeds, but they already operate their own collection databases. They are not native feeds from the portals and should not be mistaken for an independent Cobalt collector.
 
-1. One adapter per source with its own credentials/configuration, paging, rate limits, health state and last-success timestamp.
-2. A normalized listing contract feeding the existing idempotent /api/v1/listings/batch persistence path.
-3. Per-source external IDs and canonical property matching so one property advertised on several portals can be represented as one property with multiple source listings.
-4. Source status transitions for active, withdrawn, expired and unavailable records, plus price-history observations.
-5. Retain the source URL and observed timestamps. Store photographs, descriptions, seller names and contact details only when the applicable channel grants the required rights and data-processing basis.
-6. Do not enable a connector until its read access and onward display/use rights are confirmed. Never bypass login, CAPTCHA, rate limits, or other technical access controls.
+### InPars
 
-## Next implementation order
+- API base endpoint: `https://inpars.ru/api/v2/estate` (GET/POST; JSON or XML).
+- Source IDs: Avito=1, Cian=2, Youla=5, Yandex Realty=13, Domclick=22.
+- Default list size 500; maximum 1,000; 10 requests/min.
+- URL refresh task endpoint: `https://inpars.ru/api/v2/estate/task`; up to 10 URLs/request; currently supports Avito, Cian, Youla and Domclick for this URL-task function (not Yandex).
+- Published tariff: 500 RUB/3 days or 3,000 RUB/30 days for one region and one deal type (sale/rent); Moscow rate is doubled. This is paid and is not approved as a Cobalt data dependency.
+- API documentation and tariff:
+  - https://inpars.ru/content/api
+  - https://inpars.ru/pay/api
 
-1. Confirm a working read channel for Avito that covers the intended public inventory, not merely one authorised seller account.
-2. Use that confirmed contract to implement and test the first end-to-end adapter against the existing database.
-3. Reuse the proven adapter/normalization pattern for Cian, Domclick, Youla and Yandex Realty, each only when its own read channel is confirmed.
-4. Run a small real-data validation before enabling scheduled collection: source IDs, listing fields, original links, duplicate behaviour, price history and stale/removed listing handling.
+### Rest-App
 
-**No demo properties. No Metrapi API. No paid services or infrastructure without explicit approval.**
+- Offers `/api-cian/ads` and `/api-youla/ads` JSON/XML endpoints and common access to Avito, Cian, Youla and other sources.
+- Published access: 15-day trial; from 4,000 RUB per 30 days; shared limit of 10,000 advertisements/day; up to 1,000/request.
+- No confirmation that Domclick and Yandex are included in that same access.
+- These endpoints return the vendor's collected base, not source-native portal feeds.
+- References:
+  - https://rest-app.net/api-cian
+  - https://rest-app.net/api-youla
+  - https://rest-app.net/connect
+
+### ADS-API
+
+- Advertises an API to a separately collected database, with advertised access to Avito, Yandex Realty, Cian, Youla and other portals.
+- API price page lists 3,000 RUB/month standard, 2,000 without phones, and 5,000 for one-second polling; 14-day test access.
+- A catalogue record last updated 29 Oct 2025 states the dataset's last additions were December 2024. Treat feed freshness as unverified; not a current primary source.
+- References:
+  - https://ads-api.ru/apiorder
+  - https://ads-api.ru/price
+  - https://apiportal.ru/catalog/dostup-k-baze-cherez-api-integratsiya-s-bazoy-obektov-nedvizhimosti-dlya-sistem-tipa-crm-saytov-i-t-/
+
+## Implementation direction
+
+Do not write five guessed collectors and claim they work. Build independent, source-specific adapters using the existing Cobalt ingestion path:
+
+1. **Avito first:** run a read-only request against the public search interface with a narrow real-estate query; confirm JSON shape, pagination, source item ID, fields and original URL.
+2. **Cian second:** same smoke-test discipline for the public search endpoint; stop on a challenge/block response.
+3. **Domclick third:** validate request parameters and response schema; treat 403/429 as blocked, not as a prompt to evade controls.
+4. **Yandex fourth:** parse only the initial public SSR result set; do not call or bypass the signed gate API.
+5. **Youla fifth:** find a current self-operated read path or a source-approved feed. The official YML/XML help page only covers uploading one's own ads; do not substitute a third-party vendor database without explicit approval.
+
+Each adapter should:
+- have a stable source key and external listing ID;
+- normalize into the existing `ListingCreateRequest` / `POST /api/v1/listings/batch` contract;
+- persist source URL, observed timestamp, photos only where allowed, raw non-sensitive attributes and source status;
+- use conservative cross-source object matching;
+- track new, price-changed, relisted, removed and stale listings;
+- expose health, last-success time, error state and rate-limit backoff.
+
+## Current implementation state
+
+- Existing Cobalt database, listing models, price history, idempotent batch ingest, public catalogue and customer read API are already present.
+- **No external source adapter or scheduled ingestion worker is implemented yet.**
+- No live source request has yet been confirmed from the Cobalt runtime.
+- No third-party provider has been purchased or connected.
+- No synthetic listings are to be inserted.
+
+**No Metrapi API. No paid third-party dependency without explicit approval. No bypass of access controls.**
