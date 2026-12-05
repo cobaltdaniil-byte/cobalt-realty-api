@@ -103,11 +103,11 @@ The administrator can register a partner feed after recording the contractual/pe
 
 All routes require the existing administrator browser session. Each run records created/updated/rejected counts and bounded error details; each listing uses the existing idempotent source/source-listing-ID key and price history. Items from sources not approved on that feed are rejected. This is a partner-supplied JSON ingestion interface, not a crawler or an automatic connection to Avito/Cian/Domclick/Yandex/Youla. Do not register a source until the partner's right to transmit and Cobalt's right to process/display the data have been verified.
 
-The administrator interface for this workflow is available at `/moderation/feeds`. It can register and pause feeds, accept a pasted normalized JSON batch, and show each feed's recent ingestion history. The authorization reference is an audit field only; a person must verify the underlying permission documents before enabling a feed.
+The administrator interface for this workflow is available at `/moderation/feeds`. It can register and pause feeds, accept a pasted normalized JSON batch or a partner-supplied YRL/XML file, and show each feed's recent ingestion history. For YRL, the administrator selects the portal from the feed's allow-list and chooses a local file; Cobalt does not download the portal feed itself. The authorization reference is an audit field only; a person must verify the underlying permission documents before enabling a feed.
 
 ## Partner YRL format support
 
-A bounded parser for partner-supplied residential YRL XML files is being added. It accepts a `realty-feed` document, maps supported fields and validates each offer; it does not fetch files from external websites or insert records by itself. A registered partner feed and administrator-triggered upload are required.
+A bounded parser for partner-supplied residential YRL XML files accepts a `realty-feed` document, maps supported fields and validates each offer. The `/moderation/feeds` page now lets an administrator select a local XML file for an active feed and approved portal, then explicitly submit it for import. Cobalt does not fetch files from external websites.
 
 ## Database and deployment
 

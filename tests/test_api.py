@@ -638,8 +638,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.15" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.15")
+    assert "/static/product.js?v=0.3.16" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.16")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -1099,9 +1099,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.15" in page.text
+    assert "product.js?v=0.3.16" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.15")
+    bundle = client.get("/static/product.js?v=0.3.16")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1237,9 +1237,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.15" in page.text
+    assert "product.js?v=0.3.16" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.15")
+    bundle = client.get("/static/product.js?v=0.3.16")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -1378,3 +1378,17 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
     assert malformed.status_code == 200
     assert malformed.json()["run"]["status"] == "failed"
     assert malformed.json()["run"]["rejected_count"] == 1
+
+
+
+def test_partner_feed_browser_has_native_yrl_file_picker():
+    page = client.get("/moderation/feeds")
+    assert page.status_code == 200
+    assert "product.js?v=0.3.16" in page.text
+
+    bundle = client.get("/static/product.js?v=0.3.16")
+    assert bundle.status_code == 200
+    assert "feed-yrl-import" in bundle.text
+    assert 'type="file"' in bundle.text
+    assert 'accept=".xml,text/xml,application/xml"' in bundle.text
+    assert "/runs/yrl" in bundle.text

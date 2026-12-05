@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.17-dev — protected YRL/XML upload integrated with partner feeds; CI/Render verification pending; no partner connected  
+**Checkpoint:** 0.3.18-dev — YRL partner-file upload UI; protected import API passed CI (71 tests); UI CI/Render verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -73,13 +73,21 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - This update adds no database migration and no records. No synthetic listings were added.
 
 
+## YRL partner-file upload UI — 0.3.18-dev
+
+- Added a native XML file picker to each registered partner feed, with a portal selector limited to that feed's approved source keys.
+- The browser checks the 5 MiB file limit, reads the selected file locally and sends it only after an explicit submit to the protected `/runs/yrl` endpoint.
+- Per-run totals and parser/import errors use the same audit display as JSON batch uploads. Inactive feeds cannot submit.
+- Added a browser regression test for the file picker, accepted XML MIME/extensions and protected endpoint link; static bundle cache version advanced to 0.3.16.
+- CI/Render verification pending for 0.3.18-dev. No partner feed has been registered or used with a real source file yet.
+
 ## YRL upload integration — 0.3.17-dev
 
 - Added protected `POST /api/v1/moderation/feeds/{feed_id}/runs/yrl`. It accepts a partner-supplied XML document only for an active registered feed and a source key explicitly allowed by that feed.
 - Valid parser offers are imported through the same idempotent listing upsert and price-history pipeline as JSON batches; parser failures and per-offer validation failures are recorded in the existing ingestion-run audit. Mixed files are marked partial.
 - Partner `internal-id` values are namespaced by partner-feed UUID in the database uniqueness key, while the original ID and feed ID are retained in non-sensitive raw attributes. This prevents two partners using the same portal's internal ID from overwriting one another.
 - Initial CI run 47512893338 passed 70 tests but the unauthenticated-route test inherited a moderator cookie from the preceding test. The test now explicitly clears that cookie before asserting the 401 response.
-- Added end-to-end tests for allow-list enforcement, invalid XML audit, partial success, same-feed retries and cross-feed ID collision protection. CI/Render verification pending for 0.3.17-dev.
+- Added end-to-end tests for allow-list enforcement, invalid XML audit, partial success, same-feed retries and cross-feed ID collision protection. GitHub Actions run 47512955313 for commit `64b8d2ea45d2d86c5ee11bfe20e1fbe9b87c92c2` passed: **71 passed, 5 warnings**.
 - The admin file selector will be added in the next UI slice; this endpoint is available only through the protected administrator API for now.
 - No partner has been connected and no external portal data has been collected. This enables importing a file supplied under an approved partner arrangement; it is not an automatic Yandex/Avito crawler.
 
