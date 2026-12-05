@@ -139,7 +139,7 @@ def test_parse_rss_feed_maps_real_listing_fields_without_guessing():
     assert payload is not None
     assert payload.source == "avito"
     assert payload.price == 5700000
-    assert payload.attributes["source_parser"] == "avito-public-rss-0.1"
+    assert payload.attributes.model_dump()["source_parser"] == "avito-public-rss-0.1"
 
 
 def test_parse_rss_feed_ignores_non_avito_links_and_entries_without_stable_ids():
