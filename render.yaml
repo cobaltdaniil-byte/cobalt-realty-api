@@ -1,11 +1,13 @@
 services:
   - type: web
-    name: cobalt-realty-api
+    name: cobalt-realty-api-test
     runtime: python
     plan: free
+    region: frankfurt
     buildCommand: pip install .
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
+    autoDeployTrigger: checksPass
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
