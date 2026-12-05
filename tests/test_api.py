@@ -624,6 +624,108 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert signed_out.status_code == 401
 
 
+def test_saved_searches_are_account_scoped_and_persistent():
+    assert client.get("/api/v1/account/saved-searches").status_code == 401
+
+    first_user = client.post("/api/v1/account/register", json={
+        "email": "search-owner@example.test",
+        "display_name": "Владелец поиска",
+        "password": "secure-test-password",
+    })
+    assert first_user.status_code == 200
+
+    created = client.post("/api/v1/account/saved-searches", json={
+        "name": "Уфа до 12 млн",
+        "filters": {
+            "city": "Уфа",
+            "property_type": "apartment",
+            "deal_type": "sale",
+            "max_price": 12000000,
+            "private_owner_only": True,
+            "sort_by": "price_asc",
+        },
+    })
+    assert created.status_code == 200, created.text
+    saved = created.json()["item"]
+    assert saved["name"] == "Уфа до 12 млн"
+    assert saved["filters"]["city"] == "Уфа"
+    assert saved["filters"]["max_price"] == 12000000
+    search_id = saved["id"]
+
+    listed = client.get("/api/v1/account/saved-searches")
+    assert listed.status_code == 200
+    assert len(listed.json()["items"]) == 1
+    assert listed.json()["items"][0]["id"] == search_id
+
+    # A different account must not see or delete another user's saved search.
+    assert client.post("/api/v1/account/logout").status_code == 200
+    second_user = client.post("/api/v1/account/register", json={
+        "email": "other-user@example.test",
+        "display_name": "Другой пользователь",
+        "password": "secure-test-password",
+    })
+    assert second_user.status_code == 200
+    assert client.get("/api/v1/account/saved-searches").json()["items"] == []
+    forbidden_delete = client.delete("/api/v1/account/saved-searches/" + search_id)
+    assert forbidden_delete.status_code == 404
+
+    deleted = client.delete("/api/v1/account/saved-searches/" + search_id)
+    # The current user is not the owner, so the object remains private.
+    assert deleted.status_code == 404
+
+
+def test_saved_search_validation_and_limit_fields():
+    registered = client.post("/api/v1/account/register", json={
+        "email": "validation@example.test",
+        "display_name": "Проверка",
+        "password": "secure-test-password",
+    })
+    assert registered.status_code == 200
+
+    inverted_range = client.post("/api/v1/account/saved-searches", json={
+        "name": "Неверная цена",
+        "filters": {"min_price": 5000000, "max_price": 1000000},
+    })
+    assert inverted_range.status_code == 422
+
+    land_rent = client.post("/api/v1/account/saved-searches", json={
+        "name": "Аренда земли",
+        "filters": {"property_type": "land", "deal_type": "rent"},
+    })
+    assert land_rent.status_code == 422
+
+
+def test_catalogue_supports_price_filter_and_price_sorting(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    expensive = create_listing(listing_payload(
+        source_listing_id="catalog-price-high", price=12000000, unit_number="101"
+    ))
+    affordable = create_listing(listing_payload(
+        source_listing_id="catalog-price-low", price=8000000, unit_number="102"
+    ))
+    assert expensive.status_code == 200, expensive.text
+    assert affordable.status_code == 200, affordable.text
+
+    sorted_results = client.get("/web/listings", params={"sort_by": "price_asc"})
+    assert sorted_results.status_code == 200, sorted_results.text
+    assert [item["price"] for item in sorted_results.json()["items"]] == [8000000, 12000000]
+
+    ranged = client.get("/web/listings", params={
+        "min_price": 9000000,
+        "max_price": 13000000,
+        "private_owner_only": "true",
+    })
+    assert ranged.status_code == 200, ranged.text
+    assert ranged.json()["total"] == 1
+    assert ranged.json()["items"][0]["price"] == 12000000
+
+    invalid_range = client.get("/web/listings", params={
+        "min_price": 13000000,
+        "max_price": 9000000,
+    })
+    assert invalid_range.status_code == 422
+
+
 def test_duplicate_registration_and_invalid_password_are_rejected():
     payload = {
         "email": "same@example.test",

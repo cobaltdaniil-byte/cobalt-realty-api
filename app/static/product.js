@@ -17,7 +17,11 @@
     const response = await fetch(url, Object.assign({ credentials: "same-origin" }, options || {}));
     let data = {};
     try { data = await response.json(); } catch (e) {}
-    if (!response.ok) throw new Error(data.detail || "Не удалось выполнить запрос");
+    if (!response.ok) {
+      const error = new Error(data.detail || "Не удалось выполнить запрос");
+      error.status = response.status;
+      throw error;
+    }
     return data;
   }
   const typeNames = {
@@ -50,33 +54,171 @@
   async function catalog() {
     shell(
       '<section class="hero"><div class="wrap"><h1>Недвижимость.<br>Данные без границ.</h1>' +
-      '<p>Единый каталог объектов и API, чтобы подключать недвижимость к собственным сайтам и сервисам.</p>' +
-      '<form class="search" id="searchForm"><input name="city" placeholder="Город или район">' +
-      '<select name="property_type"><option value="">Любой тип</option><option value="apartment">Квартиры</option>' +
-      '<option value="house">Дома</option><option value="land">Участки</option><option value="commercial">Коммерция</option></select>' +
-      '<select name="deal_type"><option value="">Продажа и аренда</option><option value="sale">Продажа</option><option value="rent">Аренда</option></select>' +
-      '<button class="btn">Найти</button></form></div></section>' +
-      '<section class="section"><div class="wrap"><div class="heading"><div><h2>Последние объявления</h2>' +
-      '<div class="muted">Объекты из подключённых источников</div></div><span class="muted" id="count">Загрузка…</span></div>' +
-      '<div class="grid" id="cards"><div class="empty">Загружаем каталог…</div></div></div></section>'
+      '<p>Поиск по объектам с прозрачными источниками, ценами и данными о продавцах.</p>' +
+      '<form class="filter-box" id="searchForm">' +
+      '<div class="filter-grid">' +
+      '<label class="filter-field">Город или район<input name="city" maxlength="120" placeholder="Например, Уфа"></label>' +
+      '<label class="filter-field">Тип недвижимости<select name="property_type"><option value="">Любой тип</option><option value="apartment">Квартиры</option><option value="house">Дома</option><option value="land">Участки</option><option value="commercial">Коммерция</option></select></label>' +
+      '<label class="filter-field">Тип сделки<select name="deal_type"><option value="">Продажа и аренда</option><option value="sale">Продажа</option><option value="rent">Аренда</option></select></label>' +
+      '<label class="filter-field">Сортировка<select name="sort_by"><option value="recent">Сначала новые</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select></label>' +
+      '<label class="filter-field">Цена от, ₽<input name="min_price" type="number" min="1" step="1" inputmode="numeric" placeholder="Без минимума"></label>' +
+      '<label class="filter-field">Цена до, ₽<input name="max_price" type="number" min="1" step="1" inputmode="numeric" placeholder="Без максимума"></label>' +
+      '</div>' +
+      '<div class="filter-bottom"><label class="toggle"><input name="private_owner_only" type="checkbox" value="true"><span>Только подтверждённые частные собственники</span></label>' +
+      '<div class="filter-actions"><button class="btn" type="submit">Найти объекты</button><button class="btn ghost" type="button" id="saveSearch">Сохранить поиск</button><button class="btn text-btn" type="button" id="resetSearch">Сбросить</button></div></div>' +
+      '<div id="searchMessage" class="notice hidden" aria-live="polite"></div></form></div></section>' +
+      '<section class="section"><div class="wrap"><div class="heading"><div><h2>Каталог недвижимости</h2>' +
+      '<div class="muted">Реальные объявления из подключённых источников</div></div><span class="muted" id="count">Загрузка…</span></div>' +
+      '<div class="grid" id="cards"><div class="empty">Загружаем каталог…</div></div>' +
+      '<div class="load-more-wrap"><button class="btn ghost hidden" id="loadMore" type="button">Показать ещё</button></div></div></section>'
     );
-    async function load(params) {
-      const query = new URLSearchParams(params || {});
-      query.set("limit", "30");
+
+    const form = document.getElementById("searchForm");
+    const cards = document.getElementById("cards");
+    const count = document.getElementById("count");
+    const loadMore = document.getElementById("loadMore");
+    const searchMessage = document.getElementById("searchMessage");
+    const allowedKeys = ["city", "property_type", "deal_type", "min_price", "max_price", "private_owner_only", "sort_by"];
+    let activeFilters = {};
+    let loaded = 0;
+    let total = 0;
+    const pageSize = 30;
+
+    function readForm() {
+      const result = {};
+      for (const [key, value] of new FormData(form).entries()) {
+        if (key === "private_owner_only") {
+          result[key] = "true";
+        } else if (String(value).trim() !== "") {
+          result[key] = String(value).trim();
+        }
+      }
+      return result;
+    }
+
+    function fillForm(params) {
+      allowedKeys.forEach((key) => {
+        const control = form.elements.namedItem(key);
+        if (!control) return;
+        if (key === "private_owner_only") {
+          control.checked = params.get(key) === "true";
+        } else {
+          control.value = params.get(key) || "";
+        }
+      });
+      updateDealOptions();
+    }
+
+    function updateDealOptions() {
+      const type = form.elements.namedItem("property_type").value;
+      const rent = form.elements.namedItem("deal_type").querySelector('option[value="rent"]');
+      rent.disabled = type === "land";
+      if (type === "land" && form.elements.namedItem("deal_type").value === "rent") {
+        form.elements.namedItem("deal_type").value = "sale";
+      }
+    }
+
+    function currentUrl(filters) {
+      const query = new URLSearchParams(filters);
+      return query.toString() ? "/?" + query.toString() : "/";
+    }
+
+    function showSearchMessage(message, isError) {
+      searchMessage.textContent = message;
+      searchMessage.classList.remove("hidden");
+      searchMessage.classList.toggle("error", Boolean(isError));
+      searchMessage.classList.toggle("notice", !isError);
+    }
+
+    async function load(filters, append) {
+      activeFilters = Object.assign({}, filters || {});
+      const query = new URLSearchParams(activeFilters);
+      query.set("limit", String(pageSize));
+      query.set("offset", String(append ? loaded : 0));
       const data = await api("/web/listings?" + query.toString());
-      document.getElementById("count").textContent = data.total + " объявлений";
-      document.getElementById("cards").innerHTML = data.items.length
-        ? data.items.map(card).join("")
-        : '<div class="empty"><b>Объявления скоро появятся</b><p class="muted">Каталог уже готов. Сейчас подключаются источники данных и первые загрузки недвижимости.</p></div>';
+      total = data.total;
+      const html = data.items.map(card).join("");
+      if (append) cards.insertAdjacentHTML("beforeend", html);
+      else cards.innerHTML = html || '<div class="empty"><b>По этому запросу пока нет объявлений</b><p class="muted">Каталог показывает только реальные записи. Новые объекты появятся после подключения разрешённых источников данных.</p></div>';
+      loaded = append ? loaded + data.items.length : data.items.length;
+      count.textContent = total ? "Показано " + loaded + " из " + total : "0 объявлений";
+      loadMore.classList.toggle("hidden", loaded >= total);
     }
-    document.getElementById("searchForm").addEventListener("submit", (event) => {
+
+    function setUrl(filters, replace) {
+      const url = currentUrl(filters);
+      if (replace) history.replaceState({}, "", url);
+      else history.pushState({}, "", url);
+    }
+
+    form.addEventListener("submit", (event) => {
       event.preventDefault();
-      load(Object.fromEntries(new FormData(event.target).entries())).catch(showError);
+      const filters = readForm();
+      searchMessage.classList.add("hidden");
+      loaded = 0;
+      setUrl(filters, false);
+      load(filters, false).catch(showError);
     });
-    try { await load({}); } catch (error) {
-      document.getElementById("cards").innerHTML = '<div class="empty">Не удалось загрузить каталог. Попробуйте обновить страницу.</div>';
-    }
+
+    form.elements.namedItem("property_type").addEventListener("change", updateDealOptions);
+    document.getElementById("resetSearch").addEventListener("click", () => {
+      form.reset();
+      updateDealOptions();
+      const filters = readForm();
+      setUrl(filters, false);
+      searchMessage.classList.add("hidden");
+      loaded = 0;
+      load(filters, false).catch(showError);
+    });
+
+    document.getElementById("saveSearch").addEventListener("click", async () => {
+      const name = window.prompt("Как назвать этот поиск?");
+      if (name === null) return;
+      if (name.trim().length < 2) {
+        showSearchMessage("Название должно содержать хотя бы два символа.", true);
+        return;
+      }
+      try {
+        await api("/api/v1/account/saved-searches", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: name.trim(), filters: activeFilters })
+        });
+        showSearchMessage("Поиск сохранён в личном кабинете.");
+      } catch (error) {
+        if (error.status === 401) {
+          searchMessage.innerHTML = 'Чтобы сохранить поиск, <a href="/login">войдите в аккаунт</a>. После входа вернитесь к этому запросу.';
+          searchMessage.classList.remove("hidden");
+          searchMessage.classList.add("notice");
+        } else {
+          showSearchMessage(error.message, true);
+        }
+      }
+    });
+
+    loadMore.addEventListener("click", () => {
+      load(activeFilters, true).catch(showError);
+    });
+
+    window.addEventListener("popstate", () => {
+      const params = new URLSearchParams(window.location.search);
+      fillForm(params);
+      loaded = 0;
+      load(Object.fromEntries(params.entries()), false).catch(showError);
+    });
+
+    const initial = new URLSearchParams(window.location.search);
+    fillForm(initial);
+    const filters = {};
+    allowedKeys.forEach((key) => {
+      if (initial.has(key)) filters[key] = initial.get(key);
+    });
+    activeFilters = filters;
+    load(filters, false).catch(() => {
+      cards.innerHTML = '<div class="empty">Не удалось загрузить каталог. Попробуйте обновить страницу.</div>';
+    });
   }
+
   function showError(error) {
     const node = document.getElementById("formError");
     if (node) { node.textContent = error.message; node.classList.remove("hidden"); }
@@ -142,15 +284,49 @@
     try {
       const me = await api("/api/v1/account/me");
       const data = await api("/api/v1/account/api-keys");
+      const searches = await api("/api/v1/account/saved-searches");
       shell('<section class="page"><div class="wrap"><div class="heading"><div><h1>Личный кабинет</h1>' +
         '<p class="muted">Здравствуйте, ' + esc(me.display_name) + '</p></div>' +
-        '<button class="btn" id="logout">Выйти</button></div><div class="panel" style="max-width:none">' +
-        '<div class="heading"><div><h2>API-ключи</h2><p class="muted">Отдельный ключ для каждого вашего сайта или приложения.</p></div>' +
+        '<button class="btn" id="logout">Выйти</button></div>' +
+        '<div class="panel" style="max-width:none"><div class="heading"><div><h2>Сохранённые поиски</h2><p class="muted">Ваши фильтры доступны после входа с любого устройства.</p></div></div>' +
+        '<div id="savedSearchList"></div></div>' +
+        '<div class="panel" style="max-width:none"><div class="heading"><div><h2>API-ключи</h2><p class="muted">Отдельный ключ для каждого вашего сайта или приложения.</p></div>' +
         '</div><form id="keyForm" class="search" style="grid-template-columns:1fr auto"><input name="name" placeholder="Название подключения" minlength="2" maxlength="80" required>' +
         '<button class="btn">Создать ключ</button></form><div id="keyMessage" class="success hidden"></div>' +
         '<div id="keyList"></div><p class="notice">Полный ключ показывается только один раз. Внешний сервер отправляет его в заголовке X-API-Key или Authorization: Bearer.</p></div>' +
         '<div class="panel" style="max-width:none"><h2>Подключение</h2><p class="muted">Защищённый метод чтения объявлений:</p><code>GET /api/v1/integrations/listings</code>' +
         '<p><a href="/docs">Открыть документацию API →</a></p></div></div></section>');
+
+      const savedList = document.getElementById("savedSearchList");
+      function searchUrl(filters) {
+        const query = new URLSearchParams();
+        Object.entries(filters || {}).forEach(([key, value]) => {
+          if (value !== null && value !== undefined && value !== "" && value !== false) {
+            query.set(key, String(value));
+          }
+        });
+        return query.toString() ? "/?" + query.toString() : "/";
+      }
+      function renderSavedSearches() {
+        savedList.innerHTML = searches.items.length ? searches.items.map((item) =>
+          '<div class="saved-search"><div><b>' + esc(item.name) + '</b><div class="notice">Сохранён ' +
+          new Date(item.created_at).toLocaleDateString("ru-RU") + '</div></div><div class="saved-actions">' +
+          '<a class="btn ghost" href="' + esc(searchUrl(item.filters)) + '">Открыть</a>' +
+          '<button class="btn text-btn delete-saved-search" data-id="' + esc(item.id) + '" type="button">Удалить</button></div></div>'
+        ).join("") : '<div class="empty"><b>Сохранённых поисков пока нет</b><p class="muted">Настройте фильтры в каталоге и нажмите «Сохранить поиск».</p><a class="btn" href="/">Открыть каталог</a></div>';
+        document.querySelectorAll(".delete-saved-search").forEach((button) => {
+          button.onclick = async () => {
+            if (!window.confirm("Удалить сохранённый поиск?")) return;
+            try {
+              await api("/api/v1/account/saved-searches/" + button.dataset.id, { method: "DELETE" });
+              searches.items = searches.items.filter((item) => item.id !== button.dataset.id);
+              renderSavedSearches();
+            } catch (error) { window.alert(error.message); }
+          };
+        });
+      }
+      renderSavedSearches();
+
       const list = document.getElementById("keyList");
       function renderKeys() {
         list.innerHTML = data.items.length ? data.items.map((key) =>
@@ -191,6 +367,7 @@
       };
     } catch (error) { window.location.href = "/login"; }
   }
+
   async function nav() {
     try {
       await api("/api/v1/account/me");

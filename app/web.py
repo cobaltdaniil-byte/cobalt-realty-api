@@ -10,16 +10,17 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID
+from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import DeveloperAPIKey, DeveloperSession, PropertyObject, SellerEntity, SourceListing, WebUser
+from app.models import DeveloperAPIKey, DeveloperSession, PropertyObject, SavedSearch, SellerEntity, SourceListing, WebUser
 from app.persistence import listing_to_dict
 
 SESSION_COOKIE = "cobalt_session"
@@ -111,6 +112,29 @@ class APIKeyCreatePayload(BaseModel):
     name: str = Field(min_length=2, max_length=80)
 
 
+class SavedSearchFilters(BaseModel):
+    city: str | None = Field(default=None, max_length=120)
+    property_type: Literal["apartment", "house", "land", "commercial"] | None = None
+    deal_type: Literal["sale", "rent"] | None = None
+    min_price: float | None = Field(default=None, gt=0)
+    max_price: float | None = Field(default=None, gt=0)
+    private_owner_only: bool = False
+    sort_by: Literal["recent", "price_asc", "price_desc"] = "recent"
+
+    @model_validator(mode="after")
+    def validate_filter_combinations(self):
+        if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
+            raise ValueError("Minimum price cannot exceed maximum price.")
+        if self.property_type == "land" and self.deal_type == "rent":
+            raise ValueError("Land listings can be filtered for sale only.")
+        return self
+
+
+class SavedSearchCreatePayload(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    filters: SavedSearchFilters = Field(default_factory=SavedSearchFilters)
+
+
 def _public_user(user: WebUser) -> dict:
     return {
         "id": str(user.id),
@@ -129,6 +153,15 @@ def _api_key_item(key: DeveloperAPIKey) -> dict:
         "last_used_at": key.last_used_at,
         "revoked_at": key.revoked_at,
         "active": key.revoked_at is None,
+    }
+
+
+def _saved_search_item(item: SavedSearch) -> dict:
+    return {
+        "id": str(item.id),
+        "name": item.name,
+        "filters": item.filters or {},
+        "created_at": item.created_at,
     }
 
 
@@ -186,13 +219,23 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 .field{display:grid;gap:6px;margin:14px 0}.field label{font-size:13px;font-weight:650}.field input{border:1px solid #dce3ed;border-radius:9px;padding:12px}
 .key{padding:14px 0;border-bottom:1px solid var(--line)}.detailgrid{display:grid;grid-template-columns:1.2fr .8fr;gap:24px}.detailphoto{width:100%;height:400px;object-fit:cover;background:#e5ebf3;border-radius:14px}.detailfacts{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:18px}.fact{background:#f5f7fb;padding:12px;border-radius:10px}.fact small{display:block;color:var(--muted);font-size:12px}.fact b{font-size:15px}.badge{font-size:11px;padding:4px 8px;border-radius:20px;background:#eaf8f1;color:#087b52}.badge.off{background:#f0f2f5;color:#687487}.error{color:#b42318;background:#fff2f0;padding:10px 12px;border-radius:9px;margin:12px 0}.success{color:#087b52;background:#edfcf5;padding:11px 13px;border-radius:9px;margin:12px 0;overflow-wrap:anywhere}.btn.ghost{background:#f0f3f8;color:#35445d}.notice{font-size:13px;color:var(--muted)}
 .footer{border-top:1px solid var(--line);padding:24px 0;color:var(--muted);font-size:13px}.hidden{display:none}
-@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.search{grid-template-columns:1fr 1fr}.detailgrid{grid-template-columns:1fr}}
-@media(max-width:580px){.nav{padding:14px 16px}.links{gap:10px;font-size:12px}.wrap{padding:0 16px}.hero{padding:42px 0}.search,.grid{grid-template-columns:1fr}.cover{height:220px}}
+.filter-box{background:white;color:var(--ink);padding:16px;border-radius:16px;max-width:980px;box-shadow:0 16px 40px rgba(4,16,38,.22)}
+.filter-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.filter-field{display:grid;gap:6px;color:#526078;font-size:12px;font-weight:700}
+.filter-field input,.filter-field select{width:100%;min-width:0;border:1px solid #dfe5ee;border-radius:9px;padding:11px 12px;color:var(--ink);background:#fff;font-size:14px}
+.filter-bottom{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:14px}
+.toggle{display:flex;align-items:center;gap:9px;color:#526078;font-size:13px}.toggle input{width:17px;height:17px;accent-color:var(--blue)}
+.filter-actions,.saved-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn.ghost{background:#edf2fa;color:#35445d}.text-btn{background:transparent;color:#53627b;padding:9px 10px}
+.load-more-wrap{text-align:center;padding:24px 0}.saved-search{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:15px 0;border-bottom:1px solid var(--line)}
+.saved-search:last-child{border-bottom:0}.saved-actions .btn{font-size:13px;padding:8px 12px}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.search{grid-template-columns:1fr 1fr}.filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.detailgrid{grid-template-columns:1fr}}
+@media(max-width:580px){.nav{padding:14px 16px}.links{gap:10px;font-size:12px}.wrap{padding:0 16px}.hero{padding:42px 0}.search,.grid,.filter-grid{grid-template-columns:1fr}.cover{height:220px}.filter-bottom{align-items:flex-start;flex-direction:column}.filter-actions{width:100%}.filter-actions .btn{flex:1}.saved-search{align-items:flex-start;flex-direction:column;width:100%}}
 </style></head>
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js"></script></body></html>"""
+<script src="/static/product.js?v=0.3.6"></script></body></html>"""
 
 
 def register_web_routes(app: FastAPI) -> None:
@@ -299,6 +342,56 @@ def register_web_routes(app: FastAPI) -> None:
         ).order_by(DeveloperAPIKey.created_at.desc()).all()
         return {"items": [_api_key_item(item) for item in items]}
 
+    @app.get("/api/v1/account/saved-searches", tags=["accounts"])
+    def list_saved_searches(
+        user: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        items = db.query(SavedSearch).filter(
+            SavedSearch.user_id == user.id
+        ).order_by(SavedSearch.created_at.desc(), SavedSearch.id.desc()).all()
+        return {"items": [_saved_search_item(item) for item in items]}
+
+    @app.post("/api/v1/account/saved-searches", tags=["accounts"])
+    def create_saved_search(
+        payload: SavedSearchCreatePayload,
+        user: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        name = payload.name.strip()
+        if len(name) < 2:
+            raise HTTPException(status_code=422, detail="Saved search name must contain at least two characters.")
+        existing_count = db.query(func.count(SavedSearch.id)).filter(
+            SavedSearch.user_id == user.id
+        ).scalar() or 0
+        if existing_count >= 25:
+            raise HTTPException(status_code=409, detail="You can save up to 25 searches.")
+        record = SavedSearch(
+            user_id=user.id,
+            name=name,
+            filters=payload.filters.model_dump(exclude_none=True),
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+        return {"item": _saved_search_item(record)}
+
+    @app.delete("/api/v1/account/saved-searches/{search_id}", tags=["accounts"])
+    def delete_saved_search(
+        search_id: UUID,
+        user: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        record = db.query(SavedSearch).filter(
+            SavedSearch.id == search_id,
+            SavedSearch.user_id == user.id,
+        ).one_or_none()
+        if record is None:
+            raise HTTPException(status_code=404, detail="Saved search not found.")
+        db.delete(record)
+        db.commit()
+        return {"status": "deleted", "id": str(record.id)}
+
     @app.post("/api/v1/account/api-keys", tags=["accounts"])
     def create_api_key(
         payload: APIKeyCreatePayload,
@@ -338,25 +431,35 @@ def register_web_routes(app: FastAPI) -> None:
     def web_search(
         property_type: str | None = None,
         deal_type: str | None = None,
-        city: str | None = None,
+        city: str | None = Query(default=None, max_length=120),
         min_price: float | None = Query(default=None, gt=0),
         max_price: float | None = Query(default=None, gt=0),
         private_owner_only: bool = False,
+        sort_by: Literal["recent", "price_asc", "price_desc"] = "recent",
         limit: int = Query(default=30, ge=1, le=100),
         offset: int = Query(default=0, ge=0),
         db: Session = Depends(get_db),
     ) -> dict:
+        if min_price is not None and max_price is not None and min_price > max_price:
+            raise HTTPException(status_code=422, detail="Minimum price cannot exceed maximum price.")
+        if property_type == "land" and deal_type == "rent":
+            raise HTTPException(status_code=422, detail="Land listings can be filtered for sale only.")
         query = _apply_filters(
             db.query(SourceListing), property_type, deal_type, city,
             min_price, max_price, private_owner_only,
         )
         total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
-        items = query.order_by(
-            SourceListing.last_seen_at.desc(), SourceListing.id.desc()
-        ).offset(offset).limit(limit).all()
+        if sort_by == "price_asc":
+            ordering = (SourceListing.price.asc(), SourceListing.id.asc())
+        elif sort_by == "price_desc":
+            ordering = (SourceListing.price.desc(), SourceListing.id.desc())
+        else:
+            ordering = (SourceListing.last_seen_at.desc(), SourceListing.id.desc())
+        items = query.order_by(*ordering).offset(offset).limit(limit).all()
         return {
             "items": [listing_to_dict(db, item) for item in items],
             "total": total, "limit": limit, "offset": offset,
+            "sort_by": sort_by,
         }
 
     @app.get("/web/listings/{listing_id}", tags=["web catalog"])
