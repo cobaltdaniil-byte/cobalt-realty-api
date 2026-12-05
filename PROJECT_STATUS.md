@@ -79,7 +79,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - Render result for `https://www.avito.ru/sitemap/site/item_doma_dachi_kottedzhi_25_0.xml.gz`: **HTTP 200**, `Content-Type: application/x-gzip`, `Content-Length: 2,228,543` bytes. This confirms the item-map file exists and is served as GZIP metadata; its contents were not downloaded, decompressed, parsed or imported.
 - Existing robots results remain: `item_*=38/38` and `canonical_serp_*=17/17` allowed for the Cobalt crawler User-Agent. These are robots policy checks, not a licence to reuse content.
 - CI run 47506441672 for commit `d35fd64873eef1bb258505e64102e46dd340f7fa` passed: **51 passed, 5 warnings**.
-- The one-time diagnostic was then switched off, and the original `AVITO_SEARCH_URL=https://www.avito.ru/ufa/kvartiry/prodam` restored. `AVITO_IMPORT_ON_STARTUP=false` remains. Render is rebuilding the safe config in deployment `dep-dc9tvkdg1s2s739usc5g`; do not mark the rollback as live until Render reports `live` and startup logs confirm both flags are false.
+- The one-time diagnostic was switched off, and the original `AVITO_SEARCH_URL=https://www.avito.ru/ufa/kvartiry/prodam` restored. Render deployment `dep-dc9tvkdg1s2s739usc5g` reached **live** at 2026-12-05 09:57:33 UTC. Startup logs at 09:57:27 explicitly confirmed `AVITO_SITEMAP_PROBE_FLAG enabled=False` and `AVITO_IMPORT_STARTUP_FLAG enabled=False`; the importer did not run. The later docs-only checkpoint commit changes no application code.
 - No Avito listing records were imported and no demo records were inserted.
 
 ## Verification completed
@@ -92,6 +92,7 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - The RSS-capable code was deployed on Render; the one-time probe returned a challenge page (HTTP 200, not XML). The importer stopped without writing any records. No actual Avito listing has been imported.
 - Avito sitemap diagnostic commit `a940b4d7e76067e810135a2d823de6311cf32d0a` passed CI run 47504691669; it reads only the sitemap index after checking robots.txt.
 - Avito item-map metadata-only HEAD probe commit `d35fd64873eef1bb258505e64102e46dd340f7fa` passed CI run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47506441672 (**51 passed, 5 warnings**); a single `item_*` URL returned HTTP 200 / `application/x-gzip` / 2,228,543-byte Content-Length, with no response body read.
+- Documentation checkpoint commit `1578ca755dfee742014d5b60c21f5cea8154f46a` passed CI run https://github.com/cobaltdaniil-byte/cobalt-realty-api/actions/runs/47506860696; the run completed successfully. Its only source change is `PROJECT_STATUS.md`.
 - Item/search sitemap shard classification commits `6206f2877e25a613435d182c1cf512cef120184f` and `394e5ee186cb145e690007fd598e6483e725bf26`; final CI run 47505211830 passed **50 tests**. The first run failed on a test fixture count only; the count was corrected in the next commit.
 - Live Render sitemap index result: 8,781 entries; 57 real-estate-named (38 item maps, 17 canonical SERP maps, 2 other). No child sitemaps fetched and no listings ingested.
 - Render final state is safe: both `AVITO_SITEMAP_PROBE_ON_STARTUP=false` and `AVITO_IMPORT_ON_STARTUP=false`; original Avito search URL restored; latest rollback deployment `dep-dc9trlrrjlhs7386p430` is live.
