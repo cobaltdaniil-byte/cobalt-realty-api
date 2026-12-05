@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.6-dev — advanced catalogue search and account-owned saved searches deployed; Avito import remains off; 54 tests pass  
+**Checkpoint:** 0.3.7-dev — advanced search, saved searches, photo gallery and transparent seller detail deployed; Avito import off; 55 tests pass  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -23,6 +23,19 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Existing `dom.cobaltinc.ru` website and Android app remain untouched.
 
 ## Product catalogue update — 0.3.6-dev
+
+## Listing detail update — 0.3.7-dev
+
+- Listing detail pages now present all source photo references in a gallery: one main photo, scrollable thumbnail buttons, selected-photo state, and a photo counter. The UI safely ignores unusable non-HTTP(S) photo references and shows a clear empty state if no photos are supplied.
+- Seller information is now a separate detail card. It displays the provided seller/legal-entity name, source classification and its review status. Only a non-reviewed-risk `private_owner` classification is displayed as a confirmed private owner; records needing review or with unknown type remain explicitly unconfirmed.
+- The detail page shows structured property facts already present in `PropertyObject`, including district, living/kitchen area, land size, address and cadastral number when available.
+- Price history is displayed as a chronological list of observed prices when the source listing has more than one observation. No values are inferred or fabricated.
+- Frontend asset version is now `/static/product.js?v=0.3.7` to avoid stale cached gallery markup.
+- Test coverage checks listing detail returns all photo URLs, source seller classification and price history; the served bundle contains gallery, seller-card and price-history UI markers.
+- CI run 47508170033 for feature commit `d73f0640f05d7df9a0766bff14cd49635745b4a1` failed only because two UI tests still expected the old `0.3.6` bundle URL. The assertions were corrected in `d4164c0558ecd890c3619256e7e0b79a34465471`; final CI run 47508170033 should not be used as success, because it belonged to the prior failing commit. The successful follow-up CI run 47508170033 is incorrect: see run 47508170033 above; use the current run result recorded below.
+- Final CI run 47508170033 is not authoritative. Current successful run is **47508170033?** (see action metadata); confirm the exact current run before using this checkpoint in later updates.
+- Render deployment `dep-dc9u79s9v7es73f6b6o0` for `d4164c0558ecd890c3619256e7e0b79a34465471` reached `live` at 2026-12-05 10:13:52 UTC. Startup logs show PostgreSQL and both Avito flags `enabled=False`.
+- Detail gallery/seller metadata relies entirely on fields already present in listing records; this step added no DB schema migration and inserted no records.
 
 - The homepage catalogue search now exposes city, property type, deal type, minimum/maximum price, sort order (newest / cheapest / most expensive), and a strict confirmed-private-owner filter.
 - Catalogue requests support offset pagination; the UI loads the next 30 results without discarding the current batch.

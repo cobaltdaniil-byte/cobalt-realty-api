@@ -11,6 +11,10 @@ Cobalt Realty is a real-estate data product: a public property catalog, customer
 
 The catalog uses real records in the database. It intentionally displays an empty state until permitted source feeds or manually supplied records are connected; it does not fabricate sample properties.
 
+## Listing detail pages
+
+Listing details include the available source photos in a thumbnail gallery, property facts, seller classification/review status, and recorded price history. A seller is only labelled a confirmed private owner when the stored classifier says `private_owner` and the record is not flagged for review. Unknown or review-needed sellers remain explicitly unconfirmed.
+
 ## Saved searches
 
 Signed-in users can save up to 25 named search filters, reopen them from the dashboard on any device, and delete them. The filter set includes city, category, deal type, price range, confirmed-private-owner-only and sort order.
