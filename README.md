@@ -31,7 +31,7 @@ The `private_owner_only` search filter includes only records where the server-si
 
 - `GET /health` — process health.
 - `GET /health/ready` — database connectivity check.
-- `GET /health/self-test` — Render test-service runtime diagnostics; enabled only when `RUN_RUNTIME_SMOKE_TEST=true`.
+- `GET /health/self-test` — Render test-service runtime diagnostics; enabled only when `RUN_RUNTIME_SMOKE_TEST=true`. When PostgreSQL is configured, startup also runs a real database CRUD/session-reopen smoke test and removes its unique temporary records.
 - `POST /api/v1/sellers/classify` — explainable seller classification without persistence.
 - `POST /api/v1/listings/validate` — category/deal validation without persistence.
 - `POST /api/v1/listings` — create or update a source listing; idempotent on `(source, source_listing_id)`.
@@ -87,7 +87,7 @@ The application accepts `DATABASE_URL`. PostgreSQL URLs are supported through th
 
 - Local example: `DATABASE_URL=sqlite:///./cobalt-realty-test.db`
 - PostgreSQL example: `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DBNAME`
-- Configure `API_WRITE_KEY` as a secret before enabling ingestion. Configure a separate `API_ADMIN_KEY` secret before enabling seller-review endpoints. The Render test service runs an isolated in-memory runtime smoke test at startup and uses `/health/self-test` as its Render health-check path. The smoke test checks listing creation, idempotent price updates, price history, the strict private-owner filter and persistence of a human review decision; it does not leave sample records in the service database. Human decisions are stored as manual overrides and cannot be overwritten by later ingestion refreshes. If `contact_fingerprint` is used, send a one-way privacy-safe fingerprint; do not send or store a raw phone number in this field.
+- Configure `API_WRITE_KEY` as a secret before enabling ingestion. Configure a separate `API_ADMIN_KEY` secret before enabling seller-review endpoints. The Render test service runs two startup checks: an isolated in-memory workflow test and, when `DATABASE_URL` points to PostgreSQL, a real PostgreSQL persistence test. The PostgreSQL test creates unique temporary listings, updates a price, performs seller review, closes and reopens a database session to verify persistence, and deletes its temporary rows before returning. Render uses `/health/self-test` as its health-check path. Human decisions are stored as manual overrides and cannot be overwritten by later ingestion refreshes. If `contact_fingerprint` is used, send a one-way privacy-safe fingerprint; do not send or store a raw phone number in this field.
 
 Schema changes are managed with Alembic. The API applies pending migrations at startup before serving requests; they can also be run manually with `alembic upgrade head`. The initial baseline skips tables already created by the earlier MVP, and a follow-up migration adds unit/cadastral identifiers without replacing existing listing rows. Do not rely on the Render free service's local SQLite filesystem for durable data: provision PostgreSQL or use the self-managed server before storing important listings.
 

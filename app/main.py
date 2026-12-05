@@ -13,10 +13,10 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.classification import classify_seller
-from app.database import get_db, init_db
+from app.database import DATABASE_URL, SessionLocal, get_db, init_db
 from app.models import PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
 from app.persistence import create_or_update_listing, listing_to_dict, save_seller_review, seller_to_dict
-from app.smoke_test import run_runtime_smoke_test
+from app.smoke_test import run_database_persistence_smoke_test, run_runtime_smoke_test
 from app.schemas import (
     APIHealth,
     ListingCreateRequest,
@@ -33,17 +33,26 @@ from app.schemas import (
 )
 
 logger = logging.getLogger(__name__)
-_RUNTIME_SMOKE_TEST_RESULT: dict[str, bool | int] | None = None
+_RUNTIME_SMOKE_TEST_RESULT: dict[str, bool | int] | None = None\n_POSTGRES_SMOKE_TEST_RESULT: dict[str, bool | int | str] | None = None
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global _RUNTIME_SMOKE_TEST_RESULT
+    global _RUNTIME_SMOKE_TEST_RESULT, _POSTGRES_SMOKE_TEST_RESULT
     init_db()
     if os.getenv("RUN_RUNTIME_SMOKE_TEST", "").strip().lower() == "true":
         try:
             _RUNTIME_SMOKE_TEST_RESULT = run_runtime_smoke_test()
             logger.info("RENDER_RUNTIME_SMOKE_TEST=passed details=%s", _RUNTIME_SMOKE_TEST_RESULT)
+            if DATABASE_URL.startswith("postgresql"):
+                _POSTGRES_SMOKE_TEST_RESULT = run_database_persistence_smoke_test(
+                    SessionLocal,
+                    expected_dialect="postgresql",
+                )
+                logger.info(
+                    "RENDER_POSTGRES_PERSISTENCE_SMOKE_TEST=passed details=%s",
+                    _POSTGRES_SMOKE_TEST_RESULT,
+                )
         except Exception:
             logger.exception("RENDER_RUNTIME_SMOKE_TEST=failed")
             raise
@@ -52,7 +61,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Cobalt Realty API",
-    version="0.2.4",
+    version="0.2.5",
     description=(
         "Independent Cobalt Inc real-estate API. Includes explainable seller "
         "classification, persistent listings, price history and owner-only search."
@@ -91,7 +100,7 @@ def require_admin_key(
 
 @app.get("/health", response_model=APIHealth, tags=["system"])
 def health() -> APIHealth:
-    return APIHealth(version="0.2.4")
+    return APIHealth(version="0.2.5")
 
 
 @app.get("/health/ready", tags=["system"])
@@ -109,12 +118,19 @@ def runtime_self_test_health(db: Session = Depends(get_db)) -> dict:
             status_code=503,
             detail="Runtime smoke test is disabled or has not completed.",
         )
+    if DATABASE_URL.startswith("postgresql") and _POSTGRES_SMOKE_TEST_RESULT is None:
+        raise HTTPException(
+            status_code=503,
+            detail="PostgreSQL persistence smoke test is disabled or has not completed.",
+        )
     return {
         "status": "ok",
         "service": "cobalt-realty-api",
-        "version": "0.2.4",
+        "version": "0.2.5",
         "database": "ok",
+        "database_engine": db.get_bind().dialect.name,
         "runtime_smoke_test": _RUNTIME_SMOKE_TEST_RESULT,
+        "postgres_persistence_smoke_test": _POSTGRES_SMOKE_TEST_RESULT,
     }
 
 

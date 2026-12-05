@@ -109,7 +109,7 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["service"] == "cobalt-realty-api"
-    assert response.json()["version"] == "0.2.4"
+    assert response.json()["version"] == "0.2.5"
 
 
 def test_validate_endpoint_accepts_house_rent():
@@ -486,3 +486,17 @@ def test_runtime_smoke_test_exercises_persistence_history_owner_filter_and_manua
     assert result["review_queue"] is True
     assert result["manual_override_persists"] is True
     assert result["owner_records_after_manual_review"] == 2
+
+
+
+def test_database_persistence_smoke_test_reopens_session_and_cleans_temporary_rows():
+    from app.smoke_test import run_database_persistence_smoke_test
+
+    result = run_database_persistence_smoke_test(TestingSessionLocal, expected_dialect="sqlite")
+    assert result["database_dialect"] == "sqlite"
+    assert result["listing_create"] is True
+    assert result["price_history_entries"] == 2
+    assert result["session_reopen_persistence"] is True
+    assert result["strict_owner_filter"] is True
+    assert result["manual_review_persists"] is True
+    assert result["temporary_records_cleaned"] is True
