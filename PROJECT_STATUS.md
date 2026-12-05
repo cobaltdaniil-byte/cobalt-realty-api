@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.2-dev — Avito HTML parser regression fixed; CI run 47502688830 passed; live import not yet verified  
+**Checkpoint:** 0.3.2-dev — HTML + RSS source probes completed; Avito blocks public collection from Render; 48 tests pass  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -44,11 +44,19 @@ A conservative Avito public-search importer exists in `app/sources/avito.py`. It
 - Regression tests cover multiple adjacent HTML cards containing void image tags and RSS extraction/normalization, malformed RSS and rejection of non-Avito links.
 - GitHub Actions run 47503943577 for commit `dbbe7e8f15992e3bdd237ea76787197e4b3561f5` completed successfully: **48 passed, 5 warnings**.
 - A real ordinary HTML search request from Render was executed on 2026-12-05 at 09:17:44 UTC. Avito returned **HTTP 429**. The importer correctly stopped; zero real Avito records were imported.
-- After that probe, `AVITO_IMPORT_ON_STARTUP` was restored to `false`; Render deployment `dep-dc9tdhvlk1mc738dlm40` reached `live`, and its startup log confirmed `enabled=False`.
-- RSS is a candidate based on third-party references to Avito RSS URLs; official current documentation and live endpoint behavior are not yet independently verified. The RSS parser code is ready for a single controlled live check, but no RSS probe or successful import has been confirmed yet.
+- Following both probes, Render was restored to the original search URL `https://www.avito.ru/ufa/kvartiry/prodam` with `AVITO_IMPORT_ON_STARTUP=false`. Deployment `dep-dc9thf97lnhs739nvblg` reached `live`, and startup logs confirmed `enabled=False`.
+- A controlled RSS request from Render was executed on 2026-12-05 at approximately 09:26:09 UTC. Avito returned HTTP 200 but served a browser/security challenge page instead of RSS/XML; the importer detected the challenge and stopped. No records were imported. RSS is therefore not a usable source in this environment.
 - No demo records were inserted.
 
 Not yet implemented: pagination across result pages, detailed-card enrichment, daily price/status checks and a recurring scheduler. No RSS endpoint is considered connected until a Render log confirms a successful XML response and at least one valid real Avito listing imported into PostgreSQL.
+
+### Live source probe outcome — 2026-12-05
+
+- HTML search URL `https://www.avito.ru/ufa/kvartiry/prodam`: ordinary GET from Render received HTTP 429; importer stopped without writing listings.
+- RSS test URL `https://www.avito.ru/ufa/kvartiry/prodam?format=rss`: ordinary GET received HTTP 200, but body was Avito's security/browser challenge page rather than an XML feed; importer stopped without writing listings.
+- Neither response is treated as usable real-estate source data. The site catalogue remains empty unless real records are imported from an actually accessible, permitted source.
+- Final Render config restored: `AVITO_SEARCH_URL=https://www.avito.ru/ufa/kvartiry/prodam` and `AVITO_IMPORT_ON_STARTUP=false`. The service is live on deployment `dep-dc9thf97lnhs739nvblg`; the latest startup log explicitly confirmed `enabled=False`.
+- Do not retry HTML/RSS in a loop and do not try to evade rate limiting or security challenges. Next research task is to inspect whether Avito's sitemap or an official licensed feed/API offers permitted public listing access.
 
 ## Verification completed
 
@@ -57,8 +65,8 @@ Not yet implemented: pagination across result pages, detailed-card enrichment, d
 - Explicit importer stdout diagnostics were added in commit `b8becd5b162f8ef757eca98808deb53b1ac20772`; CI run 47503216730 passed (45 passed, 5 warnings).
 - A controlled HTML import probe from Render returned HTTP 429 at 2026-12-05 09:17:44 UTC; no listing records were imported. The one-shot flag was restored to `false`; the safe Render deployment `dep-dc9tdhvlk1mc738dlm40` reached `live` and confirmed `enabled=False`.
 - RSS/Atom parser and conservative RSS request mode were added in commits `c5704d6`, `4c36555`, `016647c` and `dbbe7e8`. Final CI run 47503943577 passed: **48 passed, 5 warnings**.
-- The RSS endpoint is not yet live-verified. Render must deploy the tested RSS-capable code before the controlled RSS probe. No actual Avito listing has been imported yet.
-- Render PostgreSQL external IP allowlist remains empty; it was not opened for external inspection. No paid resources were created.
+- The RSS-capable code was deployed on Render; the one-time probe returned a challenge page (HTTP 200, not XML). The importer stopped without writing any records. No actual Avito listing has been imported.
+- Render PostgreSQL external IP allowlist remains empty; it was not opened for external inspection. No paid resources were created. After the RSS probe, the temporary RSS URL was removed and the original Avito search URL restored; automatic import remains disabled.
 - Render deployment `dep-dc9sdtcs728c738a3gn0` for commit `390d00b8fcc3e17333e825dd3019d6661d6faeac` reached `live`.
 - Render startup logs confirm PostgreSQL (`PostgresqlImpl`) and successful Alembic upgrade `20261205_0003 -> 20261205_0004`.
 - CI exercises registration, login, session cookies, API-key generation, protected external listing reads, key revocation, and logout on an isolated test database.
