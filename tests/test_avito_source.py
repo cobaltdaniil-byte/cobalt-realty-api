@@ -179,6 +179,8 @@ def test_parse_avito_sitemap_index_reports_realty_shards_without_fetching_them()
     assert result["realty_canonical_serp_sitemap_count"] == 1
     assert result["realty_other_sitemap_count"] == 0
     assert result["rejected_external_count"] == 1
+    assert len(result["realty_item_urls"]) == 2
+    assert len(result["realty_serp_urls"]) == 1
     assert all("avito.ru" in url for url in result["realty_item_samples"] + result["realty_serp_samples"])
 
 

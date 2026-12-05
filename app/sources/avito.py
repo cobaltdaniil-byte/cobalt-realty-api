@@ -381,9 +381,11 @@ def parse_sitemap_index(xml_text: str) -> dict:
         "realty_canonical_serp_sitemap_count": len(search_maps),
         "realty_other_sitemap_count": len(other_maps),
         "rejected_external_count": rejected_external,
-        "realty_item_samples": [entry["url"] for entry in item_maps[:20]],
-        "realty_serp_samples": [entry["url"] for entry in search_maps[:20]],
+        "realty_item_samples": [entry["url"] for entry in item_maps[:8]],
+        "realty_serp_samples": [entry["url"] for entry in search_maps[:6]],
         "realty_other_samples": [entry["url"] for entry in other_maps[:10]],
+        "realty_item_urls": [entry["url"] for entry in item_maps],
+        "realty_serp_urls": [entry["url"] for entry in search_maps],
         "sample_paths": [entry["path"] for entry in entries[:12]],
     }
 
@@ -453,6 +455,14 @@ def probe_avito_sitemap_index(timeout: int = 20) -> dict:
         )
 
     result = parse_sitemap_index(document)
+    item_urls = result.pop("realty_item_urls", [])
+    serp_urls = result.pop("realty_serp_urls", [])
+    result["robots_item_allowed_count"] = sum(1 for child_url in item_urls if robots.can_fetch(USER_AGENT, child_url))
+    result["robots_item_denied_count"] = len(item_urls) - result["robots_item_allowed_count"]
+    result["robots_serp_allowed_count"] = sum(1 for child_url in serp_urls if robots.can_fetch(USER_AGENT, child_url))
+    result["robots_serp_denied_count"] = len(serp_urls) - result["robots_serp_allowed_count"]
+    result["robots_item_checked_count"] = len(item_urls)
+    result["robots_serp_checked_count"] = len(serp_urls)
     result["status"] = "ok"
     result["url"] = AVITO_SITEMAP_INDEX_URL
     result["content_type"] = content_type

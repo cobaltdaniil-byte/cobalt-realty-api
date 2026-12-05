@@ -50,7 +50,8 @@ def _run_avito_sitemap_probe_once() -> None:
         message = (
             "AVITO_SITEMAP_PROBE status={status} sitemaps={total} realty_named={realty} "
             "item_maps={items} canonical_serp_maps={serps} other_maps={other} "
-            "external_rejected={external} item_samples={item_samples} serp_samples={serp_samples}"
+            "external_rejected={external} robots_item={item_allowed}/{item_checked} "
+            "robots_serp={serp_allowed}/{serp_checked} item_samples={item_samples} serp_samples={serp_samples}"
         ).format(
             status=result.get("status"),
             total=result.get("sitemap_count", 0),
@@ -59,6 +60,10 @@ def _run_avito_sitemap_probe_once() -> None:
             serps=result.get("realty_canonical_serp_sitemap_count", 0),
             other=result.get("realty_other_sitemap_count", 0),
             external=result.get("rejected_external_count", 0),
+            item_allowed=result.get("robots_item_allowed_count", 0),
+            item_checked=result.get("robots_item_checked_count", 0),
+            serp_allowed=result.get("robots_serp_allowed_count", 0),
+            serp_checked=result.get("robots_serp_checked_count", 0),
             item_samples=";".join(result.get("realty_item_samples", [])[:6]),
             serp_samples=";".join(result.get("realty_serp_samples", [])[:4]),
         )
