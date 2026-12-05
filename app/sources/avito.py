@@ -10,7 +10,9 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from html import unescape
 from html.parser import HTMLParser
+from xml.etree import ElementTree as ET
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
@@ -264,6 +266,61 @@ def _fetch_html(search_url: str, timeout: int) -> str:
     return html
 
 
+def _fetch_rss(search_url: str, timeout: int) -> str:
+    """Fetch an explicitly configured Avito RSS URL as a normal public request."""
+    parts = urlsplit(search_url)
+    if parts.scheme != "https" or parts.hostname not in {"avito.ru", "www.avito.ru"}:
+        raise AvitoSourceError("invalid_url", "AVITO_SEARCH_URL must be an HTTPS URL on avito.ru")
+
+    robots = _read_robots(search_url, timeout)
+    if not robots.can_fetch(USER_AGENT, search_url):
+        raise AvitoSourceError("robots_disallowed", "robots.txt does not allow this RSS URL")
+
+    request = Request(
+        search_url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9",
+            "Accept-Language": "ru-RU,ru;q=0.9",
+        },
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            status = response.status
+            content_type = response.headers.get("Content-Type", "")
+            body = response.read(MAX_RESPONSE_BYTES + 1)
+    except HTTPError as exc:
+        if exc.code in BLOCK_STATUSES:
+            raise AvitoSourceError("blocked", f"Avito denied the ordinary RSS request (HTTP {exc.code})", exc.code) from exc
+        raise AvitoSourceError("http_error", f"Avito RSS endpoint returned HTTP {exc.code}", exc.code) from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise AvitoSourceError("network_error", f"Could not fetch the Avito RSS feed: {exc}") from exc
+
+    if status in BLOCK_STATUSES:
+        raise AvitoSourceError("blocked", f"Avito denied the ordinary RSS request (HTTP {status})", status)
+    if status != 200:
+        raise AvitoSourceError("http_error", f"Avito RSS endpoint returned HTTP {status}", status)
+    if len(body) > MAX_RESPONSE_BYTES:
+        raise AvitoSourceError("response_too_large", "Avito RSS feed exceeded the 6 MiB safety limit", status)
+
+    text = body.decode("utf-8-sig", errors="replace")
+    lowered = text.lower()
+    if any(marker in lowered for marker in (
+        "captcha", "доступ ограничен", "проверка браузера",
+        "подтвердите, что вы не робот", "firewall captcha",
+    )):
+        raise AvitoSourceError("challenge", "Avito returned a challenge page instead of RSS; collection stopped", status)
+
+    media_type = content_type.lower()
+    if not any(marker in media_type for marker in ("xml", "rss", "atom")):
+        if not text.lstrip().startswith(("<?xml", "<rss", "<feed")):
+            raise AvitoSourceError(
+                "unexpected_content_type",
+                f"Expected an XML/RSS feed, received {content_type or 'unknown'}",
+                status,
+            )
+    return text
+
 def parse_search_html(html: str) -> list[AvitoCard]:
     parser = _CardHTMLParser()
     parser.feed(html)
@@ -291,6 +348,109 @@ def parse_search_html(html: str) -> list[AvitoCard]:
     return results
 
 
+
+def _xml_local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].split(":", 1)[-1].lower()
+
+
+def _xml_first_text(element: ET.Element, names: set[str]) -> str:
+    for child in element.iter():
+        if _xml_local_name(child.tag) in names:
+            value = _clean_text(" ".join(part for part in child.itertext() if part))
+            if value:
+                return value
+    return ""
+
+
+def _html_to_text(value: str) -> str:
+    value = re.sub(r"(?is)<(script|style|noscript).*?>.*?</\\1>", " ", value)
+    value = re.sub(r"(?s)<[^>]+>", " ", value)
+    return _clean_text(unescape(value))
+
+
+def parse_search_rss(xml_text: str) -> list[AvitoCard]:
+    """Parse ordinary RSS 2.0 or Atom search-feed entries without inventing fields."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as exc:
+        raise AvitoSourceError("invalid_feed", f"Avito response is not valid RSS/XML: {exc}") from exc
+
+    entries = [
+        element for element in root.iter()
+        if _xml_local_name(element.tag) in {"item", "entry"}
+    ]
+    cards: list[AvitoCard] = []
+    for entry in entries:
+        title = _clean_text(unescape(_xml_first_text(entry, {"title"})))
+        guid = _xml_first_text(entry, {"guid", "id"})
+        link = ""
+        for element in entry.iter():
+            if _xml_local_name(element.tag) == "link":
+                link = (element.attrib.get("href") or "".join(element.itertext())).strip()
+                if link:
+                    break
+        if not title or not link:
+            continue
+
+        url = urljoin("https://www.avito.ru/", unescape(link))
+        if urlsplit(url).hostname not in {"avito.ru", "www.avito.ru"}:
+            continue
+
+        id_match = re.search(r"(\\d{8,})(?:[^0-9]*)$", urlsplit(url).path)
+        guid_digits = re.sub(r"\\D", "", guid)
+        listing_id = guid_digits if len(guid_digits) >= 8 else (id_match.group(1) if id_match else None)
+        if not listing_id:
+            continue
+
+        description_html = _xml_first_text(entry, {"description", "summary", "content", "encoded"})
+        description = _html_to_text(description_html)
+        explicit_price = _xml_first_text(entry, {"price"})
+        price_text = ""
+        if explicit_price:
+            digits = re.sub(r"\\D", "", explicit_price)
+            if digits and int(digits) >= 1000:
+                price_text = f"{int(digits):,}".replace(",", " ") + " ₽"
+        if not price_text:
+            price_match = re.search(
+                r"(?:цена|стоимость)\\s*[:\\-]?\\s*(\\d[\\d\\s\\u00a0\\u202f]*?)\\s*(?:₽|руб(?:\\.|лей|ля|ль)?)",
+                description,
+                flags=re.IGNORECASE,
+            ) or re.search(
+                r"(\\d[\\d\\s\\u00a0\\u202f]*?)\\s*(?:₽|руб(?:\\.|лей|ля|ль)?)",
+                description,
+                flags=re.IGNORECASE,
+            )
+            if price_match:
+                price_text = _clean_text(price_match.group(1)) + " ₽"
+
+        address = _xml_first_text(entry, {"address"})
+        if not address:
+            address_match = re.search(r"(?:адрес|местоположение)\\s*[:\\-]\\s*([^\\n.;]+)", description, flags=re.IGNORECASE)
+            address = _clean_text(address_match.group(1)) if address_match else ""
+
+        seller = _xml_first_text(entry, {"author", "seller", "creator"}) or None
+        photos: list[str] = []
+        for element in entry.iter():
+            if _xml_local_name(element.tag) in {"enclosure", "content", "thumbnail"}:
+                candidate = element.attrib.get("url") or element.attrib.get("href") or ""
+                if candidate.startswith("https://"):
+                    photos.append(candidate)
+        for match in re.finditer(r"""(?:src|data-src)\\s*=\\s*["'](https://[^"']+)["']""", description_html, flags=re.IGNORECASE):
+            photos.append(unescape(match.group(1)))
+
+        cards.append(AvitoCard(
+            source_listing_id=listing_id,
+            title=title,
+            url=url,
+            price_text=price_text,
+            address=address,
+            description=description,
+            seller_label=seller,
+            photos=list(dict.fromkeys(photos)),
+        ))
+    return cards
+
+
 def _price_value(text: str) -> int | None:
     match = re.search(r"\d[\d\s\u00a0\u202f]*", text)
     if not match:
@@ -315,7 +475,7 @@ def _title_attributes(title: str) -> tuple[int | None, float | None, int | None]
     return rooms, area, floor
 
 
-def card_to_payload(card: AvitoCard, config: AvitoSearchConfig) -> ListingCreateRequest | None:
+def card_to_payload(card: AvitoCard, config: AvitoSearchConfig, source_parser: str = "avito-public-html-0.2") -> ListingCreateRequest | None:
     price = _price_value(card.price_text)
     if price is None:
         return None
@@ -346,17 +506,25 @@ def card_to_payload(card: AvitoCard, config: AvitoSearchConfig) -> ListingCreate
         },
         "attributes": {
             "avito_price_text": card.price_text or None,
-            "source_parser": "avito-public-html-0.1",
+            "source_parser": source_parser,
         },
     })
 
 
 def import_avito_search_page(db: Session, config: AvitoSearchConfig) -> dict:
     """Fetch one public search page and idempotently import its real listing cards."""
-    html = _fetch_html(config.search_url, config.timeout_seconds)
-    cards = parse_search_html(html)
+    feed_mode = "format=rss" in config.search_url.lower() or "/rss/" in urlsplit(config.search_url).path.lower()
+    if feed_mode:
+        source_document = _fetch_rss(config.search_url, config.timeout_seconds)
+        cards = parse_search_rss(source_document)
+        source_parser = "avito-public-rss-0.1"
+    else:
+        source_document = _fetch_html(config.search_url, config.timeout_seconds)
+        cards = parse_search_html(source_document)
+        source_parser = "avito-public-html-0.2"
     summary = {
         "status": "ok",
+        "source_format": "rss" if feed_mode else "html",
         "search_url": config.search_url,
         "observed_at": datetime.now(timezone.utc).isoformat(),
         "found": len(cards),
@@ -366,7 +534,7 @@ def import_avito_search_page(db: Session, config: AvitoSearchConfig) -> dict:
         "rejected": 0,
     }
     for card in cards:
-        payload = card_to_payload(card, config)
+        payload = card_to_payload(card, config, source_parser)
         if payload is None:
             summary["skipped"] += 1
             continue

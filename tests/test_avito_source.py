@@ -5,6 +5,7 @@ from app.sources.avito import (
     _title_attributes,
     card_to_payload,
     parse_search_html,
+    parse_search_rss,
 )
 
 
@@ -103,3 +104,57 @@ def test_parser_keeps_multiple_cards_separate_when_cards_contain_void_image_tags
     assert [card.price_text for card in cards] == ["4 100 000 ₽", "5 200 000 ₽"]
     assert cards[0].photos == ["https://images.avito.ru/first.jpg"]
     assert cards[1].photos == ["https://images.avito.ru/second.jpg"]
+
+
+RSS_FIXTURE = """
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <item>
+      <title><![CDATA[2-к. квартира, 45 м², 4/9 эт.]]></title>
+      <link>https://www.avito.ru/ufa/kvartiry/prodam/2-k-kvartira-45-m2-12345678901</link>
+      <guid>12345678901</guid>
+      <description><![CDATA[<p>Цена: 5 700 000 ₽</p><p>Уфа, Советский район</p><p>Продаётся квартира</p><img src="https://images.avito.ru/rss-photo.jpg">]]></description>
+      <address>Уфа, Советский район</address>
+      <author>Частное лицо</author>
+      <enclosure url="https://images.avito.ru/rss-photo.jpg" type="image/jpeg"/>
+    </item>
+  </channel>
+</rss>
+"""
+
+
+def test_parse_rss_feed_maps_real_listing_fields_without_guessing():
+    cards = parse_search_rss(RSS_FIXTURE)
+    assert len(cards) == 1
+    card = cards[0]
+    assert card.source_listing_id == "12345678901"
+    assert card.title == "2-к. квартира, 45 м², 4/9 эт."
+    assert card.url.endswith("12345678901")
+    assert card.price_text == "5 700 000 ₽"
+    assert card.address == "Уфа, Советский район"
+    assert card.seller_label == "Частное лицо"
+    assert card.photos == ["https://images.avito.ru/rss-photo.jpg"]
+    payload = card_to_payload(card, AvitoSearchConfig(), "avito-public-rss-0.1")
+    assert payload is not None
+    assert payload.source == "avito"
+    assert payload.price == 5700000
+    assert payload.attributes["source_parser"] == "avito-public-rss-0.1"
+
+
+def test_parse_rss_feed_ignores_non_avito_links_and_entries_without_stable_ids():
+    xml = """
+    <rss><channel>
+      <item><title>Other site</title><link>https://example.com/12345678901</link><guid>12345678901</guid></item>
+      <item><title>No ID</title><link>https://www.avito.ru/ufa/flat</link><guid>text-guid</guid></item>
+    </channel></rss>
+    """
+    assert parse_search_rss(xml) == []
+
+
+def test_parse_rss_feed_rejects_malformed_xml():
+    from app.sources.avito import AvitoSourceError
+    import pytest
+    with pytest.raises(AvitoSourceError) as error:
+        parse_search_rss("<rss><channel>")
+    assert error.value.kind == "invalid_feed"
