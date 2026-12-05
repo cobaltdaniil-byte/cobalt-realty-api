@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.16-dev — partner-supplied YRL XML parser; partner feed UI 64 tests pass and Render is live; parser verification pending; no partner connected  
+**Checkpoint:** 0.3.17-dev — protected YRL/XML upload integrated with partner feeds; CI/Render verification pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -73,16 +73,25 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - This update adds no database migration and no records. No synthetic listings were added.
 
 
+## YRL upload integration — 0.3.17-dev
+
+- Added protected `POST /api/v1/moderation/feeds/{feed_id}/runs/yrl`. It accepts a partner-supplied XML document only for an active registered feed and a source key explicitly allowed by that feed.
+- Valid parser offers are imported through the same idempotent listing upsert and price-history pipeline as JSON batches; parser failures and per-offer validation failures are recorded in the existing ingestion-run audit. Mixed files are marked partial.
+- Partner `internal-id` values are namespaced by partner-feed UUID in the database uniqueness key, while the original ID and feed ID are retained in non-sensitive raw attributes. This prevents two partners using the same portal's internal ID from overwriting one another.
+- Added end-to-end tests for allow-list enforcement, invalid XML audit, partial success, same-feed retries and cross-feed ID collision protection. CI/Render verification pending for 0.3.17-dev.
+- The admin file selector will be added in the next UI slice; this endpoint is available only through the protected administrator API for now.
+- No partner has been connected and no external portal data has been collected. This enables importing a file supplied under an approved partner arrangement; it is not an automatic Yandex/Avito crawler.
+
 ## Partner YRL parser — 0.3.16-dev
 
 - Added a pure parser for partner-supplied residential YRL/XML feeds. It handles namespaced `realty-feed` documents, stable `internal-id`, offer category/type, location, seller signals, price/currency, area, room/floor/building attributes, photos, description and source URL.
 - Area-based YRL prices are converted to a total listing price only when the corresponding unit area is present. Rental period and original category/price unit are retained in property attributes.
 - Contact phone is never copied into the normalized listing. A SHA-256 contact fingerprint is used for classification matching.
 - The parser rejects DTD/entity declarations, non-YRL roots, non-Russian locations, unsupported categories, invalid URLs/dates, feeds over 5 MiB and batches over 100 offers. Invalid individual offers are returned as per-row errors while valid offers remain available.
-- It performs no network access and imports no listings by itself. A future protected upload endpoint/UI step will connect this parser to a registered partner feed.
+- It performs no network access. The protected `POST /api/v1/moderation/feeds/{feed_id}/runs/yrl` endpoint connects it to registered active partner feeds; the administrator selects an allowed portal and uploads the file from `/moderation/feeds`.
 - Source format is based on Yandex's published YRL documentation: `https://www.yandex.ru/support/realty/ru/feed/content-requirements` and `https://yandex.ru/support/realty/ru/feed/requirements-sale-housing`.
 - Initial CI run 47512468098 passed 68 tests but exposed a malformed test fixture that concatenated two standalone XML documents; the parser correctly rejected it. The fixture is being corrected to include both offers under one `realty-feed` root.
-- Parser tests cover apartments, rooms, land, price-per-area conversion, seller fingerprint privacy, per-offer errors, XML hardening and size/count bounds. CI/Render status pending.
+- Parser tests cover apartments, rooms, land, price-per-area conversion, seller fingerprint privacy, per-offer errors, XML hardening and size/count bounds. GitHub Actions run 47512527676 for commit `e599c203e33ec2a68b463884d1979082357fb1a9` passed: **69 passed, 5 warnings**. Render deployment `dep-dc9uvd3tqb8s73ffc48g` reached live at 2026-12-05 11:05:21 UTC.
 
 ## Partner-feed management browser UI — 0.3.15-dev
 

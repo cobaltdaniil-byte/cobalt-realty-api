@@ -20,6 +20,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.schemas import ListingBatchRequest
+from app.sources.yrl import YRLFeedError, parse_yrl_feed
 
 from app.database import get_db
 from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
@@ -233,6 +234,11 @@ class PartnerFeedCreatePayload(BaseModel):
 
 class PartnerFeedUpdatePayload(BaseModel):
     is_active: bool
+
+
+class PartnerYRLImportPayload(BaseModel):
+    source: Literal["avito", "cian", "domclick", "yandex", "yandex_realty", "youla"]
+    xml: str = Field(min_length=10, max_length=5 * 1024 * 1024)
 
 
 class SavedSearchFilters(BaseModel):
@@ -916,6 +922,113 @@ def register_web_routes(app: FastAPI) -> None:
         db.refresh(run)
         db.refresh(feed)
         return {"run": _partner_feed_run_item(run), "feed": _partner_feed_item(feed)}
+
+    @app.post("/api/v1/moderation/feeds/{feed_id}/runs/yrl", tags=["partner feeds"])
+    def moderation_ingest_partner_yrl_feed(
+        feed_id: UUID,
+        payload: PartnerYRLImportPayload,
+        _: None = Depends(require_moderator_session),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        feed = db.get(PartnerFeed, feed_id)
+        if feed is None:
+            raise HTTPException(status_code=404, detail="Partner feed not found.")
+        if not feed.is_active:
+            raise HTTPException(status_code=409, detail="This partner feed is disabled.")
+        if payload.source not in set(feed.source_keys or []):
+            raise HTTPException(status_code=409, detail="This source is not approved for this partner feed.")
+
+        try:
+            parsed = parse_yrl_feed(payload.xml, payload.source)
+        except YRLFeedError as exc:
+            completed = _now()
+            message = str(exc)[:240]
+            run = PartnerFeedIngestionRun(
+                feed_id=feed.id,
+                status="failed",
+                total_items=1,
+                rejected_count=1,
+                errors=[{"index": 0, "source": payload.source, "error": message}],
+                started_at=completed,
+                completed_at=completed,
+            )
+            feed.last_run_at = completed
+            feed.last_status = "failed"
+            feed.last_error = message
+            feed.updated_at = completed
+            db.add(run)
+            db.commit()
+            db.refresh(run)
+            db.refresh(feed)
+            return {"run": _partner_feed_run_item(run), "feed": _partner_feed_item(feed)}
+
+        if not parsed.items:
+            completed = _now()
+            errors = parsed.errors[:50] or [{
+                "index": 0,
+                "source": payload.source,
+                "error": "The YRL feed contained no valid offers.",
+            }]
+            run = PartnerFeedIngestionRun(
+                feed_id=feed.id,
+                status="failed",
+                total_items=parsed.total_offers,
+                rejected_count=parsed.total_offers,
+                errors=errors,
+                started_at=completed,
+                completed_at=completed,
+            )
+            feed.last_run_at = completed
+            feed.last_status = "failed"
+            feed.last_error = f"{parsed.total_offers} of {parsed.total_offers} YRL offer(s) were rejected."
+            feed.updated_at = completed
+            db.add(run)
+            db.commit()
+            db.refresh(run)
+            db.refresh(feed)
+            return {"run": _partner_feed_run_item(run), "feed": _partner_feed_item(feed)}
+
+        # Namespace upstream internal IDs by partner feed. Retain the original
+        # ID and feed reference as raw attributes for traceability.
+        feed_prefix = feed.id.hex[:16]
+        normalized_items = []
+        for item in parsed.items:
+            original_id = item.source_listing_id or ""
+            digest = hashlib.sha256(original_id.encode("utf-8")).hexdigest()[:32]
+            partner_scoped_id = f"pf_{feed_prefix}_{digest}"
+            attributes = item.attributes.model_copy(update={
+                "partner_feed_id": str(feed.id),
+                "partner_internal_id": original_id,
+            })
+            normalized_items.append(item.model_copy(update={
+                "source_listing_id": partner_scoped_id,
+                "attributes": attributes,
+            }))
+
+        imported = moderation_ingest_partner_feed(
+            feed_id,
+            ListingBatchRequest(items=normalized_items),
+            None,
+            db,
+        )
+        run = db.get(PartnerFeedIngestionRun, imported["run"]["id"])
+        feed = db.get(PartnerFeed, feed_id)
+        if parsed.errors:
+            run.errors = (run.errors or []) + parsed.errors[:max(0, 50 - len(run.errors or []))]
+            run.rejected_count += len(parsed.errors)
+            run.total_items = parsed.total_offers
+            run.status = "partial" if run.created_count + run.updated_count else "failed"
+            feed.last_status = run.status
+            feed.last_error = f"{run.rejected_count} of {run.total_items} YRL offer(s) were rejected."
+            feed.updated_at = _now()
+            db.commit()
+            db.refresh(run)
+            db.refresh(feed)
+        return {
+            "run": _partner_feed_run_item(run),
+            "feed": _partner_feed_item(feed),
+            "parser_errors": len(parsed.errors),
+        }
 
     @app.get("/api/v1/moderation/properties/merge-candidates", tags=["property moderation"])
     def moderation_property_merge_candidates(

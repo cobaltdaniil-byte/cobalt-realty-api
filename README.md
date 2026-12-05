@@ -98,6 +98,7 @@ The administrator can register a partner feed after recording the contractual/pe
 - `GET /api/v1/moderation/feeds` — list feeds and their latest run status.
 - `PATCH /api/v1/moderation/feeds/{feed_id}` — enable or disable a feed.
 - `POST /api/v1/moderation/feeds/{feed_id}/runs` — submit a normalized batch of up to 100 authorized listing records.
+- `POST /api/v1/moderation/feeds/{feed_id}/runs/yrl` — upload a partner-supplied YRL/XML file (max 5 MiB, 100 offers) for an approved source on an active feed.
 - `GET /api/v1/moderation/feeds/{feed_id}/runs` — inspect ingestion history.
 
 All routes require the existing administrator browser session. Each run records created/updated/rejected counts and bounded error details; each listing uses the existing idempotent source/source-listing-ID key and price history. Items from sources not approved on that feed are rejected. This is a partner-supplied JSON ingestion interface, not a crawler or an automatic connection to Avito/Cian/Domclick/Yandex/Youla. Do not register a source until the partner's right to transmit and Cobalt's right to process/display the data have been verified.

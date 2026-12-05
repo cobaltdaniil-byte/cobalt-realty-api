@@ -1244,3 +1244,136 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
     assert "/api/v1/moderation/feeds/" in bundle.text
+
+
+
+def test_partner_yrl_upload_uses_feed_scoped_ids_and_audits_partial_rows(monkeypatch):
+    from app.models import PartnerFeedIngestionRun, SourceListing
+
+    client.cookies.delete("cobalt_moderator")
+    monkeypatch.setenv("API_ADMIN_KEY", "yrl-upload-admin-secret")
+    assert client.post("/api/v1/moderation/session", json={
+        "admin_key": "yrl-upload-admin-secret",
+    }).status_code == 200
+
+    feed_response = client.post("/api/v1/moderation/feeds", json={
+        "name": "YRL партнёр — тест",
+        "partner_name": "Агентство YRL",
+        "source_keys": ["yandex_realty"],
+        "authorization_reference": "partner-contract-yrl-2026",
+    })
+    assert feed_response.status_code == 200, feed_response.text
+    feed_id = feed_response.json()["item"]["id"]
+
+    xml = """<realty-feed xmlns="http://webmaster.yandex.ru/schemas/feed/realty/2010-06">
+      <offer internal-id="external-001">
+        <type>продажа</type><property-type>жилая</property-type><category>квартира</category>
+        <creation-date>2026-12-01T10:00:00+03:00</creation-date>
+        <location><country>Россия</country><locality-name>Уфа</locality-name><address>Ленина, 10</address><apartment>17</apartment></location>
+        <sales-agent><category>agency</category><name>Партнёр</name><phone>+79990001122</phone></sales-agent>
+        <price><value>60000</value><currency>RUR</currency><unit>кв. м</unit></price>
+        <area><value>45</value><unit>кв. м</unit></area><rooms>2</rooms>
+        <url>https://partner.example.test/external-001</url>
+      </offer>
+      <offer internal-id="">
+        <type>продажа</type><category>квартира</category>
+      </offer>
+    </realty-feed>"""
+
+    upload = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs/yrl",
+        json={"source": "yandex_realty", "xml": xml},
+    )
+    assert upload.status_code == 200, upload.text
+    run = upload.json()["run"]
+    assert run["status"] == "partial"
+    assert run["total_items"] == 2
+    assert run["created_count"] == 1
+    assert run["updated_count"] == 0
+    assert run["rejected_count"] == 1
+    assert run["errors"][0]["index"] == 1
+
+    db = TestingSessionLocal()
+    try:
+        listing = db.query(SourceListing).filter(
+            SourceListing.source == "yandex_realty"
+        ).one()
+        assert listing.source_listing_id.startswith(f"pf_{UUID(feed_id).hex[:16]}_")
+        assert listing.raw_attributes["partner_internal_id"] == "external-001"
+        assert listing.raw_attributes["partner_feed_id"] == feed_id
+        assert float(listing.price) == 2_700_000
+        assert db.query(PartnerFeedIngestionRun).filter(
+            PartnerFeedIngestionRun.feed_id == UUID(feed_id)
+        ).count() == 1
+    finally:
+        db.close()
+
+    retry = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs/yrl",
+        json={"source": "yandex_realty", "xml": xml},
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["run"]["created_count"] == 0
+    assert retry.json()["run"]["updated_count"] == 1
+
+    second_feed = client.post("/api/v1/moderation/feeds", json={
+        "name": "YRL партнёр — второй",
+        "partner_name": "Второе агентство",
+        "source_keys": ["yandex_realty"],
+        "authorization_reference": "partner-contract-yrl-2026-second",
+    })
+    assert second_feed.status_code == 200
+    second_id = second_feed.json()["item"]["id"]
+    second_upload = client.post(
+        f"/api/v1/moderation/feeds/{second_id}/runs/yrl",
+        json={"source": "yandex_realty", "xml": xml},
+    )
+    assert second_upload.status_code == 200, second_upload.text
+    assert second_upload.json()["run"]["created_count"] == 1
+
+    db = TestingSessionLocal()
+    try:
+        listings = db.query(SourceListing).filter(
+            SourceListing.source == "yandex_realty"
+        ).all()
+        assert len(listings) == 2
+        assert len({item.source_listing_id for item in listings}) == 2
+    finally:
+        db.close()
+
+
+def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
+    monkeypatch.setenv("API_ADMIN_KEY", "yrl-upload-admin-secret")
+    feed = client.post("/api/v1/moderation/feeds", json={
+        "name": "YRL restricted",
+        "partner_name": "YRL",
+        "source_keys": ["yandex_realty"],
+        "authorization_reference": "partner-contract-yrl-2026",
+    })
+    assert feed.status_code == 401
+
+    assert client.post("/api/v1/moderation/session", json={
+        "admin_key": "yrl-upload-admin-secret",
+    }).status_code == 200
+    feed = client.post("/api/v1/moderation/feeds", json={
+        "name": "YRL restricted",
+        "partner_name": "YRL",
+        "source_keys": ["yandex_realty"],
+        "authorization_reference": "partner-contract-yrl-2026",
+    })
+    assert feed.status_code == 200
+    feed_id = feed.json()["item"]["id"]
+
+    denied = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs/yrl",
+        json={"source": "cian", "xml": "<realty-feed/>"},
+    )
+    assert denied.status_code == 409
+
+    malformed = client.post(
+        f"/api/v1/moderation/feeds/{feed_id}/runs/yrl",
+        json={"source": "yandex_realty", "xml": "<realty-feed><offer>"},
+    )
+    assert malformed.status_code == 200
+    assert malformed.json()["run"]["status"] == "failed"
+    assert malformed.json()["run"]["rejected_count"] == 1
