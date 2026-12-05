@@ -16,6 +16,10 @@ CREATE TABLE seller_entities (
     classifier_version VARCHAR(80) NOT NULL DEFAULT 'seller-rules-0.1.2',
     needs_review BOOLEAN NOT NULL DEFAULT TRUE,
     classification_reasons JSONB NOT NULL DEFAULT '[]'::jsonb,
+    manual_seller_type VARCHAR(24),
+    manual_reviewed_at TIMESTAMPTZ,
+    manual_reviewed_by VARCHAR(160),
+    manual_review_note TEXT,
     first_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_seller_source_account UNIQUE (source, source_account_id)

@@ -109,7 +109,7 @@ def test_health_endpoint():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["service"] == "cobalt-realty-api"
-    assert response.json()["version"] == "0.2.2"
+    assert response.json()["version"] == "0.2.3"
 
 
 def test_validate_endpoint_accepts_house_rent():
@@ -388,4 +388,86 @@ def test_alembic_migrations_upgrade_legacy_schema_and_are_idempotent(tmp_path):
         "seller_activity_snapshots",
         "alembic_version",
     } <= set(inspector.get_table_names())
+    seller_columns = {column["name"] for column in inspector.get_columns("seller_entities")}
+    assert {
+        "manual_seller_type",
+        "manual_reviewed_at",
+        "manual_reviewed_by",
+        "manual_review_note",
+    } <= seller_columns
     engine.dispose()
+
+
+
+def test_seller_review_requires_a_separate_admin_key(monkeypatch):
+    monkeypatch.delenv("API_ADMIN_KEY", raising=False)
+    response = client.get("/api/v1/admin/sellers/review-queue")
+    assert response.status_code == 503
+
+
+def test_manual_seller_review_persists_across_future_ingestion(monkeypatch):
+    monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
+    monkeypatch.setenv("API_ADMIN_KEY", "test-admin-key")
+
+    payload = listing_payload(source_listing_id="avito-review-1")
+    payload["seller"] = {
+        "source_account_id": "seller-awaiting-review",
+        "profile_name": "Иван",
+    }
+    created = client.post(
+        "/api/v1/listings", json=payload, headers={"X-API-Key": "test-write-key"}
+    )
+    assert created.status_code == 200, created.text
+    seller = created.json()["seller"]
+    assert seller["seller_type"] == "unknown"
+    assert seller["needs_review"] is True
+
+    queue = client.get(
+        "/api/v1/admin/sellers/review-queue",
+        headers={"X-Admin-Key": "test-admin-key"},
+    )
+    assert queue.status_code == 200, queue.text
+    assert queue.json()["total"] == 1
+    assert queue.json()["items"][0]["seller"]["id"] == seller["id"]
+
+    reviewed = client.patch(
+        f"/api/v1/admin/sellers/{seller['id']}/review",
+        headers={"X-Admin-Key": "test-admin-key"},
+        json={
+            "seller_type": "private_owner",
+            "reviewed_by": "moderator-1",
+            "note": "Проверен вручную по карточке источника",
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["seller_type"] == "private_owner"
+    assert reviewed.json()["needs_review"] is False
+    assert reviewed.json()["is_manually_reviewed"] is True
+
+    # Later feed data must not overwrite an explicit moderator decision.
+    payload["seller"]["description"] = "Агентство недвижимости"
+    payload["price"] = 9900000
+    reingested = client.post(
+        "/api/v1/listings", json=payload, headers={"X-API-Key": "test-write-key"}
+    )
+    assert reingested.status_code == 200, reingested.text
+    assert reingested.json()["seller"]["seller_type"] == "private_owner"
+    assert reingested.json()["seller"]["is_manually_reviewed"] is True
+    assert reingested.json()["seller"]["manual_reviewed_by"] == "moderator-1"
+
+    owner_results = client.get("/api/v1/listings", params={"private_owner_only": "true"})
+    assert owner_results.json()["total"] == 1
+    cleared_queue = client.get(
+        "/api/v1/admin/sellers/review-queue",
+        headers={"X-Admin-Key": "test-admin-key"},
+    )
+    assert cleared_queue.json()["total"] == 0
+
+
+def test_wrong_admin_key_is_rejected(monkeypatch):
+    monkeypatch.setenv("API_ADMIN_KEY", "correct-admin-key")
+    response = client.get(
+        "/api/v1/admin/sellers/review-queue",
+        headers={"X-Admin-Key": "incorrect"},
+    )
+    assert response.status_code == 401

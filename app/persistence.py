@@ -205,6 +205,16 @@ def _refresh_seller_classification(
     seller.needs_review = result.needs_review
     seller.classifier_version = result.classifier_version
     seller.classification_reasons = result.reasons
+
+    # A human-reviewed decision is authoritative and survives every later ingestion refresh.
+    if seller.manual_seller_type is not None:
+        seller.seller_type = seller.manual_seller_type
+        seller.classification_confidence = 1.0
+        seller.needs_review = False
+        manual_reason = f"Manual review by {seller.manual_reviewed_by or 'reviewer'}"
+        if seller.manual_review_note:
+            manual_reason += f": {seller.manual_review_note}"
+        seller.classification_reasons = [*result.reasons, manual_reason]
     db.add(SellerActivitySnapshot(
         seller_entity_id=seller.id,
         window_days=30,
@@ -290,6 +300,62 @@ def create_or_update_listing(db: Session, payload: ListingCreateRequest) -> Sour
     return listing
 
 
+
+def seller_to_dict(seller: SellerEntity) -> dict[str, Any]:
+    """Serialize a seller including the immutable human-review decision."""
+    return {
+        "id": seller.id,
+        "source": seller.source,
+        "source_account_id": seller.source_account_id,
+        "display_name": seller.display_name,
+        "legal_entity_name": seller.legal_entity_name,
+        "seller_type": seller.seller_type,
+        "confidence": float(seller.classification_confidence),
+        "needs_review": seller.needs_review,
+        "exclude_from_private_only_filter": (
+            seller.seller_type != "private_owner" or seller.needs_review
+        ),
+        "classifier_version": seller.classifier_version,
+        "reasons": seller.classification_reasons or [],
+        "is_manually_reviewed": seller.manual_seller_type is not None,
+        "manual_reviewed_at": seller.manual_reviewed_at,
+        "manual_reviewed_by": seller.manual_reviewed_by,
+        "manual_review_note": seller.manual_review_note,
+    }
+
+
+def save_seller_review(
+    db: Session,
+    seller: SellerEntity,
+    seller_type: str,
+    reviewed_by: str,
+    note: str | None,
+) -> SellerEntity:
+    """Persist an auditable human decision that subsequent ingestion cannot overwrite."""
+    now = datetime.now(timezone.utc)
+    seller.manual_seller_type = seller_type
+    seller.manual_reviewed_at = now
+    seller.manual_reviewed_by = reviewed_by
+    seller.manual_review_note = note
+    seller.seller_type = seller_type
+    seller.classification_confidence = 1.0
+    seller.needs_review = False
+    manual_reason = f"Manual review by {reviewed_by}"
+    if note:
+        manual_reason += f": {note}"
+    seller.classification_reasons = [manual_reason]
+    db.add(SellerClassificationEvidence(
+        seller_entity_id=seller.id,
+        evidence_kind="manual_review",
+        detail=manual_reason,
+        observed_at=now,
+        classifier_version=seller.classifier_version,
+    ))
+    db.commit()
+    db.refresh(seller)
+    return seller
+
+
 def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
     property_obj = db.get(PropertyObject, listing.property_object_id) if listing.property_object_id else None
     seller = db.get(SellerEntity, listing.seller_entity_id) if listing.seller_entity_id else None
@@ -326,23 +392,7 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
             "attributes": property_obj.attributes or {},
         }
 
-    seller_data: dict[str, Any] | None = None
-    if seller:
-        seller_data = {
-            "id": seller.id,
-            "source": seller.source,
-            "source_account_id": seller.source_account_id,
-            "display_name": seller.display_name,
-            "legal_entity_name": seller.legal_entity_name,
-            "seller_type": seller.seller_type,
-            "confidence": float(seller.classification_confidence),
-            "needs_review": seller.needs_review,
-            "exclude_from_private_only_filter": (
-                seller.seller_type != "private_owner" or seller.needs_review
-            ),
-            "classifier_version": seller.classifier_version,
-            "reasons": seller.classification_reasons or [],
-        }
+    seller_data: dict[str, Any] | None = seller_to_dict(seller) if seller else None
 
     return {
         "id": listing.id,

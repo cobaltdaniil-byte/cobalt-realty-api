@@ -214,6 +214,32 @@ class SellerSummary(BaseModel):
     exclude_from_private_only_filter: bool
     classifier_version: str
     reasons: list[str] = Field(default_factory=list)
+    is_manually_reviewed: bool = False
+    manual_reviewed_at: datetime | None = None
+    manual_reviewed_by: str | None = None
+    manual_review_note: str | None = None
+
+
+class SellerReviewRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    seller_type: SellerType
+    reviewed_by: str = Field(min_length=1, max_length=160)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class SellerReviewQueueItem(BaseModel):
+    seller: SellerSummary
+    unique_properties_30d: int = 0
+    unique_addresses_30d: int = 0
+    unique_regions_30d: int = 0
+    last_seen_at: datetime
+
+
+class SellerReviewQueueResponse(BaseModel):
+    items: list[SellerReviewQueueItem]
+    total: int
+    limit: int
 
 
 class PriceHistoryItem(BaseModel):

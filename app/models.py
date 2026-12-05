@@ -50,6 +50,10 @@ class SellerEntity(Base):
     classifier_version: Mapped[str] = mapped_column(String(80), nullable=False, default="seller-rules-0.1.2")
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     classification_reasons: Mapped[list] = mapped_column(_JSON_TYPE, nullable=False, default=list)
+    manual_seller_type: Mapped[str | None] = mapped_column(String(24))
+    manual_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    manual_reviewed_by: Mapped[str | None] = mapped_column(String(160))
+    manual_review_note: Mapped[str | None] = mapped_column(Text)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 

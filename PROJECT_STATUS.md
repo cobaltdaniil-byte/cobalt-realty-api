@@ -1,6 +1,6 @@
 # Cobalt Realty API — project checkpoint
 
-**Checkpoint:** 0.2.2 — versioned database migrations deployed  
+**Checkpoint:** 0.2.3 — audited manual seller review (CI pending)  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -30,6 +30,7 @@
 - Classifier distinguishes `private_owner`, `agent`, `agency`, `developer`, `unknown`, preserving confidence, version, reasons and review status.
 - Safer cross-source matching: houses use address/coordinates and property details; apartments and commercial units require unit number; land plots require cadastral number. Ambiguous ads remain separate.
 - Listing writes require `X-API-Key`; they return 503 until `API_WRITE_KEY` is configured and 401 for a wrong key.
+- Manual seller review uses a separate `X-Admin-Key` / `API_ADMIN_KEY`. Decisions are stored with reviewer/time/note and persist across future ingestion runs.
 - Existing `dom.cobaltinc.ru` website and Android app remain untouched.
 
 ## Verified CI
@@ -54,17 +55,17 @@
 ## Not implemented yet
 
 - PostgreSQL instance and connection secret.
-- Secure provisioning of `API_WRITE_KEY`.
+- Secure provisioning of `API_WRITE_KEY` and `API_ADMIN_KEY`.
 - Marketplace source adapters, ingestion workers and source-specific label validation using real examples.
-- Manual seller-review and property-merge workflow.
+- Property merge-resolution workflow; seller review endpoints are implemented.
 - Production VPS deployment and tested database migration procedure.
 
 ## Next steps
 
-1. After explicit approval, provision PostgreSQL and set `DATABASE_URL` / `API_WRITE_KEY` as secrets.
+1. After explicit approval, provision PostgreSQL and set `DATABASE_URL`, `API_WRITE_KEY` and `API_ADMIN_KEY` as secrets.
 2. Run migration `alembic upgrade head` against PostgreSQL and verify database readiness.
 3. Implement permitted source adapters and ingestion workers after reviewing platform access terms and data rights.
-4. Add review tools for uncertain sellers and duplicate resolution.
+4. Add a property merge-resolution workflow and a small moderator interface for the review endpoints.
 5. Prepare deployment and database migration to the user's own VPS.
 
 ## Operating rules

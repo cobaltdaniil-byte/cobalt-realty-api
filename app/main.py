@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.classification import classify_seller
 from app.database import get_db, init_db
-from app.models import PropertyObject, SellerEntity, SourceListing
-from app.persistence import create_or_update_listing, listing_to_dict
+from app.models import PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
+from app.persistence import create_or_update_listing, listing_to_dict, save_seller_review, seller_to_dict
 from app.schemas import (
     APIHealth,
     ListingCreateRequest,
@@ -24,6 +24,9 @@ from app.schemas import (
     ListingValidateRequest,
     SellerClassificationRequest,
     SellerClassificationResult,
+    SellerReviewQueueItem,
+    SellerReviewQueueResponse,
+    SellerReviewRequest,
 )
 
 @asynccontextmanager
@@ -34,7 +37,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Cobalt Realty API",
-    version="0.2.2",
+    version="0.2.3",
     description=(
         "Independent Cobalt Inc real-estate API. Includes explainable seller "
         "classification, persistent listings, price history and owner-only search."
@@ -57,9 +60,23 @@ def require_write_key(
         raise HTTPException(status_code=401, detail="Invalid or missing API key.")
 
 
+def require_admin_key(
+    x_admin_key: Annotated[str | None, Header(alias="X-Admin-Key")] = None,
+) -> None:
+    """Manual classification decisions require a separate administrator secret."""
+    expected = os.getenv("API_ADMIN_KEY")
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="Seller review is disabled until API_ADMIN_KEY is configured.",
+        )
+    if not x_admin_key or not secrets.compare_digest(x_admin_key, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing admin key.")
+
+
 @app.get("/health", response_model=APIHealth, tags=["system"])
 def health() -> APIHealth:
-    return APIHealth(version="0.2.2")
+    return APIHealth(version="0.2.3")
 
 
 @app.get("/health/ready", tags=["system"])
@@ -161,6 +178,65 @@ def search_listings(
         limit=limit,
         offset=offset,
     )
+
+
+@app.get(
+    "/api/v1/admin/sellers/review-queue",
+    response_model=SellerReviewQueueResponse,
+    tags=["seller review"],
+    dependencies=[Depends(require_admin_key)],
+)
+def seller_review_queue(
+    db: Session = Depends(get_db),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> SellerReviewQueueResponse:
+    pending = (
+        db.query(SellerEntity)
+        .filter(SellerEntity.needs_review.is_(True), SellerEntity.manual_seller_type.is_(None))
+        .order_by(SellerEntity.last_seen_at.desc())
+    )
+    total = pending.count()
+    sellers = pending.limit(limit).all()
+    items = []
+    for seller in sellers:
+        activity = (
+            db.query(SellerActivitySnapshot)
+            .filter(SellerActivitySnapshot.seller_entity_id == seller.id)
+            .order_by(SellerActivitySnapshot.measured_at.desc())
+            .first()
+        )
+        items.append(SellerReviewQueueItem(
+            seller=seller_to_dict(seller),
+            unique_properties_30d=activity.unique_properties if activity else 0,
+            unique_addresses_30d=activity.unique_addresses if activity else 0,
+            unique_regions_30d=activity.unique_regions if activity else 0,
+            last_seen_at=seller.last_seen_at,
+        ))
+    return SellerReviewQueueResponse(items=items, total=total, limit=limit)
+
+
+@app.patch(
+    "/api/v1/admin/sellers/{seller_id}/review",
+    response_model=SellerSummary,
+    tags=["seller review"],
+    dependencies=[Depends(require_admin_key)],
+)
+def review_seller(
+    seller_id: UUID,
+    payload: SellerReviewRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    seller = db.get(SellerEntity, seller_id)
+    if seller is None:
+        raise HTTPException(status_code=404, detail="Seller not found.")
+    reviewed = save_seller_review(
+        db,
+        seller,
+        payload.seller_type.value,
+        payload.reviewed_by,
+        payload.note,
+    )
+    return seller_to_dict(reviewed)
 
 
 @app.get(

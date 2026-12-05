@@ -36,6 +36,8 @@ The `private_owner_only` search filter includes only records where the server-si
 - `POST /api/v1/listings` — create or update a source listing; idempotent on `(source, source_listing_id)`.
 - `GET /api/v1/listings` — search with property/deal/city/status/price/seller filters and pagination.
 - `GET /api/v1/listings/{id}` — one listing, linked property/seller and price history.
+- `GET /api/v1/admin/sellers/review-queue` — list sellers flagged for human review (requires `X-Admin-Key`).
+- `PATCH /api/v1/admin/sellers/{id}/review` — record an auditable moderator decision (requires `X-Admin-Key`).
 
 ### Create/update a listing
 
@@ -84,7 +86,7 @@ The application accepts `DATABASE_URL`. PostgreSQL URLs are supported through th
 
 - Local example: `DATABASE_URL=sqlite:///./cobalt-realty-test.db`
 - PostgreSQL example: `DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DBNAME`
-- Configure `API_WRITE_KEY` as a secret before enabling ingestion. If `contact_fingerprint` is used, send a one-way privacy-safe fingerprint; do not send or store a raw phone number in this field.
+- Configure `API_WRITE_KEY` as a secret before enabling ingestion. Configure a separate `API_ADMIN_KEY` secret before enabling seller-review endpoints. Human decisions are stored as manual overrides and cannot be overwritten by later ingestion refreshes. If `contact_fingerprint` is used, send a one-way privacy-safe fingerprint; do not send or store a raw phone number in this field.
 
 Schema changes are managed with Alembic. The API applies pending migrations at startup before serving requests; they can also be run manually with `alembic upgrade head`. The initial baseline skips tables already created by the earlier MVP, and a follow-up migration adds unit/cadastral identifiers without replacing existing listing rows. Do not rely on the Render free service's local SQLite filesystem for durable data: provision PostgreSQL or use the self-managed server before storing important listings.
 
