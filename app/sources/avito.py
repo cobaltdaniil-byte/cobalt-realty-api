@@ -390,6 +390,70 @@ def parse_sitemap_index(xml_text: str) -> dict:
     }
 
 
+
+
+def select_realty_item_sitemap_url(urls: list[str]) -> str | None:
+    """Choose one representative housing item map for a metadata-only HEAD."""
+    preferred_markers = ("item_doma_dachi_kottedzhi", "item_kvartiry", "item_uchastki")
+    for marker in preferred_markers:
+        for candidate in urls:
+            if marker in urlsplit(candidate).path.lower():
+                return candidate
+    return urls[0] if urls else None
+
+
+def probe_avito_item_sitemap_headers(
+    sitemap_url: str,
+    robots: RobotFileParser,
+    timeout: int = 20,
+) -> dict:
+    """Issue one HEAD request for file metadata only; never read the response body."""
+    parts = urlsplit(sitemap_url)
+    if parts.scheme != "https" or parts.hostname not in {"avito.ru", "www.avito.ru"}:
+        raise AvitoSourceError("invalid_sitemap_url", "Item sitemap URL must be HTTPS on avito.ru")
+    if not robots.can_fetch(USER_AGENT, sitemap_url):
+        raise AvitoSourceError("robots_disallowed", "robots.txt does not allow this item sitemap URL")
+
+    request = Request(
+        sitemap_url,
+        method="HEAD",
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/xml, application/gzip, */*;q=0.1",
+        },
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            final_parts = urlsplit(response.geturl())
+            if final_parts.hostname not in {"avito.ru", "www.avito.ru"}:
+                return {
+                    "status": "redirected_external",
+                    "http_status": response.status,
+                    "final_host": final_parts.hostname or "",
+                }
+            return {
+                "status": "ok",
+                "http_status": response.status,
+                "content_type": response.headers.get("Content-Type", ""),
+                "content_length": response.headers.get("Content-Length", ""),
+                "last_modified": response.headers.get("Last-Modified", ""),
+                "content_encoding": response.headers.get("Content-Encoding", ""),
+                "final_host": final_parts.hostname or "",
+            }
+    except HTTPError as exc:
+        # HEAD metadata may be unavailable even while a sitemap is listed.
+        # Report it exactly; do not retry using GET or attempt a workaround.
+        return {
+            "status": "http_error",
+            "http_status": exc.code,
+            "message": f"Avito item sitemap HEAD returned HTTP {exc.code}",
+        }
+    except (URLError, TimeoutError, OSError) as exc:
+        return {
+            "status": "network_error",
+            "message": f"Could not inspect Avito item sitemap headers: {exc}",
+        }
+
 def probe_avito_sitemap_index(timeout: int = 20) -> dict:
     """Fetch robots.txt and only the sitemap index, honoring robots and limits."""
     robots = _read_robots(AVITO_SITEMAP_INDEX_URL, timeout)
@@ -463,6 +527,16 @@ def probe_avito_sitemap_index(timeout: int = 20) -> dict:
     result["robots_serp_denied_count"] = len(serp_urls) - result["robots_serp_allowed_count"]
     result["robots_item_checked_count"] = len(item_urls)
     result["robots_serp_checked_count"] = len(serp_urls)
+    sample_item_url = select_realty_item_sitemap_url(item_urls)
+    if sample_item_url:
+        result["item_head_probe"] = probe_avito_item_sitemap_headers(
+            sample_item_url,
+            robots,
+            timeout,
+        )
+        result["item_head_probe"]["url"] = sample_item_url
+    else:
+        result["item_head_probe"] = {"status": "no_item_sitemap"}
     result["status"] = "ok"
     result["url"] = AVITO_SITEMAP_INDEX_URL
     result["content_type"] = content_type

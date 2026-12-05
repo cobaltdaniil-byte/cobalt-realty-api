@@ -51,7 +51,9 @@ def _run_avito_sitemap_probe_once() -> None:
             "AVITO_SITEMAP_PROBE status={status} sitemaps={total} realty_named={realty} "
             "item_maps={items} canonical_serp_maps={serps} other_maps={other} "
             "external_rejected={external} robots_item={item_allowed}/{item_checked} "
-            "robots_serp={serp_allowed}/{serp_checked} item_samples={item_samples} serp_samples={serp_samples}"
+            "robots_serp={serp_allowed}/{serp_checked} item_head={head_status} "
+            "head_http={head_http} head_type={head_type} head_length={head_length} "
+            "item_samples={item_samples} serp_samples={serp_samples}"
         ).format(
             status=result.get("status"),
             total=result.get("sitemap_count", 0),
@@ -64,6 +66,10 @@ def _run_avito_sitemap_probe_once() -> None:
             item_checked=result.get("robots_item_checked_count", 0),
             serp_allowed=result.get("robots_serp_allowed_count", 0),
             serp_checked=result.get("robots_serp_checked_count", 0),
+            head_status=result.get("item_head_probe", {}).get("status", "unknown"),
+            head_http=result.get("item_head_probe", {}).get("http_status", ""),
+            head_type=result.get("item_head_probe", {}).get("content_type", ""),
+            head_length=result.get("item_head_probe", {}).get("content_length", ""),
             item_samples=";".join(result.get("realty_item_samples", [])[:6]),
             serp_samples=";".join(result.get("realty_serp_samples", [])[:4]),
         )

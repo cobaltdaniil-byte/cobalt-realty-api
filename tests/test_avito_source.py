@@ -7,6 +7,7 @@ from app.sources.avito import (
     parse_search_html,
     parse_search_rss,
     parse_sitemap_index,
+    select_realty_item_sitemap_url,
 )
 
 
@@ -195,3 +196,13 @@ def test_parse_avito_sitemap_index_rejects_urlset_and_malformed_xml():
     with pytest.raises(AvitoSourceError) as malformed:
         parse_sitemap_index("<sitemapindex>")
     assert malformed.value.kind == "invalid_sitemap"
+
+
+def test_select_realty_item_sitemap_prefers_housing_item_map():
+    urls = [
+        "https://www.avito.ru/sitemap/site/item_dlya_doma_i_dachi_2_0.xml.gz",
+        "https://www.avito.ru/sitemap/site/item_doma_dachi_kottedzhi_25_0.xml.gz",
+        "https://www.avito.ru/sitemap/site/item_electronics_21_0.xml.gz",
+    ]
+    assert select_realty_item_sitemap_url(urls) == urls[1]
+    assert select_realty_item_sitemap_url([]) is None
