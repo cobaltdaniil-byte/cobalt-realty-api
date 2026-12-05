@@ -12,7 +12,7 @@ from app.schemas import (
     SellerType,
 )
 
-VERSION = "seller-rules-0.1.1"
+VERSION = "seller-rules-0.1.2"
 
 _LABELS: dict[SellerType, tuple[str, ...]] = {
     SellerType.AGENCY: ("агентство недвижимости", "агентство", "компания недвижимости"),
@@ -20,14 +20,18 @@ _LABELS: dict[SellerType, tuple[str, ...]] = {
     SellerType.AGENT: ("агент", "риелтор", "риэлтор", "представитель агентства", "частный маклер"),
     SellerType.PRIVATE_OWNER: ("собственник", "частное лицо", "от собственника", "владелец"),
 }
-
+_AGENCY_PHRASES = (
+    "агентство недвижимости", "агентство", "риелторское агентство", "агентская компания",
+)
 _AGENT_PHRASES = (
     "услуги агента", "услуги риелтора", "услуги риэлтора", "комиссия агентства",
     "комиссия риелтора", "подбор недвижимости", "сопровождение сделки",
-    "агент по недвижимости", "риелтор", "риэлтор", "агентство недвижимости",
+    "агент по недвижимости", "риелтор", "риэлтор", "частный маклер",
 )
 _DEVELOPER_PHRASES = ("от застройщика", "застройщик", "девелопер", "строительная компания")
-_PRIVATE_PHRASES = ("я собственник", "собственник", "от собственника", "продаю свою квартиру", "сдаю свою квартиру")
+_PRIVATE_PHRASES = (
+    "я собственник", "собственник", "от собственника", "продаю свою квартиру", "сдаю свою квартиру",
+)
 _NEGATED_AGENT_PATTERNS = (
     r"без\s+(?:риелтор\w*|риэлтор\w*|агент\w*|посредник\w*)",
     r"(?:риелтор\w*|риэлтор\w*|агент\w*|посредник\w*)\s+не\s+нуж\w*",
@@ -57,6 +61,11 @@ def _explicit_label(label: str | None) -> SellerType | None:
 
 
 def classify_seller(request: SellerClassificationRequest) -> SellerClassificationResult:
+    """Classify seller with retained evidence, conflicts and conservative owner filtering.
+
+    Activity must be calculated using unique canonical property objects per source account
+    over a rolling 30-day window, after cross-source duplicate reconciliation.
+    """
     evidence: list[ClassificationEvidence] = []
     reasons: list[str] = []
     label_type = _explicit_label(request.source_seller_label)
@@ -64,15 +73,17 @@ def classify_seller(request: SellerClassificationRequest) -> SellerClassificatio
     profile = _norm(request.profile_name)
     legal_name = _norm(request.legal_entity_name)
     description = _norm(request.description)
-    profile_and_legal = " ".join(x for x in (profile, legal_name) if x)
+    identity_text = " ".join(x for x in (profile, legal_name) if x)
     full_text = " ".join(x for x in (profile, legal_name, description) if x)
 
-    # A phrase like "риелторов не беспокоить" is not evidence that the author is a realtor.
     negated_agent_text = any(re.search(pattern, full_text) for pattern in _NEGATED_AGENT_PATTERNS)
-    agent_hits = _matches_any(profile_and_legal, _AGENT_PHRASES)
+    agency_hits = _matches_any(identity_text, _AGENCY_PHRASES)
+    if not agency_hits:
+        agency_hits = _matches_any(description, _AGENCY_PHRASES)
+    agent_hits = _matches_any(identity_text, _AGENT_PHRASES)
     if not agent_hits and not negated_agent_text:
         agent_hits = _matches_any(description, _AGENT_PHRASES)
-    developer_hits = _matches_any(profile_and_legal, _DEVELOPER_PHRASES)
+    developer_hits = _matches_any(identity_text, _DEVELOPER_PHRASES)
     if not developer_hits:
         developer_hits = _matches_any(description, _DEVELOPER_PHRASES)
     private_hits = _matches_any(description, _PRIVATE_PHRASES)
@@ -83,11 +94,15 @@ def classify_seller(request: SellerClassificationRequest) -> SellerClassificatio
             detail=f"Исходная площадка указала тип продавца: {request.source_seller_label}",
         ))
         reasons.append("Учтена явная категория продавца, переданная исходной площадкой.")
-
     if request.legal_entity_name:
         evidence.append(ClassificationEvidence(
             kind=EvidenceKind.COMPANY_IDENTITY,
             detail=f"Указано юридическое/организационное наименование: {request.legal_entity_name}",
+        ))
+    if agency_hits:
+        evidence.append(ClassificationEvidence(
+            kind=EvidenceKind.PROFILE_TEXT,
+            detail="Найдены признаки агентства недвижимости: " + ", ".join(agency_hits),
         ))
     if agent_hits:
         evidence.append(ClassificationEvidence(
@@ -119,18 +134,28 @@ def classify_seller(request: SellerClassificationRequest) -> SellerClassificatio
             detail=f"Объекты обнаружены минимум в {activity.unique_regions_30d} регионах за 30 дней.",
         ))
 
+    # Contradictory owner label + independent professional signal => never confirmed private.
     conflict = False
-    if label_type == SellerType.AGENCY:
-        seller_type, confidence = SellerType.AGENCY, 0.99
+    independent_professional = (
+        SellerType.AGENCY if agency_hits else
+        SellerType.DEVELOPER if developer_hits else
+        SellerType.AGENT if agent_hits or count >= 18 else None
+    )
+
+    if label_type == SellerType.PRIVATE_OWNER and independent_professional is not None:
+        seller_type = independent_professional
+        confidence = 0.82 if count >= 18 and not (agency_hits or developer_hits or agent_hits) else 0.86
+        conflict = True
+    elif label_type == SellerType.AGENCY or agency_hits:
+        seller_type, confidence = SellerType.AGENCY, 0.99 if label_type else 0.88
     elif label_type == SellerType.DEVELOPER or developer_hits:
-        seller_type, confidence = SellerType.DEVELOPER, 0.97 if label_type else 0.88
-    elif label_type == SellerType.AGENT or agent_hits:
-        seller_type, confidence = SellerType.AGENT, 0.99 if label_type else 0.88
+        seller_type, confidence = SellerType.DEVELOPER, 0.99 if label_type else 0.88
+    elif label_type == SellerType.AGENT:
+        seller_type, confidence = SellerType.AGENT, 0.99
+    elif agent_hits:
+        seller_type, confidence = SellerType.AGENT, 0.88
     elif label_type == SellerType.PRIVATE_OWNER:
-        if count >= 18 or agent_hits:
-            seller_type, confidence, conflict = SellerType.AGENT, 0.84, True
-        else:
-            seller_type, confidence = SellerType.PRIVATE_OWNER, 0.94
+        seller_type, confidence = SellerType.PRIVATE_OWNER, 0.94
     elif count >= 18:
         seller_type, confidence = SellerType.AGENT, 0.92
         reasons.append("Сильный сигнал профессиональной активности: 18 или более уникальных объектов за 30 дней.")
@@ -140,8 +165,8 @@ def classify_seller(request: SellerClassificationRequest) -> SellerClassificatio
     elif count >= 5 and multi_region:
         seller_type, confidence = SellerType.UNKNOWN, 0.55
         reasons.append("Есть признаки посреднической деятельности, но автоматической классификации недостаточно.")
-    elif label_type == SellerType.PRIVATE_OWNER or (private_hits and count <= 3):
-        seller_type, confidence = SellerType.PRIVATE_OWNER, 0.80 if private_hits else 0.94
+    elif private_hits and count <= 3:
+        seller_type, confidence = SellerType.PRIVATE_OWNER, 0.80
     else:
         seller_type, confidence = SellerType.UNKNOWN, 0.0
         reasons.append("Недостаточно надёжных признаков для определения типа продавца.")
@@ -149,19 +174,17 @@ def classify_seller(request: SellerClassificationRequest) -> SellerClassificatio
     if conflict:
         evidence.append(ClassificationEvidence(
             kind=EvidenceKind.CONFLICT,
-            detail="Площадка указала собственника, но независимые сигналы (18+ уникальных объектов за 30 дней или явные признаки агента) противоречат этой метке.",
+            detail="Площадка указала собственника, но независимые признаки указывают на профессионального участника рынка.",
         ))
         reasons.append("Конфликт источника и независимых признаков: статус частника требует проверки.")
 
-    needs_review = (
-        seller_type == SellerType.UNKNOWN
-        or conflict
-        or (seller_type == SellerType.AGENT and count < 18 and label_type is None and not agent_hits)
+    needs_review = seller_type == SellerType.UNKNOWN or conflict or (
+        seller_type == SellerType.AGENT and count < 18 and label_type is None and not agent_hits
     )
     if not reasons:
         reasons.append({
             SellerType.PRIVATE_OWNER: "Есть подтверждение частного собственника по данным источника или описания.",
-            SellerType.AGENT: "Продавец определён как агент по метке площадки или текстовым признакам.",
+            SellerType.AGENT: "Продавец определён как индивидуальный агент.",
             SellerType.AGENCY: "Продавец определён как агентство недвижимости.",
             SellerType.DEVELOPER: "Продавец определён как застройщик.",
             SellerType.UNKNOWN: "Тип продавца пока не установлен.",
