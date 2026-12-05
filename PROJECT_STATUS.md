@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.26-dev — approximate OpenStreetMap location on listing details; CI passed (83 tests); Render deployment verification pending; no partner connected  
+**Checkpoint:** 0.3.26 — approximate OpenStreetMap location on listing details; 83 tests pass; Render deployment is live; YRL preview is live; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -84,24 +84,24 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 - Source: Yandex official residential YRL specification, sections “Расположение” and “Информация о продавце или арендодателе”: https://yandex.ru/support/realty/ru/feed/requirements-sale-housing.
 
 
-## Approximate listing location map — 0.3.26-dev
+## Approximate listing location map — 0.3.26
 
 - Listing detail pages embed an OpenStreetMap view only when the persisted property record contains a valid latitude/longitude pair.
 - The public marker is rounded to three decimal places to show an approximate area rather than expose the exact source coordinates of a residential property.
 - If coordinates are missing or invalid, the page explains that the source did not supply them; it does not geocode a text address or invent a pin.
 - Catalogue cards now show structured street and house number when those fields are present.
 - The map includes OpenStreetMap attribution, a link to open the view on OpenStreetMap, and a map-issue link.
-- Static bundle cache version advanced to 0.3.19. GitHub Actions run 47515761050 for commit `42d42463f033ad8b5b055e23b839daf00ea2a295` completed successfully: **83 passed, 5 warnings**. Render deployment verification remains pending.
+- Static bundle cache version advanced to 0.3.19. GitHub Actions run 47515761050 for commit `42d42463f033ad8b5b055e23b839daf00ea2a295` completed successfully: **83 passed, 5 warnings**. Render deployment dep-dc9vh28jp5vs739tma20 reached live at 2026-12-05 11:43:09 UTC.
 
 ## Non-destructive YRL preview — 0.3.24-dev
 
 - Added moderator-protected `POST /api/v1/moderation/feeds/{feed_id}/runs/yrl/preview`. It validates the active feed, allowed source key and partner XML, then returns valid/rejected counts and up to 10 sample rows.
 - Preview performs no writes: it creates no ingestion run, does not update feed status and does not create/update listings.
 - The `/moderation/feeds` page now shows valid/rejected counts and sample rows, followed by a separate confirmation button. Confirmation sends the exact XML text and source value which were previewed.
-- Added API regressions for moderator session, source allow-list, malformed XML and the no-side-effects guarantee, plus browser test for both preview and confirmation controls. CI/Render verification pending.
+- Added API regressions for moderator session, source allow-list, malformed XML and the no-side-effects guarantee, plus browser test for both preview and confirmation controls. GitHub Actions run 47515560851 passed: 83 passed, 5 warnings. Render deploy dep-dc9vh28jp5vs739tma20 reached live at 2026-12-05 11:43:09 UTC.
 - No partner has been connected and no external listings have been collected.
 - A preview cannot be confirmed after the selected file or source changes. The UI removes the old confirmation action and checks that the original file and source are still selected immediately before import.
-- Regression assertions cover the confirmation action and stale-preview invalidation. GitHub Actions run 47515628802 for commit `0900607882de4914d672ac4cd9fbd7edc360b57a` completed successfully: **83 passed, 5 warnings**. Render deployment verification remains pending.
+- Regression assertions cover the confirmation action and stale-preview invalidation. GitHub Actions run 47515628802 for commit `0900607882de4914d672ac4cd9fbd7edc360b57a` completed successfully: **83 passed, 5 warnings**. Render deployment dep-dc9vh28jp5vs739tma20, containing YRL preview and stale-preview invalidation, reached live at 2026-12-05 11:43:09 UTC.
 
 ## YRL address and cadastral identity — 0.3.19-dev
 
