@@ -1,6 +1,6 @@
 # Cobalt Realty — project checkpoint
 
-**Checkpoint:** 0.3.21-dev — stricter YRL required-field validation (address/coordinates, creation date, seller phone); CI/Render verification pending; no partner connected  
+**Checkpoint:** 0.3.22-dev — room YRL living-space fallback; required-field validation CI/Render pending; no partner connected  
 **Date:** 2026-12-05  
 **Repository:** https://github.com/cobaltdaniil-byte/cobalt-realty-api  
 **Branch:** main
@@ -76,6 +76,7 @@ Cobalt Realty is a working real-estate data service in the style of Metrapi: a p
 ## YRL required-field validation — 0.3.21-dev
 
 - YRL offers are rejected when both address and complete latitude/longitude coordinates are absent. A half-specified coordinate pair is rejected instead of silently discarded.
+- For `комната` offers, the parser accepts `living-space` without `area`, as allowed by the YRL specification; `room-space` still takes precedence when present. Added a regression test for the living-space-only form.
 - The first CI run 47514484286 exposed two older test feeds (land and room) that omitted both address and coordinates; their fixtures now include valid address elements. Dedicated negative tests still verify missing/partial location rejection.
 - `creation-date` is now required and must be timezone-aware ISO 8601.
 - `sales-agent/phone` is required under the published residential YRL schema. The importer stores only a SHA-256 contact fingerprint, never the clear phone number.

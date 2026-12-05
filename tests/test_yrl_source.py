@@ -123,3 +123,20 @@ def test_yrl_parser_requires_creation_date_and_sales_agent_phone():
     result = parse_yrl_feed(no_phone, "avito")
     assert result.items == []
     assert "sales-agent/phone is required" in result.errors[0]["error"]
+
+
+
+def test_parse_yrl_room_can_use_living_space_without_area_element():
+    feed="""<realty-feed><offer internal-id="room-living-only">
+      <type>аренда</type><category>комната</category>
+      <creation-date>2026-12-01T10:00:00+03:00</creation-date>
+      <location><country>Россия</country><locality-name>Выборг</locality-name><address>Выборг, Ленина, 2</address></location>
+      <sales-agent><category>владелец</category><phone>+79990000000</phone></sales-agent>
+      <price><value>15000</value><currency>RUB</currency><period>месяц</period></price>
+      <living-space><value>15</value><unit>кв. м</unit></living-space>
+    </offer></realty-feed>"""
+    result = parse_yrl_feed(feed, "youla")
+    assert result.errors == []
+    assert len(result.items) == 1
+    assert result.items[0].area_total_m2 == 15
+    assert result.items[0].attributes.apartment_type == "room"

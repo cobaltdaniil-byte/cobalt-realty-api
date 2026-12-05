@@ -225,11 +225,15 @@ def _parse_offer(offer: ET.Element, source: str) -> ListingCreateRequest:
         elif unit not in {"сотка", "сотки", "соток"}:
             raise ValueError("lot-area unit must be сотка or гектар")
         area_total = None
-    elif area_total is None:
-        raise ValueError("area is required for apartments and houses")
-    if apartment_type == "room":
+    elif apartment_type == "room":
+        # YRL allows a room to be represented by living-space alone instead
+        # of the total apartment area element.
         room_area, _ = _measure(offer, "room-space")
         area_total = room_area or area_living or area_total
+        if area_total is None:
+            raise ValueError("room-space or living-space is required for rooms")
+    elif area_total is None:
+        raise ValueError("area is required for apartments and houses")
 
     price_unit = (_text(price_node, "unit") or "").casefold()
     if price_unit:

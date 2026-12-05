@@ -107,7 +107,7 @@ The administrator interface for this workflow is available at `/moderation/feeds
 
 ## Partner YRL format support
 
-A bounded parser for partner-supplied residential YRL XML files accepts a `realty-feed` document, maps supported fields and validates each offer, including required address-or-coordinate location, creation date and seller phone (stored only as a SHA-256 fingerprint). It conservatively derives street/house number from clear YRL address forms and maps cadastral numbers for land. Apartment and commercial cross-source identity needs a unit number plus either street/house number or both exact coordinates; city plus unit alone is insufficient. The `/moderation/feeds` page lets an administrator select a local XML file for an active feed and approved portal, then explicitly submit it for import. Cobalt does not fetch files from external websites.
+A bounded parser for partner-supplied residential YRL XML files accepts a `realty-feed` document, maps supported fields and validates each offer, including required address-or-coordinate location, creation date and seller phone (stored only as a SHA-256 fingerprint). For room offers it accepts `living-space` without an `area` element, per YRL. It conservatively derives street/house number from clear YRL address forms and maps cadastral numbers for land. Apartment and commercial cross-source identity needs a unit number plus either street/house number or both exact coordinates; city plus unit alone is insufficient. The `/moderation/feeds` page lets an administrator select a local XML file for an active feed and approved portal, then explicitly submit it for import. Cobalt does not fetch files from external websites.
 
 ## Database and deployment
 
