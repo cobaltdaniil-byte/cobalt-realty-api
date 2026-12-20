@@ -709,7 +709,7 @@ def register_web_routes(app: FastAPI) -> None:
         email = payload.email.strip().lower()
         attempt_key = _login_attempt_key(email, request)
         _enforce_login_limit(db, attempt_key)
-        if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", email):
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
             _record_failed_login(db, attempt_key)
             raise HTTPException(status_code=422, detail="Укажите корректный email.")
         if db.bind is not None and db.bind.dialect.name == "postgresql":
