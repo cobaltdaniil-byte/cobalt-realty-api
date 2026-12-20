@@ -762,8 +762,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.22" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.22")
+    assert "/static/product.js?v=0.3.23" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.23")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -916,7 +916,7 @@ def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
 def test_admin_and_user_authentication_are_separate():
     assert client.get("/admin/login").status_code == 200
     assert client.get("/login").status_code == 200
-    browser_bundle = client.get("/static/product.js?v=0.3.22")
+    browser_bundle = client.get("/static/product.js?v=0.3.23")
     assert browser_bundle.status_code == 200
     assert "Вход администратора" in browser_bundle.text
     assert "Вход пользователя" in browser_bundle.text
@@ -1180,7 +1180,7 @@ def test_public_catalog_ui_has_registration_but_no_admin_login_link():
     page = client.get("/login")
     assert page.status_code == 200
     assert 'href="/admin/login"' not in page.text
-    bundle = client.get("/static/product.js?v=0.3.22")
+    bundle = client.get("/static/product.js?v=0.3.23")
     assert bundle.status_code == 200
     assert 'href="/register">' in bundle.text
     assert 'href="/admin/login">Вход администратора' not in bundle.text
@@ -1363,9 +1363,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.22" in page.text
+    assert "product.js?v=0.3.23" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.22")
+    bundle = client.get("/static/product.js?v=0.3.23")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1501,9 +1501,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.22" in page.text
+    assert "product.js?v=0.3.23" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.22")
+    bundle = client.get("/static/product.js?v=0.3.23")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -1648,9 +1648,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.22" in page.text
+    assert "product.js?v=0.3.23" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.22")
+    bundle = client.get("/static/product.js?v=0.3.23")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -1769,9 +1769,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.22" in page.text
+    assert "product.js?v=0.3.23" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.22")
+    bundle = client.get("/static/product.js?v=0.3.23")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text

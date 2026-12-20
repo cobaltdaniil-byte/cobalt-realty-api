@@ -121,7 +121,7 @@ def test_metrapi_item_maps_to_existing_cobalt_ingestion_schema_without_personal_
     assert payload["attributes"]["metrapi_group_id"] == "metrapi-group-777"
     assert "phone" not in payload["attributes"]
     assert "phones" not in payload["attributes"]
-    assert payload["seller"]["source_seller_label"] == "private"
+    assert payload["seller"]["source_seller_label"] == "private_owner"
 
 
 def test_metrapi_maps_houses_land_and_commercial_but_rejects_land_rent():
