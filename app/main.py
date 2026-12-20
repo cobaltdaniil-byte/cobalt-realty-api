@@ -135,7 +135,9 @@ def _run_avito_import_once() -> None:
 async def lifespan(_: FastAPI):
     global _RUNTIME_SMOKE_TEST_RESULT, _POSTGRES_SMOKE_TEST_RESULT
     init_db()
-    sitemap_probe_enabled = os.getenv("AVITO_SITEMAP_PROBE_ON_STARTUP", "").strip().lower() == "true"
+    legacy_avito_hooks = os.getenv("ENABLE_LEGACY_AVITO_STARTUP_HOOKS", "").strip().lower() == "true"
+    sitemap_probe_enabled = legacy_avito_hooks and os.getenv("AVITO_SITEMAP_PROBE_ON_STARTUP", "").strip().lower() == "true"
+    print("LEGACY_AVITO_STARTUP_HOOKS enabled={}".format(legacy_avito_hooks), flush=True)
     print("AVITO_SITEMAP_PROBE_FLAG enabled={}".format(sitemap_probe_enabled), flush=True)
     if sitemap_probe_enabled:
         threading.Thread(
@@ -143,7 +145,7 @@ async def lifespan(_: FastAPI):
             name="avito-sitemap-probe",
             daemon=True,
         ).start()
-    avito_import_enabled = os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true"
+    avito_import_enabled = legacy_avito_hooks and os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true"
     logger.warning("AVITO_IMPORT_STARTUP_FLAG enabled=%s", avito_import_enabled)
     print("AVITO_IMPORT_STARTUP_FLAG enabled={}".format(avito_import_enabled), flush=True)
     if avito_import_enabled:
