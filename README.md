@@ -109,6 +109,44 @@ The administrator interface for this workflow is available at `/moderation/feeds
 
 A bounded parser for partner-supplied residential YRL XML files accepts a `realty-feed` document, maps supported fields and validates each offer, including required address-or-coordinate location, creation date and seller phone (stored only as a SHA-256 fingerprint). For room offers it accepts `living-space` without an `area` element, per YRL. Cross-source apartment/office identity additionally requires city + street + house + unit, or exact coordinates + unit; house identity requires a city-qualified address or exact coordinates. It conservatively derives street/house number from clear YRL address forms and maps cadastral numbers for land. Apartment and commercial cross-source identity needs a unit number plus either street/house number or both exact coordinates; city plus unit alone is insufficient. The `/moderation/feeds` page lets an administrator select a local XML file for an active feed and approved portal, preview parsed records and validation errors without writing to the database, then explicitly confirm import. If the selected file or source changes after preview, the confirmation is invalidated and the file must be checked again. The end-to-end regression verifies that preview writes nothing, while confirmation imports only valid offers and audits rejected ones. Cobalt does not fetch files from external websites.
 
+## Metrapi catalogue and automatic synchronization
+
+The integrated Metrapi source is the primary catalogue feed for apartments, houses, land plots and commercial property. It is an API client, not a direct Avito/Cian crawler.
+
+- /admin — site administration: Metrapi key, Telegram bot/proxy and the two account slots.
+- / — public catalogue with Metrapi crawl-zone selector, exact locality and region, property category, sale/rent, price, floor, building age, land size, commercial purpose, sources, seller and publication-age filters.
+- /dashboard — each account's saved searches and personal Telegram connection.
+- POST /api/v1/account/saved-searches — saves the current user's filters; a geographic scope (crawl zone, locality or region) is required for background monitoring.
+- GET /api/v1/metrapi/cities and GET /api/v1/metrapi/facets — cached Metrapi reference directories. Metrapi documents these reference endpoints as public; the API key is never sent to the browser.
+
+The Metrapi key, Telegram Bot Token and SOCKS5 credentials are encrypted with Fernet before storage in PostgreSQL. APP_ENCRYPTION_KEY must be a persistent Fernet key shared by the web service and worker. Losing or rotating it makes previously stored credentials unreadable; back it up separately and do not commit it.
+
+### First account and two-user limit
+
+Set SITE_BOOTSTRAP_TOKEN in the server environment before first registration. The first account is the site administrator and must provide this token in the registration form. After the first account exists, public registration is closed. The administrator creates the second account in /admin. The application allows at most two active accounts; disabling the second account frees its active slot.
+
+### Worker
+
+Run exactly one worker process against the same PostgreSQL database and the same APP_ENCRYPTION_KEY as the web service. The worker applies the existing Alembic migrations, seeds each saved search via /v1/items, then polls independent /v1/feed cursors for each distinct geography and the shared /v1/feed/delisted cursor. All keyed Metrapi reads pass through one database-backed rate gate, at least 2.2 seconds apart. A cursor-expiry 410 triggers an idempotent resynchronization without generating a burst of initial Telegram notifications.
+
+Telegram uses one bot for the application, but each account links its own private chat with a single-use 20-minute link. New events are matched against that account's saved searches. Outgoing notifications are stored in a PostgreSQL outbox and retried after temporary Bot API/proxy errors. Overlapping saved searches do not send the same event twice to one user.
+
+Example systemd unit: deploy/systemd/cobalt-realty-worker.service.example. Adjust the user, repository path and environment file to the actual VDS deployment.
+
+Set these server-side environment variables (never in browser configuration):
+
+| Variable | Purpose |
+| --- | --- |
+| DATABASE_URL | Shared PostgreSQL connection string |
+| APP_ENCRYPTION_KEY | Persistent Fernet key for stored credentials |
+| SITE_BOOTSTRAP_TOKEN | One-time first-admin registration token |
+| API_WRITE_KEY | Existing internal listing-write API secret |
+| API_ADMIN_KEY | Existing moderation API secret |
+
+Enter the Metrapi key at /admin after signing in as the site administrator. Enter the shared Telegram Bot Token and, when needed, SOCKS5 host/port/user/password there as well. Each user then connects their own Telegram chat from the dashboard. Do not send any of these values in chat, source code, issue comments or commits.
+
+The older optional direct-Avito sitemap/import startup hooks are disabled unless ENABLE_LEGACY_AVITO_STARTUP_HOOKS=true is explicitly set. Metrapi synchronization does not need those hooks.
+
 ## Database and deployment
 
 The app uses PostgreSQL through `DATABASE_URL` and SQLite for local development. Alembic migrations run on startup. Render currently hosts the test service in Frankfurt, connected to a temporary Free PostgreSQL database. That free database expires on **2027-01-04** and has no built-in backups; it is not permanent production storage. No paid resources have been added.
