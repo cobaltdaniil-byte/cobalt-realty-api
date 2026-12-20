@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from functools import lru_cache
 from urllib.parse import urlparse
 from uuid import UUID
@@ -20,7 +21,7 @@ from app.integration_models import (
     TelegramLink, TelegramLinkToken,
 )
 from app.metrapi_client import MetrapiClient, MetrapiError, cities_directory, facets_directory, reserve_request_slot
-from app.models import DeveloperSession, SavedSearch, WebUser
+from app.models import DeveloperAPIKey, DeveloperSession, PropertyObject, SavedSearch, SellerEntity, SourceListing, WebUser
 from app.secret_store import SecretStoreError, decrypt_secret, encrypt_secret
 from app.telegram_client import TelegramBot, TelegramError, build_socks5_url
 from app.web import _password_hash, _token_hash, get_current_user
@@ -175,7 +176,88 @@ def register_integration_routes(app: FastAPI) -> None:
         failed_feed_scopes = db.query(func.count(MetrapiFeedScope.scope_hash)).filter(
             MetrapiFeedScope.last_error.is_not(None)
         ).scalar() or 0
+
+        # Dashboard counters use first_seen_at (first time an ad entered our DB),
+        # not source publication date or a later refresh of the same listing.
+        local_now = datetime.now(ZoneInfo("Europe/Berlin"))
+        today_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        tomorrow_start = (local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+                          + timedelta(days=1)).astimezone(timezone.utc)
+        total_listings = db.query(func.count(SourceListing.id)).scalar() or 0
+        active_listings = db.query(func.count(SourceListing.id)).filter(
+            SourceListing.status.in_(("active", "reserved"))
+        ).scalar() or 0
+        new_listings_today = db.query(func.count(SourceListing.id)).filter(
+            SourceListing.first_seen_at >= today_start,
+            SourceListing.first_seen_at < tomorrow_start,
+        ).scalar() or 0
+        total_properties = db.query(func.count(PropertyObject.id)).filter(
+            PropertyObject.merged_into_id.is_(None)
+        ).scalar() or 0
+        total_sellers = db.query(func.count(SellerEntity.id)).scalar() or 0
+        total_users = db.query(func.count(WebUser.id)).scalar() or 0
+        active_users = db.query(func.count(WebUser.id)).filter(WebUser.is_active.is_(True)).scalar() or 0
+        admins = db.query(func.count(WebUser.id)).filter(WebUser.is_admin.is_(True)).scalar() or 0
+        new_users_today = db.query(func.count(WebUser.id)).filter(
+            WebUser.created_at >= today_start,
+            WebUser.created_at < tomorrow_start,
+        ).scalar() or 0
+        enabled_telegram_links = db.query(func.count(TelegramLink.user_id)).filter(
+            TelegramLink.enabled.is_(True)
+        ).scalar() or 0
+        active_api_keys = db.query(func.count(DeveloperAPIKey.id)).filter(
+            DeveloperAPIKey.revoked_at.is_(None)
+        ).scalar() or 0
+        property_types = db.query(
+            PropertyObject.property_type, func.count(PropertyObject.id)
+        ).filter(PropertyObject.merged_into_id.is_(None)).group_by(
+            PropertyObject.property_type
+        ).all()
+        source_counts = db.query(
+            SourceListing.source, func.count(SourceListing.id)
+        ).group_by(SourceListing.source).order_by(func.count(SourceListing.id).desc()).all()
+        source_new_today = db.query(
+            SourceListing.source, func.count(SourceListing.id)
+        ).filter(
+            SourceListing.first_seen_at >= today_start,
+            SourceListing.first_seen_at < tomorrow_start,
+        ).group_by(SourceListing.source).order_by(func.count(SourceListing.id).desc()).all()
+        recent_rows = db.query(SourceListing, PropertyObject).outerjoin(
+            PropertyObject, SourceListing.property_object_id == PropertyObject.id
+        ).order_by(SourceListing.first_seen_at.desc()).limit(12).all()
+        recent_listings = [{
+            "id": str(listing.id),
+            "title": listing.title or "Объявление без заголовка",
+            "source": listing.source,
+            "city": property_obj.city if property_obj else None,
+            "district": property_obj.district if property_obj else None,
+            "property_type": property_obj.property_type if property_obj else None,
+            "price": float(listing.price) if listing.price is not None else None,
+            "currency": listing.currency,
+            "status": listing.status,
+            "first_seen_at": listing.first_seen_at,
+            "source_url": listing.source_url,
+        } for listing, property_obj in recent_rows]
         return {
+            "overview": {
+                "total_listings": total_listings,
+                "active_listings": active_listings,
+                "new_listings_today": new_listings_today,
+                "total_properties": total_properties,
+                "total_sellers": total_sellers,
+                "total_users": total_users,
+                "active_users": active_users,
+                "admin_users": admins,
+                "new_users_today": new_users_today,
+                "saved_searches": searches,
+                "telegram_users": enabled_telegram_links,
+                "active_api_keys": active_api_keys,
+                "property_types": [{"type": kind, "count": count} for kind, count in property_types],
+                "source_breakdown": [{"source": source, "count": count} for source, count in source_counts],
+                "source_new_today": [{"source": source, "count": count} for source, count in source_new_today],
+                "recent_listings": recent_listings,
+                "timezone": "Europe/Berlin",
+            },
             "metrapi_configured": bool(settings.metrapi_key_enc),
             "telegram_bot_configured": bool(settings.telegram_bot_token_enc),
             "telegram_bot_username": settings.telegram_bot_username,
