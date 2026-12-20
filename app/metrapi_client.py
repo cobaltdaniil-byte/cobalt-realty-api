@@ -1,11 +1,14 @@
 """Small, server-side Metrapi REST client. Never exposes the API key to browsers."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
+import time
+from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
 
 import httpx
+from sqlalchemy.orm import Session
 
 BASE_URL = "https://api.metrapi.ru"
 
@@ -15,6 +18,35 @@ class MetrapiError(RuntimeError):
         super().__init__(message)
         self.status_code = status_code
         self.retry_after = retry_after
+
+
+def reserve_request_slot(db: Session, interval_seconds: float = 2.2) -> None:
+    """Reserve the one shared read slot for this API key across web and worker processes."""
+    from app.integration_models import RealtyWorkerState
+
+    if db.in_transaction():
+        db.commit()
+    with db.begin():
+        state = db.query(RealtyWorkerState).filter(
+            RealtyWorkerState.id == 1
+        ).with_for_update().one_or_none()
+        if state is None:
+            state = RealtyWorkerState(id=1, next_channel="feed")
+            db.add(state)
+            db.flush()
+        now = datetime.now(timezone.utc)
+        slot = now
+        if state.last_metrapi_request_at is not None:
+            previous = state.last_metrapi_request_at
+            if previous.tzinfo is None:
+                previous = previous.replace(tzinfo=timezone.utc)
+            earliest = previous + timedelta(seconds=interval_seconds)
+            if earliest > slot:
+                slot = earliest
+        state.last_metrapi_request_at = slot
+    delay = (slot - datetime.now(timezone.utc)).total_seconds()
+    if delay > 0:
+        time.sleep(delay)
 
 
 class MetrapiClient:
@@ -34,11 +66,26 @@ class MetrapiClient:
             )
         if response.status_code == 429:
             retry_after = None
+            reason = None
             try:
-                retry_after = int(response.json().get("detail", {}).get("retry_after"))
+                detail = response.json().get("detail", {})
+                if isinstance(detail, dict):
+                    reason = detail.get("reason")
+                    if detail.get("retry_after") is not None:
+                        retry_after = int(detail["retry_after"])
             except (TypeError, ValueError, AttributeError):
                 pass
-            raise MetrapiError("Metrapi ограничил частоту запросов.", status_code=429, retry_after=retry_after)
+            if reason == "daily_limit_exceeded" or "daily limit" in response.text.casefold():
+                moscow_now = datetime.now(ZoneInfo("Europe/Moscow"))
+                reset = moscow_now.replace(hour=3, minute=0, second=0, microsecond=0)
+                if reset <= moscow_now:
+                    reset += timedelta(days=1)
+                retry_after = max(60, int((reset - moscow_now).total_seconds()))
+            raise MetrapiError(
+                "Metrapi ограничил частоту запросов." if retry_after is not None else "Дневная квота Metrapi исчерпана.",
+                status_code=429,
+                retry_after=retry_after,
+            )
         if response.status_code in (401, 403):
             raise MetrapiError("Metrapi не принял API-ключ или доступ не входит в тариф.", status_code=response.status_code)
         if response.status_code == 410:
@@ -73,7 +120,12 @@ def cities_directory(timeout: float = 15.0) -> list[dict[str, Any]]:
         response = client.get(BASE_URL + "/v1/cities", headers={"Accept": "application/json"})
     response.raise_for_status()
     payload = response.json()
-    cities = payload.get("cities", []) if isinstance(payload, dict) else []
+    if isinstance(payload, list):
+        cities = payload
+    elif isinstance(payload, dict):
+        cities = payload.get("cities") or payload.get("items") or []
+    else:
+        cities = []
     return [
         {"code": str(row.get("code")), "name": str(row.get("name")), "count": int(row.get("count") or 0)}
         for row in cities
