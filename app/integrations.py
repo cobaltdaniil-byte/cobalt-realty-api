@@ -20,7 +20,7 @@ from app.integration_models import (
     TelegramLink, TelegramLinkToken,
 )
 from app.metrapi_client import MetrapiClient, MetrapiError, cities_directory
-from app.models import SavedSearch, WebUser
+from app.models import DeveloperSession, SavedSearch, WebUser
 from app.secret_store import SecretStoreError, decrypt_secret, encrypt_secret
 from app.telegram_client import TelegramBot, TelegramError, build_socks5_url
 from app.web import _password_hash, _token_hash, get_current_user
@@ -86,7 +86,7 @@ def _safe_proxy_details(encrypted: str | None) -> dict:
 def _admin_html() -> str:
     return """<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cobalt Realty — Администрирование</title><link rel="stylesheet" href="/static/style.css">
+<title>Cobalt Realty — Администрирование</title>
 <style>
 .admin-wrap{max-width:980px;margin:42px auto;padding:0 20px}.admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
 .admin-panel{background:#fff;border:1px solid #e6e9ef;border-radius:18px;padding:22px;box-shadow:0 8px 26px rgba(20,33,61,.05)}
@@ -296,6 +296,15 @@ def register_integration_routes(app: FastAPI) -> None:
         if "is_active" not in payload or not isinstance(payload["is_active"], bool):
             raise HTTPException(status_code=422, detail="Ожидается поле is_active: true или false.")
         user.is_active = payload["is_active"]
+        if not user.is_active:
+            db.query(DeveloperSession).filter(
+                DeveloperSession.user_id == user.id,
+                DeveloperSession.revoked_at.is_(None),
+            ).update({"revoked_at": datetime.now(timezone.utc)}, synchronize_session=False)
+            link = db.get(TelegramLink, user.id)
+            if link:
+                link.enabled = False
+                db.add(link)
         db.add(user)
         db.commit()
         return {"id": str(user.id), "is_active": user.is_active}
