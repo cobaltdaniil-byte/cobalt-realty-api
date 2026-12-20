@@ -1183,7 +1183,8 @@ def test_property_merge_requires_moderator_and_records_redirect_audit(monkeypatc
 
     catalogue = client.get("/web/listings", params={"city": "Уфа"})
     assert catalogue.status_code == 200
-    assert catalogue.json()["total"] == 2
+    assert catalogue.json()["total"] == 1
+    assert catalogue.json()["items"][0]["sources_count"] == 2
 
     detail = client.get(f"/api/v1/listings/{second.json()['id']}")
     assert detail.status_code == 200
