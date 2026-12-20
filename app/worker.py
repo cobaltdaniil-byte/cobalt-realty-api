@@ -431,7 +431,7 @@ def _process_delisted(db: Session, client: MetrapiClient) -> bool:
     """Track removal/relisting events for source listings already present in our local database."""
     state = _get_or_create_state(db)
     if not state.delisted_cursor:
-        response = _api_get(db, client, "/v1/feed/delisted", {"limit": 500, "deal_type": ["sale", "rent"]})
+        response = _api_get(db, client, "/v1/feed/delisted", {"limit": 500})
         state = _get_or_create_state(db)
         cursor = response.get("next_cursor")
         state.delisted_cursor = str(cursor) if cursor is not None else "0"
@@ -439,7 +439,7 @@ def _process_delisted(db: Session, client: MetrapiClient) -> bool:
         db.commit()
         return True
     response = _api_get(db, client, "/v1/feed/delisted", {
-        "cursor": state.delisted_cursor, "limit": 500, "deal_type": ["sale", "rent"]
+        "cursor": state.delisted_cursor, "limit": 500
     })
     for event in (response.get("items") or []):
         if not isinstance(event, dict):
