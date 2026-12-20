@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+from cryptography.fernet import Fernet
+
+from app.metrapi_client import (
+    item_matches_filters,
+    item_to_listing_payload,
+    search_filters,
+    union_search_filters,
+)
+from app.secret_store import decrypt_secret, encrypt_secret
+from app.telegram_client import build_socks5_url
+
+
+def sample_metrapi_item(**overrides):
+    item = {
+        "source": "avito",
+        "source_id": "avito-9001",
+        "url": "https://www.avito.ru/sterlitamak/kvartira_9001",
+        "title": "2-комнатная квартира",
+        "description": "Светлая квартира",
+        "price": 5_500_000,
+        "price_prev": 5_700_000,
+        "realty_type": "flat",
+        "deal_type": "sale",
+        "region": "Республика Башкортостан",
+        "city": "bashkortostan",
+        "locality": "Стерлитамак",
+        "district": "Центр",
+        "address": "ул. Артёма, 133",
+        "lat": 53.624,
+        "lon": 55.950,
+        "area_total": 54.2,
+        "area_living": 32.1,
+        "area_kitchen": 9.0,
+        "rooms": 2,
+        "floor": 4,
+        "floors_total": 9,
+        "build_year": 2012,
+        "photos": ["https://images.example.test/1.jpg"],
+        "seller_type": "private",
+        "seller_name": "Продавец",
+        "group_id": "metrapi-group-777",
+        "group_spread_m": 12,
+        "phone": "+79990000000",
+        "phones": ["+79990000000"],
+        "price_history": [{"old": 5_700_000, "new": 5_500_000, "at": "2026-12-20T10:00:00Z"}],
+    }
+    item.update(overrides)
+    return item
+
+
+def test_metrapi_filter_mapping_uses_city_code_and_categories():
+    filters = search_filters({
+        "city": "Стерлитамак",
+        "city_code": "bashkortostan",
+        "property_type": "apartment",
+        "deal_type": "sale",
+        "min_price": 2_000_000,
+        "max_price": 6_000_000,
+        "min_area": 40,
+        "max_area": 70,
+        "rooms": 2,
+        "district": "Центр",
+    })
+    assert filters == {
+        "city": "bashkortostan",
+        "locality": "Стерлитамак",
+        "realty_type": "flat",
+        "deal_type": "sale",
+        "price_min": 2_000_000,
+        "price_max": 6_000_000,
+        "area_min": 40,
+        "area_max": 70,
+        "rooms": 2,
+        "district": "Центр",
+    }
+
+
+def test_metrapi_union_scope_combines_cities_and_categories_without_price_limits():
+    scope = union_search_filters([
+        {"city_code": "ufa-zone", "city": "Уфа", "property_type": "apartment", "deal_type": "sale", "max_price": 5_000_000},
+        {"city_code": "sterlitamak-zone", "city": "Стерлитамак", "property_type": "house", "deal_type": "sale"},
+    ])
+    assert scope["city"] == ["sterlitamak-zone", "ufa-zone"]
+    assert scope["locality"] == ["Стерлитамак", "Уфа"]
+    assert scope["realty_type"] == ["flat", "house"]
+    assert scope["deal_type"] == ["sale"]
+    assert "price_max" not in scope
+
+
+def test_metrapi_saved_search_matching_applies_all_per_user_filters():
+    item = sample_metrapi_item()
+    filters = {
+        "city_code": "bashkortostan",
+        "city": "Стерлитамак",
+        "property_type": "apartment",
+        "deal_type": "sale",
+        "min_price": 5_000_000,
+        "max_price": 6_000_000,
+        "min_area": 50,
+        "max_area": 60,
+        "rooms": 2,
+        "district": "Центр",
+    }
+    assert item_matches_filters(item, filters)
+    assert not item_matches_filters(item, {**filters, "max_price": 5_000_000})
+    assert not item_matches_filters(item, {**filters, "rooms": 3})
+
+
+def test_metrapi_item_maps_to_existing_cobalt_ingestion_schema_without_personal_phones():
+    payload = item_to_listing_payload(sample_metrapi_item())
+    assert payload is not None
+    assert payload["source"] == "avito"
+    assert payload["source_listing_id"] == "avito-9001"
+    assert payload["property_type"] == "apartment"
+    assert payload["city"] == "Стерлитамак"
+    assert payload["price"] == 5_500_000
+    assert payload["attributes"]["metrapi_group_id"] == "metrapi-group-777"
+    assert "phone" not in payload["attributes"]
+    assert "phones" not in payload["attributes"]
+    assert payload["seller"]["source_seller_label"] == "private"
+
+
+def test_metrapi_maps_houses_land_and_commercial_but_rejects_land_rent():
+    for realty_type, expected in (("house", "house"), ("land", "land"), ("commercial", "commercial")):
+        payload = item_to_listing_payload(sample_metrapi_item(
+            source_id=f"listing-{realty_type}", realty_type=realty_type
+        ))
+        assert payload is not None
+        assert payload["property_type"] == expected
+    assert item_to_listing_payload(sample_metrapi_item(realty_type="land", deal_type="rent")) is None
+
+
+def test_secret_store_encrypts_credentials_and_requires_persistent_key(monkeypatch):
+    key = Fernet.generate_key().decode("ascii")
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", key)
+    secret = "metrapi_test_private_key"
+    encrypted = encrypt_secret(secret)
+    assert encrypted != secret
+    assert decrypt_secret(encrypted) == secret
+    monkeypatch.delenv("APP_ENCRYPTION_KEY")
+    import pytest
+    from app.secret_store import SecretStoreError
+    with pytest.raises(SecretStoreError):
+        decrypt_secret(encrypted)
+
+
+def test_socks5_url_supports_dns_and_url_encoded_credentials():
+    proxy = build_socks5_url("proxy.example.test", 1080, "user+name", "p@ss word")
+    assert proxy == "socks5h://user%2Bname:p%40ss%20word@proxy.example.test:1080"
+    assert build_socks5_url(None, None) is None
+
+
+def test_socks5_url_rejects_partial_or_invalid_configuration():
+    import pytest
+    with pytest.raises(ValueError):
+        build_socks5_url("proxy.example.test", None)
+    with pytest.raises(ValueError):
+        build_socks5_url("proxy.example.test", 70000)
