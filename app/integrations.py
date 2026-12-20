@@ -116,7 +116,7 @@ def _admin_html() -> str:
   <header class="cr-topbar"><div><div class="cr-eyebrow">COBALT REALTY / CONTROL ROOM</div><div class="cr-top-title">Панель управления</div></div><div class="cr-top-actions"><span class="cr-pill hide-mobile" id="todayLabel">Европа / Берлин</span><span class="cr-pill hide-mobile"><span class="cr-server-dot"></span> LIVE</span><button class="cr-btn secondary" id="refreshBtn" type="button">↻ Обновить</button><button class="cr-btn secondary cr-mobile-logout logout-action" type="button">Выйти</button></div></header>
   <div class="cr-main"><div id="adminRoot"><section class="cr-loading">Загружаем данные системы…</section></div></div>
 </main></div>
-<script src="/static/admin.js?v=3"></script></body></html>"""
+<script src="/static/admin.js?v=4"></script></body></html>"""
 
 
 def register_integration_routes(app: FastAPI) -> None:
