@@ -260,6 +260,7 @@ def test_listing_create_search_and_price_history(monkeypatch):
     assert updated.json()["price"] == 9750000
     assert len(updated.json()["price_history"]) == 2
 
+    seed_account("catalog-reader-1@example.test", "Покупатель", "secure-catalog-password")
     detail = client.get(f"/api/v1/listings/{listing_id}")
     assert detail.status_code == 200
     assert detail.json()["property"]["city"] == "Уфа"
@@ -281,6 +282,7 @@ def test_listing_without_owner_evidence_is_excluded(monkeypatch):
     assert response.json()["seller"]["seller_type"] == "unknown"
     assert response.json()["seller"]["exclude_from_private_only_filter"] is True
 
+    seed_account("catalog-reader-2@example.test", "Покупатель", "secure-catalog-password")
     results = client.get("/api/v1/listings", params={"private_owner_only": "true"})
     assert results.json()["total"] == 0
 
@@ -322,6 +324,7 @@ def test_eighteen_distinct_objects_move_conflicted_owner_out_of_owner_filter(mon
     last = response.json()
     assert last["seller"]["seller_type"] == "agent"
     assert last["seller"]["needs_review"] is True
+    seed_account("catalog-reader-3@example.test", "Покупатель", "secure-catalog-password")
     results = client.get("/api/v1/listings", params={"private_owner_only": "true"})
     assert results.json()["total"] == 0
 
@@ -620,6 +623,7 @@ def test_manual_seller_review_persists_across_future_ingestion(monkeypatch):
     assert reingested.json()["seller"]["is_manually_reviewed"] is True
     assert reingested.json()["seller"]["manual_reviewed_by"] == "moderator-1"
 
+    seed_account("catalog-reader-4@example.test", "Покупатель", "secure-catalog-password")
     owner_results = client.get("/api/v1/listings", params={"private_owner_only": "true"})
     assert owner_results.json()["total"] == 1
     cleared_queue = client.get(
@@ -771,6 +775,7 @@ def test_batch_ingestion_is_idempotent_and_records_price_history(monkeypatch):
     assert last_listing["price"] == 9_900_000
     assert len(last_listing["price_history"]) == 2
 
+    seed_account("catalog-reader-5@example.test", "Покупатель", "secure-catalog-password")
     search = client.get("/api/v1/listings", params={"limit": 10})
     assert search.status_code == 200, search.text
     assert search.json()["total"] == 2
@@ -1003,6 +1008,18 @@ def test_admin_and_user_authentication_are_separate():
     assert client.get("/api/v1/admin/integrations/status").status_code == 401
 
 
+def test_catalogue_frontend_hides_results_until_registered_user_signs_in():
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parents[1] / "app" / "static" / "product.js").read_text(
+        encoding="utf-8"
+    )
+    assert 'await api("/api/v1/account/me")' in script
+    assert "Каталог недвижимости —" in script
+    assert '"/web/listings?"' in script
+    assert 'window.location.replace("/login?next="' in script
+
+
 def test_listing_browser_uses_russian_seller_and_build_status_labels():
     from pathlib import Path
 
@@ -1033,6 +1050,7 @@ def test_listing_detail_api_exposes_photo_gallery_seller_review_and_price_histor
     assert created.status_code == 200, created.text
     listing_id = created.json()["id"]
 
+    seed_account("catalog-reader-6@example.test", "Покупатель", "secure-catalog-password")
     detail = client.get("/web/listings/" + listing_id)
     assert detail.status_code == 200, detail.text
     data = detail.json()
@@ -1047,7 +1065,7 @@ def test_listing_detail_api_exposes_photo_gallery_seller_review_and_price_histor
     assert len(data["price_history"]) == 1
 
 
-def test_public_listing_reads_round_coordinates_on_server(monkeypatch):
+def test_listing_results_require_a_registered_account_and_round_coordinates(monkeypatch):
     payload = listing_payload(
         source_listing_id="public-location-precision-001",
         latitude=54.7355,
@@ -1057,6 +1075,16 @@ def test_public_listing_reads_round_coordinates_on_server(monkeypatch):
     assert created.status_code == 200, created.text
     listing_id = created.json()["id"]
 
+    protected_responses = [
+        client.get("/api/v1/listings", params={"city": "Уфа"}),
+        client.get("/api/v1/listings/" + listing_id),
+        client.get("/web/listings", params={"city": "Уфа"}),
+        client.get("/web/listings/" + listing_id),
+        client.get("/api/v1/metrapi/facets"),
+    ]
+    assert [response.status_code for response in protected_responses] == [401, 401, 401, 401, 401]
+
+    seed_account("catalog-reader-7@example.test", "Покупатель", "secure-catalog-password")
     public_responses = [
         client.get("/api/v1/listings", params={"city": "Уфа"}),
         client.get("/api/v1/listings/" + listing_id),
@@ -1155,6 +1183,7 @@ def test_catalogue_supports_price_area_room_district_filters_and_sorting(monkeyp
     assert expensive.status_code == 200, expensive.text
     assert affordable.status_code == 200, affordable.text
 
+    seed_account("catalog-reader-8@example.test", "Покупатель", "secure-catalog-password")
     sorted_results = client.get("/web/listings", params={"sort_by": "price_asc"})
     assert sorted_results.status_code == 200, sorted_results.text
     assert [item["price"] for item in sorted_results.json()["items"]] == [8000000, 12000000]
@@ -1240,6 +1269,7 @@ def test_empty_homepage_catalog_attempts_a_bounded_metrapi_fill(monkeypatch):
         return {"status": "loaded", "imported": 0, "reported_count": 0, "message": "Metrapi подключён."}
 
     monkeypatch.setattr(web_module, "_load_metrapi_preview", fake_preview)
+    seed_account("catalog-reader-9@example.test", "Покупатель", "secure-catalog-password")
     response = client.get("/web/listings")
     assert response.status_code == 200, response.text
     assert response.json()["metrapi"]["status"] == "loaded"
@@ -1342,6 +1372,7 @@ def test_property_merge_requires_moderator_and_records_redirect_audit(monkeypatc
     assert merged.status_code == 200, merged.text
     assert merged.json()["moved_listing_count"] == 1
 
+    seed_account("catalog-reader-10@example.test", "Покупатель", "secure-catalog-password")
     catalogue = client.get("/web/listings", params={"city": "Уфа"})
     assert catalogue.status_code == 200
     assert catalogue.json()["total"] == 1

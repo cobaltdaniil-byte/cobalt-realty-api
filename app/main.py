@@ -18,7 +18,7 @@ from app.database import DATABASE_URL, SessionLocal, get_db, init_db
 from app.models import LoginAttempt, PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 from app.smoke_test import run_database_persistence_smoke_test, run_runtime_smoke_test
-from app.web import _clear_failed_login, _enforce_login_limit, _login_attempt_key, _record_failed_login, register_web_routes
+from app.web import _clear_failed_login, _enforce_login_limit, _login_attempt_key, _record_failed_login, get_current_user, register_web_routes
 import app.integration_models  # noqa: F401 — register integration tables before Alembic startup
 from app.integrations import register_integration_routes
 from app.schemas import (
@@ -369,6 +369,7 @@ def batch_upsert_listings(
     "/api/v1/listings",
     response_model=ListingSearchResponse,
     tags=["listings"],
+    dependencies=[Depends(get_current_user)],
 )
 def search_listings(
     db: Session = Depends(get_db),
@@ -488,6 +489,7 @@ def review_seller(
     "/api/v1/listings/{listing_id}",
     response_model=ListingResponse,
     tags=["listings"],
+    dependencies=[Depends(get_current_user)],
 )
 def get_listing(listing_id: UUID, db: Session = Depends(get_db)) -> dict:
     listing = db.get(SourceListing, listing_id)

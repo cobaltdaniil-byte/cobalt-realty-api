@@ -148,7 +148,7 @@ def register_integration_routes(app: FastAPI) -> None:
                 raise HTTPException(status_code=502, detail="Не удалось загрузить справочник городских зон Metrapi.") from exc
         return {"items": _CITIES_CACHE[1], "updated_at": _CITIES_CACHE[0]}
 
-    @app.get("/api/v1/metrapi/facets", tags=["Metrapi"])
+    @app.get("/api/v1/metrapi/facets", tags=["Metrapi"], dependencies=[Depends(get_current_user)])
     def metrapi_facets(
         city_code: str | None = Query(default=None, max_length=120),
         locality: str | None = Query(default=None, max_length=120),

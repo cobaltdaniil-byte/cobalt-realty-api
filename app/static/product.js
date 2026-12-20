@@ -126,6 +126,27 @@
 
   function shell(content) { root.innerHTML = content; }
   async function catalog() {
+    const returnTo = window.location.pathname + window.location.search;
+    try {
+      await api("/api/v1/account/me");
+    } catch (error) {
+      if (error.status !== 401) {
+        shell('<section class="page"><div class="wrap"><div class="panel"><h2>Каталог временно недоступен</h2><p class="muted">Не удалось проверить вход в аккаунт. Обновите страницу чуть позже.</p></div></div></section>');
+        return;
+      }
+      const next = encodeURIComponent(returnTo);
+      shell('<section class="hero hero-luxury"><div class="wrap"><div class="hero-top"><div class="hero-copy"><div class="hero-eyebrow">COBALT REALTY · PRIVATE ACCESS</div>' +
+        '<h1>Каталог недвижимости —<br><em>для зарегистрированных.</em></h1>' +
+        '<p>Объявления, цены, фотографии и подробности объектов доступны после входа. Создайте бесплатный аккаунт, чтобы открыть каталог, сохранять персональные поиски и получать новые предложения.</p>' +
+        '<div class="hero-points"><span>Единый каталог источников</span><span>Персональные ленты</span><span>Уведомления о новых объектах</span></div></div>' +
+        '<div class="hero-visual" aria-hidden="true"><div class="hero-orbit hero-orbit-a"></div><div class="hero-orbit hero-orbit-b"></div>' +
+        '<div class="hero-visual-card"><div class="hero-visual-top"><span>COBALT REALTY</span><span class="hero-live"><i></i> PRIVATE</span></div>' +
+        '<div class="hero-visual-line"></div><div class="hero-visual-metric">01 <span>Личный доступ к каталогу</span></div>' +
+        '<div class="hero-visual-bottom"><span>COBALT</span><span>REALTY COLLECTION</span></div></div></div></div>' +
+        '<div class="filter-box" style="max-width:560px;margin-top:24px"><h2>Откройте полный каталог</h2><p class="muted">Регистрация занимает пару минут. Телефон не требуется.</p>' +
+        '<div class="filter-actions"><a class="btn" href="/register?next=' + next + '">Создать аккаунт</a><a class="btn ghost" href="/login?next=' + next + '">Уже есть аккаунт · Войти</a></div></div></div></section>');
+      return;
+    }
     shell(
       '<section class="hero hero-luxury"><div class="wrap">' +
       '<div class="hero-top"><div class="hero-copy"><div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span> COBALT REALTY · INTELLIGENT PROPERTY</div>' +
@@ -615,18 +636,26 @@
         });
       });
     } catch (error) {
+      if (error.status === 401) {
+        const next = window.location.pathname + window.location.search;
+        window.location.replace("/login?next=" + encodeURIComponent(next));
+        return;
+      }
       shell('<section class="page"><div class="wrap"><div class="panel"><h2>Объявление не найдено</h2><a href="/">Вернуться в каталог</a></div></div></section>');
     }
   }
 
   function renderAuth(isAdmin) {
+    const returnTo = new URLSearchParams(window.location.search).get("next") || "";
+    const safeReturnTo = returnTo.startsWith("/") && !returnTo.startsWith("//") && !returnTo.startsWith("/admin") ? returnTo : "";
+    const registerHref = "/register" + (safeReturnTo ? "?next=" + encodeURIComponent(safeReturnTo) : "");
     const title = isAdmin ? "Вход администратора" : "Вход пользователя";
     const intro = isAdmin
       ? "Закрытая панель управления Cobalt Realty. Доступ только для администратора."
       : "Личный кабинет пользователя: сохранённые поиски, объявления и уведомления.";
     const switchLink = isAdmin
       ? '<a href="/login">Войти как пользователь</a>'
-      : '<a href="/register">Создать аккаунт</a>';
+      : '<a href="' + registerHref + '">Создать аккаунт</a>';
     shell('<section class="page"><div class="wrap"><div class="panel"><h1>' + title +
       '</h1><p class="muted">' + intro + '</p><form id="authForm">' +
       '<div class="field"><label>Email</label><input name="email" type="email" autocomplete="username" required></div>' +
@@ -642,9 +671,7 @@
         await api(isAdmin ? "/api/v1/admin/login" : "/api/v1/account/login", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
         });
-        const requested = new URLSearchParams(window.location.search).get("next") || "";
-        const safeNext = requested.startsWith("/") && !requested.startsWith("//") && !requested.startsWith("/admin")
-          ? requested : (isAdmin ? "/admin" : "/dashboard");
+        const safeNext = safeReturnTo || (isAdmin ? "/admin" : "/dashboard");
         window.location.href = safeNext;
       } catch (error) { showError(error); }
     };
