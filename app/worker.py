@@ -36,6 +36,8 @@ logging.basicConfig(
 logger = logging.getLogger("cobalt-realty-worker")
 REQUEST_INTERVAL_SECONDS = 2.2
 SEED_PAGE_LIMIT = 50
+TELEGRAM_POLL_INTERVAL_SECONDS = 10.0
+_LAST_TELEGRAM_POLL_MONOTONIC = 0.0
 
 
 def _utcnow() -> datetime:
@@ -164,7 +166,9 @@ def _format_notification(item: dict, event: str) -> str:
         facts.append(f"{html.escape(str(area))} м²")
     source = html.escape(str(item.get("source") or "источник"))
     source_url = item.get("url") if isinstance(item.get("url"), str) and item.get("url", "").startswith("https://") else None
-    headline = "Новое объявление" if event == "new" else "Изменилась цена"
+    headline = "Новое в ленте Metrapi" if event == "new" else "Изменилась цена"
+    published = parse_iso_datetime(item.get("published_at"))
+    published_text = f"Опубликовано: {published.astimezone(timezone.utc).strftime('%d.%m.%Y')}\n" if published else ""
     previous = item.get("price_prev")
     previous_text = ""
     if event == "price" and previous:
@@ -176,6 +180,7 @@ def _format_notification(item: dict, event: str) -> str:
     return (
         f"<b>{headline}</b>\n<b>{title}</b>\n{address}\n"
         + (" · ".join(facts) + "\n" if facts else "")
+        + published_text
         + f"<b>{html.escape(price_text)}</b>{previous_text}\nИсточник: {source}{link}"
     )[:3900]
 
@@ -216,8 +221,13 @@ def _notify_matching_users(db: Session, item: dict, event: str, bot: TelegramBot
 
 
 def _process_telegram_updates(db: Session, bot: TelegramBot | None) -> None:
+    global _LAST_TELEGRAM_POLL_MONOTONIC
     if bot is None:
         return
+    now_monotonic = time.monotonic()
+    if now_monotonic - _LAST_TELEGRAM_POLL_MONOTONIC < TELEGRAM_POLL_INTERVAL_SECONDS:
+        return
+    _LAST_TELEGRAM_POLL_MONOTONIC = now_monotonic
     state = _get_or_create_state(db)
     try:
         updates = bot.get_updates(state.telegram_update_offset)
@@ -233,7 +243,7 @@ def _process_telegram_updates(db: Session, bot: TelegramBot | None) -> None:
         text = str(message.get("text") or "").strip()
         chat_id = str(chat.get("id") or "")
         sender = message.get("from") or {}
-        if text.startswith("/start ") and chat_id:
+        if text.startswith("/start ") and chat_id and chat.get("type") == "private":
             raw_token = text.split(maxsplit=1)[1][:200]
             token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
             token = db.get(TelegramLinkToken, token_hash)
