@@ -958,6 +958,12 @@ def test_saved_search_validation_and_limit_fields():
     })
     assert registered.status_code == 200
 
+    missing_geography = client.post("/api/v1/account/saved-searches", json={
+        "name": "Поиск без города",
+        "filters": {"property_type": "apartment", "deal_type": "sale"},
+    })
+    assert missing_geography.status_code == 422
+
     inverted_range = client.post("/api/v1/account/saved-searches", json={
         "name": "Неверная цена",
         "filters": {"min_price": 5000000, "max_price": 1000000},
