@@ -676,8 +676,6 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 
 def _load_metrapi_preview(db: Session, filters: dict, limit: int) -> dict:
     """Load one bounded Metrapi page when a geographic catalog search has no local rows."""
-    if not any(filters.get(key) for key in ("city", "city_code", "region")):
-        return {"status": "location_required"}
     settings = db.get(IntegrationSettings, 1)
     if settings is None or not settings.metrapi_key_enc:
         return {"status": "not_configured", "message": "Ключ Metrapi ещё не настроен администратором."}
@@ -1654,7 +1652,7 @@ def register_web_routes(app: FastAPI) -> None:
         )
         metrapi_status = None
         local_matches = query.with_entities(func.count(SourceListing.id)).scalar() or 0
-        if local_matches == 0 and offset == 0 and any((city, city_code, region)):
+        if local_matches == 0 and offset == 0:
             metrapi_filters = {
                 "city": city, "city_code": city_code, "region": region,
                 "district": district, "metro": metro, "microdistrict": microdistrict,
