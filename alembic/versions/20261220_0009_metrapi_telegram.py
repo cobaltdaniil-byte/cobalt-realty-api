@@ -119,7 +119,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["user_id"], ["web_users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["saved_search_id"], ["saved_searches.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("user_id", "saved_search_id", "event_seq", name="uq_telegram_delivery_event"),
+        sa.UniqueConstraint("user_id", "event_seq", name="uq_telegram_delivery_event"),
     )
     op.create_index("telegram_deliveries_sent_idx", "telegram_deliveries", ["sent_at"], unique=False)
     op.create_index("telegram_deliveries_due_idx", "telegram_deliveries", ["status", "next_attempt_at"], unique=False)
