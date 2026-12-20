@@ -45,7 +45,10 @@ def test_postgres_head_migrations_and_persistent_crud():
         from alembic.config import Config
 
         config = Config("alembic.ini")
-        config.set_main_option("sqlalchemy.url", str(scoped_url).replace("%", "%%"))
+        config.set_main_option(
+            "sqlalchemy.url",
+            scoped_url.render_as_string(hide_password=False).replace("%", "%%"),
+        )
         command.upgrade(config, "head")
 
         test_engine = create_engine(scoped_url, pool_pre_ping=True)
