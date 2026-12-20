@@ -1,0 +1,346 @@
+"""Admin and account endpoints for Metrapi and personal Telegram notifications."""
+from __future__ import annotations
+
+import hashlib
+import secrets
+from datetime import timedelta
+from functools import lru_cache
+from urllib.parse import urlparse
+from uuid import UUID
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.integration_models import (
+    IntegrationSettings, MetrapiSearchCursor, RealtyWorkerState,
+    TelegramLink, TelegramLinkToken,
+)
+from app.metrapi_client import MetrapiClient, MetrapiError, cities_directory
+from app.models import SavedSearch, WebUser
+from app.secret_store import SecretStoreError, decrypt_secret, encrypt_secret
+from app.telegram_client import TelegramBot, TelegramError, build_socks5_url
+from app.web import _password_hash, _token_hash, get_current_user
+
+_CITIES_CACHE: tuple[float, list[dict]] | None = None
+
+
+class MetrapiKeyPayload(BaseModel):
+    api_key: str = Field(min_length=8, max_length=500)
+
+
+class TelegramConfigPayload(BaseModel):
+    bot_token: str | None = Field(default=None, max_length=500)
+    clear_bot_token: bool = False
+    proxy_host: str | None = Field(default=None, max_length=253)
+    proxy_port: int | None = Field(default=None, ge=1, le=65535)
+    proxy_username: str | None = Field(default=None, max_length=200)
+    proxy_password: str | None = Field(default=None, max_length=200)
+    clear_proxy: bool = False
+
+
+class SiteUserCreatePayload(BaseModel):
+    email: EmailStr
+    display_name: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=10, max_length=200)
+
+
+def _require_site_admin(user: WebUser = Depends(get_current_user)) -> WebUser:
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Доступ только администратору.")
+    return user
+
+
+def _settings(db: Session) -> IntegrationSettings:
+    value = db.get(IntegrationSettings, 1)
+    if value is None:
+        value = IntegrationSettings(id=1)
+        db.add(value)
+        db.commit()
+        db.refresh(value)
+    return value
+
+
+def _secret(value: str | None) -> str | None:
+    try:
+        return decrypt_secret(value)
+    except SecretStoreError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _safe_proxy_details(encrypted: str | None) -> dict:
+    value = _secret(encrypted)
+    if not value:
+        return {"configured": False, "host": None, "port": None}
+    parsed = urlparse(value)
+    return {
+        "configured": True,
+        "host": parsed.hostname,
+        "port": parsed.port,
+    }
+
+
+def _admin_html() -> str:
+    return """<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cobalt Realty — Администрирование</title><link rel="stylesheet" href="/static/style.css">
+<style>
+.admin-wrap{max-width:980px;margin:42px auto;padding:0 20px}.admin-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.admin-panel{background:#fff;border:1px solid #e6e9ef;border-radius:18px;padding:22px;box-shadow:0 8px 26px rgba(20,33,61,.05)}
+.admin-panel h2{margin:0 0 8px}.admin-panel p{color:#667085}.admin-field{display:grid;gap:7px;margin:13px 0}.admin-field input{width:100%;padding:12px;border:1px solid #d5dbe5;border-radius:10px;font:inherit}
+.admin-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.admin-status{font-size:13px;margin-top:10px;min-height:20px}.admin-status.ok{color:#12805c}.admin-status.bad{color:#b42318}
+.admin-list{display:grid;gap:10px}.admin-user{border:1px solid #e6e9ef;padding:12px;border-radius:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.admin-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}.admin-muted{font-size:13px;color:#667085}
+</style></head><body><main class="admin-wrap"><div class="admin-header"><div><h1>Администрирование</h1><p class="admin-muted">Metrapi · Telegram · пользователи</p></div><a href="/dashboard">Личный кабинет</a></div>
+<div id="adminRoot"><section class="admin-panel">Загрузка настроек…</section></div></main><script src="/static/admin.js?v=1"></script></body></html>"""
+
+
+def register_integration_routes(app: FastAPI) -> None:
+    @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+    def admin_page() -> HTMLResponse:
+        return HTMLResponse(_admin_html())
+
+    @app.get("/api/v1/metrapi/cities", tags=["Metrapi"])
+    def metrapi_cities() -> dict:
+        global _CITIES_CACHE
+        import time
+
+        now = time.time()
+        if _CITIES_CACHE is None or now - _CITIES_CACHE[0] > 3600:
+            try:
+                _CITIES_CACHE = (now, cities_directory())
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail="Не удалось загрузить справочник городов Metrapi.") from exc
+        return {"items": _CITIES_CACHE[1], "updated_at": _CITIES_CACHE[0]}
+
+    @app.get("/api/v1/admin/integrations/status", tags=["admin integrations"])
+    def integration_status(
+        _: WebUser = Depends(_require_site_admin),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        settings = _settings(db)
+        state = db.get(RealtyWorkerState, 1)
+        users = db.query(WebUser).order_by(WebUser.created_at.asc()).all()
+        searches = db.query(func.count(SavedSearch.id)).scalar() or 0
+        seeded = db.query(func.count(MetrapiSearchCursor.saved_search_id)).filter(
+            MetrapiSearchCursor.seeded.is_(True)
+        ).scalar() or 0
+        return {
+            "metrapi_configured": bool(settings.metrapi_key_enc),
+            "telegram_bot_configured": bool(settings.telegram_bot_token_enc),
+            "telegram_bot_username": settings.telegram_bot_username,
+            "telegram_proxy": _safe_proxy_details(settings.telegram_proxy_enc),
+            "worker": {
+                "feed_ready": bool(state and state.feed_cursor),
+                "last_worker_at": state.last_worker_at if state else None,
+                "last_error": state.last_error if state else None,
+                "active_searches": searches,
+                "initial_searches_ready": seeded,
+            },
+            "users": [{"id": str(u.id), "email": u.email, "display_name": u.display_name,
+                       "is_active": u.is_active, "is_admin": u.is_admin} for u in users],
+        }
+
+    @app.put("/api/v1/admin/integrations/metrapi", tags=["admin integrations"])
+    def save_metrapi_key(
+        payload: MetrapiKeyPayload,
+        _: WebUser = Depends(_require_site_admin),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        value = payload.api_key.strip()
+        if not value.startswith("metrapi_"):
+            raise HTTPException(status_code=422, detail="Ключ должен начинаться с metrapi_.")
+        try:
+            encrypted = encrypt_secret(value)
+        except SecretStoreError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        settings = _settings(db)
+        settings.metrapi_key_enc = encrypted
+        db.add(settings)
+        db.commit()
+        return {"saved": True, "key_preview": value[:10] + "••••••••", "secret_returned": False}
+
+    @app.delete("/api/v1/admin/integrations/metrapi", tags=["admin integrations"])
+    def clear_metrapi_key(
+        _: WebUser = Depends(_require_site_admin),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        settings = _settings(db)
+        settings.metrapi_key_enc = None
+        db.add(settings)
+        db.commit()
+        return {"saved": True, "configured": False}
+
+    @app.post("/api/v1/admin/integrations/metrapi/test", tags=["admin integrations"])
+    def test_metrapi_key(
+        _: WebUser = Depends(_require_site_admin),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        settings = _settings(db)
+        key = _secret(settings.metrapi_key_enc)
+        if not key:
+            raise HTTPException(status_code=409, detail="Сначала сохраните ключ Metrapi.")
+        try:
+            result = MetrapiClient(key).test_key()
+        except MetrapiError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return {"status": "connected", **result}
+
+    @app.put("/api/v1/admin/integrations/telegram", tags=["admin integrations"])
+    def save_telegram_config(
+        payload: TelegramConfigPayload,
+        _: WebUser = Depends(_require_site_admin),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        settings = _settings(db)
+        try:
+            if payload.clear_bot_token:
+                settings.telegram_bot_token_enc = None
+            elif payload.bot_token and payload.bot_token.strip():
+                settings.telegram_bot_token_enc = encrypt_secret(payload.bot_token.strip())
+            if payload.clear_proxy:
+                settings.telegram_proxy_enc = None
+            elif payload.proxy_host and payload.proxy_port:
+                proxy = build_socks5_url(
+                    payload.proxy_host.strip(), payload.proxy_port,
+                    payload.proxy_username.strip() if payload.proxy_username else None,
+                    payload.proxy_password if payload.proxy_username else None,
+                )
+                settings.telegram_proxy_enc = encrypt_secret(proxy) if proxy else None
+            elif payload.proxy_host or payload.proxy_port:
+                raise ValueError("Для SOCKS5 нужно указать и адрес, и порт.")
+        except (SecretStoreError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        db.add(settings)
+        db.commit()
+        return {
+            "saved": True,
+            "bot_configured": bool(settings.telegram_bot_token_enc),
+            "proxy": _safe_proxy_details(settings.telegram_proxy_enc),
+            "credentials_returned": False,
+        }
+
+    @app.post("/api/v1/admin/integrations/telegram/test", tags=["admin integrations"])
+    def test_telegram_config(
+        _: WebUser = Depends(_require_site_admin),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        settings = _settings(db)
+        token = _secret(settings.telegram_bot_token_enc)
+        proxy = _secret(settings.telegram_proxy_enc)
+        if not token:
+            raise HTTPException(status_code=409, detail="Сначала сохраните Telegram Bot Token.")
+        try:
+            bot = TelegramBot(token, proxy)
+            user = bot.get_me()
+        except (TelegramError, ImportError) as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        settings.telegram_bot_username = user.get("username")
+        db.add(settings)
+        db.commit()
+        return {"status": "connected", "bot_username": user.get("username"), "proxy_enabled": bool(proxy)}
+
+    @app.get("/api/v1/admin/users", tags=["admin users"])
+    def admin_list_users(
+        _: WebUser = Depends(_require_site_admin),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        users = db.query(WebUser).order_by(WebUser.created_at.asc()).all()
+        return {"items": [{"id": str(u.id), "email": u.email, "display_name": u.display_name,
+                           "is_active": u.is_active, "is_admin": u.is_admin, "created_at": u.created_at}
+                          for u in users], "limit": 2}
+
+    @app.post("/api/v1/admin/users", tags=["admin users"])
+    def admin_create_user(
+        payload: SiteUserCreatePayload,
+        admin: WebUser = Depends(_require_site_admin),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        email = payload.email.strip().lower()
+        if db.query(func.lower(WebUser.email)).filter(func.lower(WebUser.email) == email).first():
+            raise HTTPException(status_code=409, detail="Пользователь с таким e-mail уже существует.")
+        count = db.query(func.count(WebUser.id)).scalar() or 0
+        if count >= 2:
+            raise HTTPException(status_code=409, detail="Лимит проекта — два аккаунта. Сначала отключите или удалите лишний аккаунт.")
+        user = WebUser(
+            email=email,
+            display_name=payload.display_name.strip(),
+            password_hash=_password_hash(payload.password),
+            is_admin=False,
+            is_active=True,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        return {"item": {"id": str(user.id), "email": user.email, "display_name": user.display_name,
+                         "is_active": user.is_active, "is_admin": user.is_admin, "created_at": user.created_at},
+                "password_saved": True}
+
+    @app.patch("/api/v1/admin/users/{user_id}", tags=["admin users"])
+    def admin_toggle_user(
+        user_id: UUID,
+        payload: dict,
+        admin: WebUser = Depends(_require_site_admin),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        user = db.get(WebUser, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="Пользователь не найден.")
+        if user.is_admin:
+            raise HTTPException(status_code=403, detail="Нельзя отключить аккаунт администратора этим действием.")
+        if "is_active" not in payload or not isinstance(payload["is_active"], bool):
+            raise HTTPException(status_code=422, detail="Ожидается поле is_active: true или false.")
+        user.is_active = payload["is_active"]
+        db.add(user)
+        db.commit()
+        return {"id": str(user.id), "is_active": user.is_active}
+
+    @app.get("/api/v1/account/telegram", tags=["Telegram"])
+    def telegram_status(
+        user: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        link = db.get(TelegramLink, user.id)
+        return {"linked": bool(link and link.enabled), "username": link.username if link else None,
+                "first_name": link.first_name if link else None,
+                "chat_id_preview": (link.chat_id[:3] + "•••") if link else None}
+
+    @app.post("/api/v1/account/telegram/link", tags=["Telegram"])
+    def create_telegram_link(
+        user: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        settings = _settings(db)
+        token = _secret(settings.telegram_bot_token_enc)
+        if not token:
+            raise HTTPException(status_code=409, detail="Администратор ещё не настроил Telegram-бота.")
+        if not settings.telegram_bot_username:
+            try:
+                bot_user = TelegramBot(token, _secret(settings.telegram_proxy_enc)).get_me()
+            except TelegramError as exc:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+            settings.telegram_bot_username = bot_user.get("username")
+        raw = secrets.token_urlsafe(24)
+        db.add(TelegramLinkToken(
+            token_hash=_token_hash(raw),
+            user_id=user.id,
+            expires_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc) + timedelta(minutes=20),
+        ))
+        db.add(settings)
+        db.commit()
+        return {"url": f"https://t.me/{settings.telegram_bot_username}?start={raw}", "expires_in": 1200}
+
+    @app.delete("/api/v1/account/telegram", tags=["Telegram"])
+    def unlink_telegram(
+        user: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> dict:
+        link = db.get(TelegramLink, user.id)
+        if link:
+            db.delete(link)
+        db.query(TelegramLinkToken).filter(TelegramLinkToken.user_id == user.id).delete(synchronize_session=False)
+        db.commit()
+        return {"linked": False}
