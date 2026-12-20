@@ -25,7 +25,8 @@
   }
   async function load() {
     try {
-      await api("/api/v1/account/me");
+      const identity = await api("/api/v1/account/me");
+      if (!identity.is_admin) { window.location.replace("/login"); return; }
       const data = await api("/api/v1/admin/integrations/status");
       const users = await api("/api/v1/admin/users");
       const activeUsers = users.items.filter((user) => user.is_active).length;
@@ -176,7 +177,7 @@
         };
       });
     } catch (error) {
-      if (error.status === 401) { window.location.href = "/login"; return; }
+      if (error.status === 401) { window.location.href = "/admin/login"; return; }
       root.innerHTML = '<section class="admin-panel"><h2>Нет доступа</h2><p>' + esc(error.message) + '</p><a href="/dashboard">Вернуться в личный кабинет</a></section>';
     }
   }
