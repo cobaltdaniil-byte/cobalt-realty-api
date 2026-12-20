@@ -450,6 +450,8 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
             "source_published_at": sibling.source_published_at,
             "first_seen_at": sibling.first_seen_at,
             "last_seen_at": sibling.last_seen_at,
+            "source_first_seen": (sibling.raw_attributes or {}).get("first_seen"),
+            "source_last_seen": (sibling.raw_attributes or {}).get("last_seen"),
             "removed_at": sibling.removed_at,
         }
         for sibling in sibling_rows
