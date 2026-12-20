@@ -158,3 +158,48 @@ def test_socks5_url_rejects_partial_or_invalid_configuration():
         build_socks5_url("proxy.example.test", None)
     with pytest.raises(ValueError):
         build_socks5_url("proxy.example.test", 70000)
+
+
+def test_empty_property_type_includes_commercial_and_all_supported_categories():
+    filters = search_filters({"city": "Стерлитамак"})
+    assert filters["realty_type"] == ["flat", "house", "land", "commercial"]
+    for realty_type in ("flat", "house", "land", "commercial"):
+        assert item_matches_filters(
+            sample_metrapi_item(realty_type=realty_type),
+            {"city": "Стерлитамак"},
+        )
+
+
+def test_metrapi_total_price_filters_do_not_match_square_meter_or_yearly_rates():
+    filters = {"property_type": "commercial", "max_price": 5_000_000}
+    assert item_matches_filters(sample_metrapi_item(
+        realty_type="commercial", price=4_000_000, price_unit=None, price_period=None
+    ), filters)
+    assert not item_matches_filters(sample_metrapi_item(
+        realty_type="commercial", price=4_000_000, price_unit="за м²", price_period="в год"
+    ), filters)
+
+
+def test_metrapi_extended_filters_match_floors_land_area_publication_and_seller():
+    item = sample_metrapi_item(
+        realty_type="house",
+        land_area=8.5,
+        land_status="ИЖС",
+        seller_type="private",
+        published_at="2026-12-19",
+    )
+    filters = {
+        "property_type": "house",
+        "floor_min": 1,
+        "floor_max": 4,
+        "floors_min": 1,
+        "floors_max": 2,
+        "land_area_min": 7,
+        "land_area_max": 10,
+        "land_status": "ИЖС",
+        "seller_type": "private",
+        "with_photo": True,
+        "published_days": 30,
+    }
+    assert item_matches_filters(item, filters)
+    assert not item_matches_filters(item, {**filters, "land_area_min": 9})
