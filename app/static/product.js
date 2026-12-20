@@ -425,7 +425,8 @@
         renovation: "Ремонт", house_material: "Материал дома", heating: "Отопление",
         communications: "Коммуникации", land_category: "Категория земли",
         permitted_use: "Разрешённое использование", land_status: "Статус участка",
-        commercial_type: "Назначение коммерции", commercial_purpose: "Тип коммерческого объекта",
+        commercial_type: "Назначение коммерции", commercial_types: "Назначение коммерции",
+        commercial_purpose: "Тип коммерческого объекта",
         ceiling_height_m: "Высота потолков, м", price_unit: "Единица цены",
         price_period: "Период цены", price_per_sqm: "Расчётная цена за м²",
         price_per_sqm_period: "Период цены за м²", price_per_sotka: "Цена за сотку",
@@ -439,8 +440,14 @@
       };
       const hiddenAttributeKeys = new Set([
         "metrapi_group_id", "group_id", "group_spread_m", "source", "source_id",
+        "url", "event", "event_seq", "event_at", "first_seen", "last_seen",
+        "city", "city_name", "locality", "region", "district", "address",
+        "address_alt", "lat", "lon", "area_total", "area_living", "area_kitchen",
+        "rooms", "floor", "floors_total", "build_year", "title", "description",
+        "published_at", "deal_type", "realty_type", "price", "price_unit", "price_period",
+        "seller_type", "seller_name", "seller_company",
         "phone", "phones", "phone_redirect", "phone_ads_count", "phone_checked_at",
-        "photos", "price_history", "sources", "seller_name", "seller_company"
+        "photos", "price_history", "sources"
       ]);
       Object.entries(p.attributes || {}).forEach(([key, value]) => {
         if (hiddenAttributeKeys.has(key) || value === null || value === undefined || value === "") return;
