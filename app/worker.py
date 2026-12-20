@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, init_db
 from app.integration_models import (
-    IntegrationSettings, MetrapiSearchCursor, RealtyWorkerState,
+    IntegrationSettings, MetrapiFeedScope, MetrapiSearchCursor, RealtyWorkerState,
     TelegramDelivery, TelegramLink, TelegramLinkToken,
 )
 from app.metrapi_client import (
@@ -283,18 +283,94 @@ def _process_telegram_updates(db: Session, bot: TelegramBot | None) -> None:
             db.commit()
 
 
-def _initialize_feed(db: Session, client: MetrapiClient, scope: dict) -> None:
-    state = _get_or_create_state(db)
-    if state.feed_cursor:
-        return
-    response = _api_get(db, client, "/v1/feed", {**scope, "limit": 100})
-    state = _get_or_create_state(db)
-    next_cursor = response.get("next_cursor")
-    state.feed_cursor = str(next_cursor) if next_cursor is not None else "0"
-    state.last_error = None
-    db.add(state)
+def _search_feed_scope(filters: dict) -> dict:
+    """Return only geography parameters; personal prices/categories are matched locally."""
+    translated = search_filters(filters)
+    return {
+        key: translated[key]
+        for key in ("city", "locality", "region")
+        if translated.get(key) not in (None, "", [])
+    }
+
+
+def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
+    desired: dict[str, dict] = {}
+    for search in searches:
+        geographic = _search_feed_scope(search.filters or {})
+        if not geographic:
+            continue
+        scope_hash = hashlib.sha256(
+            json.dumps(geographic, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        desired[scope_hash] = geographic
+    existing = {row.scope_hash: row for row in db.query(MetrapiFeedScope).all()}
+    for scope_hash, geographic in desired.items():
+        row = existing.get(scope_hash)
+        if row is None:
+            db.add(MetrapiFeedScope(scope_hash=scope_hash, filters=geographic))
+        elif row.filters != geographic:
+            row.filters = geographic
+            row.cursor = None
+            row.last_polled_at = None
+            row.last_error = None
+            db.add(row)
+    for scope_hash, row in existing.items():
+        if scope_hash not in desired:
+            db.delete(row)
     db.commit()
-    logger.info("Metrapi change-feed cursor initialized")
+
+
+def _poll_one_feed_scope(
+    db: Session,
+    client: MetrapiClient,
+    searches: list[SavedSearch],
+    bot: TelegramBot | None,
+) -> bool:
+    scope = (
+        db.query(MetrapiFeedScope)
+        .order_by(MetrapiFeedScope.last_polled_at.asc().nullsfirst(), MetrapiFeedScope.scope_hash.asc())
+        .first()
+    )
+    if scope is None:
+        return False
+
+    filters = dict(scope.filters or {})
+    if not scope.cursor:
+        # Metrapi's first feed call establishes the live point and intentionally returns
+        # an empty page. Older listings are loaded separately by saved-search snapshots.
+        response = _api_get(db, client, "/v1/feed", {**filters, "limit": 100})
+        scope.cursor = str(response.get("next_cursor") or "0")
+        scope.last_polled_at = _utcnow()
+        scope.last_error = None
+        db.add(scope)
+        db.commit()
+        logger.info("Metrapi feed cursor initialized scope=%s", scope.scope_hash[:12])
+        return True
+
+    response = _api_get(db, client, "/v1/feed", {
+        **filters, "cursor": scope.cursor, "limit": 100
+    })
+    records = response.get("items") or []
+    for item in records:
+        if not isinstance(item, dict):
+            continue
+        _persist_item(db, item)
+        event = str(item.get("event") or "")
+        if event in {"new", "price"}:
+            _notify_matching_users(db, item, event, bot)
+
+    next_cursor = response.get("next_cursor")
+    if next_cursor is not None:
+        scope.cursor = str(next_cursor)
+    scope.last_polled_at = _utcnow()
+    scope.last_error = None
+    db.add(scope)
+    db.commit()
+    logger.info(
+        "Metrapi scoped feed events=%s scope=%s cursor=%s",
+        len(records), scope.scope_hash[:12], scope.cursor
+    )
+    return True
 
 
 def _seed_one_search(db: Session, client: MetrapiClient, searches: list[SavedSearch]) -> bool:
@@ -403,53 +479,39 @@ def tick() -> None:
             return
         if not api_key:
             return
+
         searches = _active_searches(db)
-        scoped = [dict(search.filters or {}) for search in searches if _has_location(search.filters or {})]
-        if not scoped:
-            _process_telegram_updates(db, TelegramBot(telegram_token, proxy) if telegram_token else None)
+        scoped_searches = [search for search in searches if _has_location(search.filters or {})]
+        _process_telegram_updates(db, TelegramBot(telegram_token, proxy) if telegram_token else None)
+        if not scoped_searches:
             return
+
         _ensure_search_cursors(db, searches)
-        scope = union_search_filters(scoped)
-        if not scope:
-            logger.warning("Saved searches do not contain a Metrapi-supported city/locality/region scope.")
-            return
-        scope_hash = hashlib.sha256(
-            json.dumps(scope, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-        state = _get_or_create_state(db)
-        if state.feed_scope_hash != scope_hash:
-            state.feed_scope_hash = scope_hash
-            state.feed_cursor = None
-            state.next_channel = "feed"
-            state.last_error = None
-            db.add(state)
-            db.commit()
-            logger.info("Metrapi feed scope changed; initializing a new cursor")
+        _ensure_feed_scopes(db, scoped_searches)
         client = MetrapiClient(api_key)
         bot = TelegramBot(telegram_token, proxy) if telegram_token else None
-        _process_telegram_updates(db, bot)
         state = _get_or_create_state(db)
-        if not state.feed_cursor:
-            _initialize_feed(db, client, scope)
-            return
-        # The single worker alternates feed polling and bounded initial snapshot pages.
-        # This leaves one request budget for the shared key and all accounts combined.
+
+        # A single worker cycles through all geographic scopes and initial snapshots.
+        # Each actual Metrapi read still passes through the one shared 2.2-second limiter.
         if state.next_channel == "seed":
-            did_seed = _seed_one_search(db, client, searches)
+            did_seed = _seed_one_search(db, client, scoped_searches)
             state = _get_or_create_state(db)
             state.next_channel = "delisted"
             db.add(state)
             db.commit()
             if did_seed:
                 return
+
         if state.next_channel == "delisted":
             _process_delisted(db, client)
             state = _get_or_create_state(db)
             state.next_channel = "feed"
         else:
-            _consume_feed(db, client, searches, scope, bot)
+            _poll_one_feed_scope(db, client, scoped_searches, bot)
             state = _get_or_create_state(db)
             state.next_channel = "seed"
+
         state.last_worker_at = _utcnow()
         db.add(state)
         db.commit()
