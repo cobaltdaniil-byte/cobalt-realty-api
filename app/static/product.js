@@ -366,7 +366,7 @@
         ["Улица", [p.street, p.house_number].filter(Boolean).join(", ")],
         ["Кадастровый номер", p.cadastral_number],
         ["Опубликовано", item.source_published_at ? new Date(item.source_published_at).toLocaleDateString("ru-RU") : null],
-        ["Metrapi впервые увидел", item.source_first_seen ? new Date(item.source_first_seen).toLocaleDateString("ru-RU") : null],
+        ["Первое появление по данным Metrapi", item.source_first_seen ? new Date(item.source_first_seen).toLocaleDateString("ru-RU") : null],
         ["Площадка подтверждала", item.source_last_seen ? new Date(item.source_last_seen).toLocaleDateString("ru-RU") : null]
       ].filter((fact) => fact[1] !== null && fact[1] !== undefined && fact[1] !== "");
       const attributeNames = {
