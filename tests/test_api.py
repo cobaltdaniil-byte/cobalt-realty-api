@@ -1133,11 +1133,57 @@ def test_duplicate_registration_and_invalid_password_are_rejected():
         "email": "new@example.test", "display_name": "New User", "password": "short",
     })
     assert invalid_password.status_code == 422
-    assert client.post("/api/v1/account/register", json={
+    weak_registration = client.post("/api/v1/account/register", json={
         "email": "public@example.test", "display_name": "Public",
-        "password": "secure-public-password",
-    }).status_code == 404
+        "password": "short",
+    })
+    assert weak_registration.status_code == 422
 
+
+
+
+def test_public_registration_creates_standard_user_and_starts_session():
+    response = client.post("/api/v1/account/register", json={
+        "email": "new-customer@example.test",
+        "display_name": "Новый клиент",
+        "password": "secure-public-password",
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["user"]["is_admin"] is False
+    assert response.json()["user"]["email"] == "new-customer@example.test"
+    assert client.get("/api/v1/account/me").status_code == 200
+    assert client.get("/api/v1/account/saved-searches").json()["items"] == []
+    assert client.post("/api/v1/admin/login", json={
+        "email": "new-customer@example.test", "password": "secure-public-password",
+    }).status_code == 401
+
+
+def test_public_catalog_ui_has_registration_but_no_admin_login_link():
+    page = client.get("/login")
+    assert page.status_code == 200
+    assert 'href="/admin/login"' not in page.text
+    bundle = client.get("/static/product.js?v=0.3.22")
+    assert bundle.status_code == 200
+    assert 'href="/register">' in bundle.text
+    assert 'href="/admin/login">Вход администратора' not in bundle.text
+
+
+def test_geographic_empty_catalog_search_attempts_a_bounded_metrapi_fill(monkeypatch):
+    seed_account("preview-admin@example.test", "Администратор", "secure-preview-password", is_admin=True)
+    calls = []
+
+    def fake_preview(db, filters, limit):
+        calls.append((filters, limit))
+        return {"status": "loaded", "imported": 0, "reported_count": 0, "message": "Metrapi подключён."}
+
+    monkeypatch.setattr(web_module, "_load_metrapi_preview", fake_preview)
+    response = client.get("/web/listings", params={
+        "city": "Стерлитамак", "property_type": "apartment", "deal_type": "sale",
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["metrapi"]["status"] == "loaded"
+    assert calls and calls[0][0]["city"] == "Стерлитамак"
+    assert calls[0][1] == 30
 
 
 def test_login_uses_password_hash_and_sets_session_cookie():
