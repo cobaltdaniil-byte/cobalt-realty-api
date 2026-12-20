@@ -430,6 +430,28 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
         }
 
     seller_data: dict[str, Any] | None = seller_to_dict(seller) if seller else None
+    sibling_rows = (
+        db.query(SourceListing)
+        .filter(SourceListing.property_object_id == property_obj.id)
+        .order_by(SourceListing.price.asc(), SourceListing.last_seen_at.desc())
+        .all()
+        if property_obj else [listing]
+    )
+    source_rows = [
+        {
+            "source": sibling.source,
+            "source_listing_id": sibling.source_listing_id,
+            "source_url": sibling.source_url,
+            "price": float(sibling.price),
+            "currency": sibling.currency,
+            "status": sibling.status,
+            "source_published_at": sibling.source_published_at,
+            "first_seen_at": sibling.first_seen_at,
+            "last_seen_at": sibling.last_seen_at,
+            "removed_at": sibling.removed_at,
+        }
+        for sibling in sibling_rows
+    ]
 
     return {
         "id": listing.id,
@@ -444,6 +466,8 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
         "description": listing.description,
         "price": float(listing.price),
         "currency": listing.currency,
+        "sources": source_rows,
+        "sources_count": len(source_rows),
         "photos": listing.photo_refs or [],
         "source_published_at": listing.source_published_at,
         "first_seen_at": listing.first_seen_at,
