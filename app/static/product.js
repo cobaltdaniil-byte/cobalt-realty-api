@@ -27,6 +27,11 @@
   const typeNames = {
     apartment: "Квартира", house: "Дом", land: "Участок", commercial: "Коммерция"
   };
+  function priceLabel(item) {
+    const base = money(item.price, item.currency);
+    const parts = [item.price_unit, item.price_period].filter((value) => value && String(value).trim());
+    return base + (parts.length ? " · " + parts.join(" · ") : "");
+  }
   function titleOf(item) {
     const p = item.property || {};
     return item.title || [
@@ -351,6 +356,32 @@
         ["Улица", [p.street, p.house_number].filter(Boolean).join(", ")],
         ["Кадастровый номер", p.cadastral_number]
       ].filter((fact) => fact[1] !== null && fact[1] !== undefined && fact[1] !== "");
+      const attributeNames = {
+        apartment_type: "Тип квартиры", building_type: "Тип дома", new_build: "Новостройка",
+        renovation: "Ремонт", house_material: "Материал дома", heating: "Отопление",
+        communications: "Коммуникации", land_category: "Категория земли",
+        permitted_use: "Разрешённое использование", land_status: "Статус участка",
+        commercial_type: "Назначение коммерции", commercial_purpose: "Тип коммерческого объекта",
+        ceiling_height_m: "Высота потолков, м", price_unit: "Единица цены",
+        price_period: "Период цены", lease_type: "Тип аренды", deposit: "Залог",
+        commission: "Комиссия", parking: "Парковка", bathroom: "Санузел",
+        balcony: "Балкон", sale_type: "Тип продажи", microdistrict: "Микрорайон",
+        metro: "Метро", metro_minutes: "До метро, мин", metro_mode: "Как добраться",
+        condition: "Состояние", house_type: "Тип строения", build_status: "Состояние строительства",
+        land_area: "Площадь участка", price_per_sqm: "Цена за м²"
+      };
+      const hiddenAttributeKeys = new Set([
+        "metrapi_group_id", "group_id", "group_spread_m", "source", "source_id",
+        "phone", "phones", "phone_redirect", "phone_ads_count", "phone_checked_at",
+        "photos", "price_history", "sources", "seller_name", "seller_company"
+      ]);
+      Object.entries(p.attributes || {}).forEach(([key, value]) => {
+        if (hiddenAttributeKeys.has(key) || value === null || value === undefined || value === "") return;
+        const rendered = Array.isArray(value) ? value.join(", ") :
+          (typeof value === "object" ? "" : String(value));
+        if (!rendered) return;
+        facts.push([attributeNames[key] || key.replace(/_/g, " "), rendered]);
+      });
       const source = safeUrl(item.source_url);
       const photoGallery = photos.length
         ? '<div class="detail-gallery"><div class="gallery-main"><img id="detailMainPhoto" class="detailphoto" src="' + esc(photos[0]) + '" alt="Фотография объекта" loading="eager"><span class="photo-counter" id="photoCounter">1 / ' + photos.length + '</span></div>' +
@@ -381,7 +412,7 @@
             const href = safeUrl(entry.source_url);
             const statusName = entry.status === "active" ? "Активно" : entry.status === "withdrawn" ? "Снято" : esc(entry.status || "Статус неизвестен");
             return '<div class="history-row"><span><b>' + esc(entry.source || "Источник") + '</b><small class="muted" style="display:block">' + statusName + '</small></span>' +
-              '<span><b>' + money(entry.price, entry.currency) + '</b>' +
+              '<span><b>' + money(entry.price, entry.currency) + (entry.price_unit ? ' · ' + esc(entry.price_unit) : '') + (entry.price_period ? ' · ' + esc(entry.price_period) : '') + '</b>' +
               (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer" style="display:block">Открыть объявление →</a>' : '') + '</span></div>';
           }).join("") + '</section>'
         : "";
