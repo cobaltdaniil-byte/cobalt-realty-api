@@ -283,6 +283,7 @@ def _public_user(user: WebUser) -> dict:
         "id": str(user.id),
         "email": user.email,
         "display_name": user.display_name,
+        "is_admin": bool(user.is_admin),
         "created_at": user.created_at,
     }
 
@@ -592,10 +593,14 @@ def register_web_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail="Enter a valid email address.")
         if db.query(WebUser).filter(func.lower(WebUser.email) == email).first():
             raise HTTPException(status_code=409, detail="An account with this email already exists.")
+        account_count = db.query(func.count(WebUser.id)).scalar() or 0
+        if account_count >= 2:
+            raise HTTPException(status_code=403, detail="Регистрация ограничена двумя аккаунтами. Попросите администратора создать или освободить место.")
         user = WebUser(
             email=email,
             display_name=payload.display_name.strip(),
             password_hash=_password_hash(payload.password),
+            is_admin=(account_count == 0),
         )
         db.add(user)
         db.flush()
