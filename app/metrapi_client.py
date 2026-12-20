@@ -364,6 +364,7 @@ def _metrapi_seller_type(item: dict[str, Any]) -> tuple[str, str | None]:
         "person": "private_owner", "private person": "private_owner",
         "собственник": "private_owner", "частник": "private_owner",
         "частное лицо": "private_owner", "частный продавец": "private_owner",
+        "частный собственник": "private_owner",
         "владелец": "private_owner", "от собственника": "private_owner",
         "agent": "agent", "realtor": "agent", "realt": "agent", "realty": "agent",
         "real estate agent": "agent", "estate agent": "agent",
