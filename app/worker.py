@@ -65,6 +65,8 @@ def _get_credentials(db: Session) -> tuple[str | None, str | None, str | None]:
 
 def _api_get(db: Session, client: MetrapiClient, path: str, params: dict) -> dict:
     """Reserve a shared database-backed request slot across API and worker processes."""
+    if db.in_transaction():
+        db.commit()
     with db.begin():
         state = db.query(RealtyWorkerState).filter(RealtyWorkerState.id == 1).with_for_update().one_or_none()
         if state is None:
