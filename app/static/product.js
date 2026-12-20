@@ -126,7 +126,9 @@
       '<p>Единый каталог из Metrapi: квартиры, дома, участки и коммерческая недвижимость. Сохраните поиск, чтобы включить автоматическую ленту.</p>' +
       '<form class="filter-box" id="searchForm">' +
       '<div class="filter-grid">' +
-      '<label class="filter-field">Город<input name="city" list="metrapiCities" maxlength="120" placeholder="Начните вводить город"><datalist id="metrapiCities"></datalist><input type="hidden" name="city_code"></label>' +
+      '<label class="filter-field">Зона сбора Metrapi<select name="city_code" id="cityCodeSelect"><option value="">Все зоны</option></select></label>' +
+      '<label class="filter-field">Точный город / населённый пункт<input name="city" maxlength="120" placeholder="Например, Стерлитамак"></label>' +
+      '<label class="filter-field">Регион<input name="region" maxlength="120" placeholder="Например, Республика Башкортостан"></label>' +
       '<label class="filter-field">Тип недвижимости<select name="property_type"><option value="">Любой тип</option><option value="apartment">Квартиры</option><option value="house">Дома</option><option value="land">Участки</option><option value="commercial">Коммерция</option></select></label>' +
       '<label class="filter-field">Тип сделки<select name="deal_type"><option value="">Продажа и аренда</option><option value="sale">Продажа</option><option value="rent">Аренда</option></select></label>' +
       '<label class="filter-field">Сортировка<select name="sort_by"><option value="recent">Сначала новые</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select></label>' +
@@ -172,20 +174,16 @@
     const count = document.getElementById("count");
     const loadMore = document.getElementById("loadMore");
     const searchMessage = document.getElementById("searchMessage");
-    const allowedKeys = ["city", "city_code", "district", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "floor_min", "floor_max", "floors_min", "floors_max", "build_year_min", "build_year_max", "land_area_min", "land_area_max", "published_days", "source", "seller_type", "with_photo", "land_status", "commercial_type", "rent_period", "private_owner_only", "sort_by"];
+    const allowedKeys = ["city", "city_code", "region", "district", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "floor_min", "floor_max", "floors_min", "floors_max", "build_year_min", "build_year_max", "land_area_min", "land_area_max", "published_days", "source", "seller_type", "with_photo", "land_status", "commercial_type", "rent_period", "private_owner_only", "sort_by"];
     let activeFilters = {};
-    let cityOptions = [];
-    const cityCodesByName = new Map();
     try {
       const cityDirectory = await api("/api/v1/metrapi/cities");
-      cityOptions = cityDirectory.items || [];
-      cityOptions.forEach((city) => cityCodesByName.set(String(city.name).toLocaleLowerCase("ru-RU"), city.code));
-      const dataList = document.getElementById("metrapiCities");
-      dataList.innerHTML = cityOptions.map((city) =>
-        '<option value="' + esc(city.name) + '" label="' + esc(city.count.toLocaleString("ru-RU") + " объявлений") + '"></option>'
+      const citySelect = document.getElementById("cityCodeSelect");
+      citySelect.innerHTML = '<option value="">Все зоны</option>' + (cityDirectory.items || []).map((city) =>
+        '<option value="' + esc(city.code) + '">' + esc(city.name) + ' · ' + esc(Number(city.count || 0).toLocaleString("ru-RU")) + '</option>'
       ).join("");
     } catch (error) {
-      // The catalog remains usable with manually entered locality names if the directory is offline.
+      // The catalog remains usable with a manually entered exact locality or region.
     }
     let loaded = 0;
     let total = 0;
@@ -199,13 +197,6 @@
         } else if (String(value).trim() !== "") {
           result[key] = String(value).trim();
         }
-      }
-      if (result.city) {
-        const code = cityCodesByName.get(String(result.city).toLocaleLowerCase("ru-RU"));
-        if (code) result.city_code = code;
-        else delete result.city_code;
-      } else {
-        delete result.city_code;
       }
       return result;
     }
@@ -293,8 +284,8 @@
         showSearchMessage("Название должно содержать хотя бы два символа.", true);
         return;
       }
-      if (!activeFilters.city) {
-        showSearchMessage("Выберите город, чтобы сохранить ленту и включить автоматический мониторинг.", true);
+      if (!activeFilters.city && !activeFilters.city_code && !activeFilters.region) {
+        showSearchMessage("Укажите населённый пункт, зону Metrapi или регион, чтобы сохранить ленту и включить автоматический мониторинг.", true);
         return;
       }
       try {
