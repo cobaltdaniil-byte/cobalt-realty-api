@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.integration_models import (
-    IntegrationSettings, MetrapiSearchCursor, RealtyWorkerState,
+    IntegrationSettings, MetrapiFeedScope, MetrapiSearchCursor, RealtyWorkerState,
     TelegramLink, TelegramLinkToken,
 )
 from app.metrapi_client import MetrapiClient, MetrapiError, cities_directory, reserve_request_slot
@@ -128,13 +128,19 @@ def register_integration_routes(app: FastAPI) -> None:
         seeded = db.query(func.count(MetrapiSearchCursor.saved_search_id)).filter(
             MetrapiSearchCursor.seeded.is_(True)
         ).scalar() or 0
+        feed_scopes = db.query(func.count(MetrapiFeedScope.scope_hash)).scalar() or 0
+        feed_scopes_ready = db.query(func.count(MetrapiFeedScope.scope_hash)).filter(
+            MetrapiFeedScope.cursor.is_not(None)
+        ).scalar() or 0
         return {
             "metrapi_configured": bool(settings.metrapi_key_enc),
             "telegram_bot_configured": bool(settings.telegram_bot_token_enc),
             "telegram_bot_username": settings.telegram_bot_username,
             "telegram_proxy": _safe_proxy_details(settings.telegram_proxy_enc),
             "worker": {
-                "feed_ready": bool(state and state.feed_cursor),
+                "feed_ready": feed_scopes > 0 and feed_scopes_ready == feed_scopes,
+                "feed_scopes": feed_scopes,
+                "feed_scopes_ready": feed_scopes_ready,
                 "last_worker_at": state.last_worker_at if state else None,
                 "last_error": state.last_error if state else None,
                 "active_searches": searches,
