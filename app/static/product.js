@@ -133,13 +133,32 @@
       '<label class="filter-field">Цена от, ₽<input name="min_price" type="number" min="1" step="1" inputmode="numeric" placeholder="Без минимума"></label>' +
       '<label class="filter-field">Цена до, ₽<input name="max_price" type="number" min="1" step="1" inputmode="numeric" placeholder="Без максимума"></label>' +
       '</div>' +
-      '<details class="advanced-filter-group"><summary>Площадь, комнаты и район</summary><div class="filter-grid advanced-filter-grid">' +
+      '<details class="advanced-filter-group"><summary>Основные параметры объекта</summary><div class="filter-grid advanced-filter-grid">' +
       '<label class="filter-field">Район<input name="district" maxlength="120" placeholder="Например, Центр"></label>' +
       '<label class="filter-field">Комнаты<select name="rooms"><option value="">Любое количество</option><option value="1">1 комната</option><option value="2">2 комнаты</option><option value="3">3 комнаты</option><option value="4">4 комнаты</option><option value="5">5 и более</option></select></label>' +
       '<label class="filter-field">Площадь от, м²<input name="min_area" type="number" min="1" step="0.1" inputmode="decimal" placeholder="От"></label>' +
       '<label class="filter-field">Площадь до, м²<input name="max_area" type="number" min="1" step="0.1" inputmode="decimal" placeholder="До"></label>' +
+      '<label class="filter-field">Этаж от<input name="floor_min" type="number" min="0" max="300" step="1"></label>' +
+      '<label class="filter-field">Этаж до<input name="floor_max" type="number" min="0" max="300" step="1"></label>' +
+      '<label class="filter-field">Этажей в доме от<input name="floors_min" type="number" min="1" max="300" step="1"></label>' +
+      '<label class="filter-field">Этажей в доме до<input name="floors_max" type="number" min="1" max="300" step="1"></label>' +
+      '<label class="filter-field">Год постройки от<input name="build_year_min" type="number" min="1600" max="2100" step="1"></label>' +
+      '<label class="filter-field">Год постройки до<input name="build_year_max" type="number" min="1600" max="2100" step="1"></label>' +
       '</div></details>' +
-      '<div class="filter-bottom"><label class="toggle"><input name="private_owner_only" type="checkbox" value="true"><span>Только подтверждённые частные собственники</span></label>' +
+      '<details class="advanced-filter-group"><summary>Участки, коммерция и условия</summary><div class="filter-grid advanced-filter-grid">' +
+      '<label class="filter-field">Площадь участка от, соток<input name="land_area_min" type="number" min="0.1" step="0.1"></label>' +
+      '<label class="filter-field">Площадь участка до, соток<input name="land_area_max" type="number" min="0.1" step="0.1"></label>' +
+      '<label class="filter-field">Статус земли<select name="land_status"><option value="">Любой</option><option>ИЖС</option><option>СНТ</option><option>ЛПХ</option><option>ДНП</option></select></label>' +
+      '<label class="filter-field">Назначение коммерции<select name="commercial_type"><option value="">Любое</option><option value="office">Офис</option><option value="retail">Торговля</option><option value="free_purpose">Свободное назначение</option><option value="warehouse">Склад</option><option value="manufacturing">Производство</option><option value="catering">Общепит</option><option value="hotel">Гостиница</option><option value="auto_repair">Автосервис</option><option value="building">Здание</option><option value="land">Коммерческая земля</option></select></label>' +
+      '<label class="filter-field">Срок аренды<select name="rent_period"><option value="">Любой</option><option value="long">Долгосрочная</option></select></label>' +
+      '</div></details>' +
+      '<details class="advanced-filter-group"><summary>Источник и продавец</summary><div class="filter-grid advanced-filter-grid">' +
+      '<label class="filter-field">Площадка<select name="source"><option value="">Все площадки</option><option value="avito">Avito</option><option value="cian">ЦИАН</option><option value="domclick">Домклик</option><option value="yandex">Яндекс Недвижимость</option><option value="youla">Юла</option><option value="farpost">FarPost</option><option value="move">Move.ru</option><option value="sob">sob.ru</option></select></label>' +
+      '<label class="filter-field">Тип продавца<select name="seller_type"><option value="">Любой продавец</option><option value="private">Собственник</option><option value="agency">Агентство</option><option value="developer">Застройщик</option></select></label>' +
+      '<label class="filter-field">Публикация за<select name="published_days"><option value="">За всё время</option><option value="1">Последние 24 часа</option><option value="3">3 дня</option><option value="7">7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option><option value="90">90 дней</option></select></label>' +
+      '</div></details>' +
+      '<div class="filter-bottom"><label class="toggle"><input name="with_photo" type="checkbox" value="true"><span>Только с фотографиями</span></label>' +
+      '<label class="toggle"><input name="private_owner_only" type="checkbox" value="true"><span>Только подтверждённые частные собственники</span></label>' +
       '<div class="filter-actions"><button class="btn" type="submit">Найти объекты</button><button class="btn ghost" type="button" id="saveSearch">Сохранить поиск</button><button class="btn text-btn" type="button" id="resetSearch">Сбросить</button></div></div>' +
       '<div id="searchMessage" class="notice hidden" aria-live="polite"></div></form></div></section>' +
       '<section class="section"><div class="wrap"><div class="heading"><div><h2>Каталог недвижимости</h2>' +
@@ -153,7 +172,7 @@
     const count = document.getElementById("count");
     const loadMore = document.getElementById("loadMore");
     const searchMessage = document.getElementById("searchMessage");
-    const allowedKeys = ["city", "city_code", "district", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "private_owner_only", "sort_by"];
+    const allowedKeys = ["city", "city_code", "district", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "floor_min", "floor_max", "floors_min", "floors_max", "build_year_min", "build_year_max", "land_area_min", "land_area_max", "published_days", "source", "seller_type", "with_photo", "land_status", "commercial_type", "rent_period", "private_owner_only", "sort_by"];
     let activeFilters = {};
     let cityOptions = [];
     const cityCodesByName = new Map();
@@ -175,7 +194,7 @@
     function readForm() {
       const result = {};
       for (const [key, value] of new FormData(form).entries()) {
-        if (key === "private_owner_only") {
+        if (key === "private_owner_only" || key === "with_photo") {
           result[key] = "true";
         } else if (String(value).trim() !== "") {
           result[key] = String(value).trim();
@@ -195,7 +214,7 @@
       allowedKeys.forEach((key) => {
         const control = form.elements.namedItem(key);
         if (!control) return;
-        if (key === "private_owner_only") {
+        if (key === "private_owner_only" || key === "with_photo") {
           control.checked = params.get(key) === "true";
         } else {
           control.value = params.get(key) || "";
