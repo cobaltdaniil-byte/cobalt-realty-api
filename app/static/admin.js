@@ -61,7 +61,7 @@
           '<div id="usersStatus" class="admin-status" aria-live="polite"></div></section>' +
         '<section class="admin-panel" style="margin-top:18px"><h2>Синхронизация</h2>' +
           '<div class="admin-grid">' +
-            '<div><b>' + (data.worker.feed_ready ? "Лента подключена" : "Ожидает первого сохранённого поиска") + '</b><p class="admin-muted">Начальная выборка завершена у ' + data.worker.initial_searches_ready + ' из ' + data.worker.active_searches + ' поисков.</p></div>' +
+            '<div><b>' + (data.worker.feed_ready ? "Ленты подключены" : "Подключение лент") + '</b><p class="admin-muted">Географических потоков готово: ' + data.worker.feed_scopes_ready + ' из ' + data.worker.feed_scopes + '.</p><p class="admin-muted">Начальная выборка завершена у ' + data.worker.initial_searches_ready + ' из ' + data.worker.active_searches + ' поисков.</p></div>' +
             '<div><b>Последний цикл</b><p class="admin-muted">' + esc(data.worker.last_worker_at ? new Date(data.worker.last_worker_at).toLocaleString("ru-RU") : "Ещё не запускался") + '</p></div>' +
           '</div>' +
           (data.worker.last_error ? '<div class="admin-status bad">' + esc(data.worker.last_error) + '</div>' : '<div class="admin-status ok">Ошибок синхронизации сейчас нет.</div>') +
