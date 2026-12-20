@@ -203,3 +203,17 @@ def test_metrapi_extended_filters_match_floors_land_area_publication_and_seller(
     }
     assert item_matches_filters(item, filters)
     assert not item_matches_filters(item, {**filters, "land_area_min": 9})
+
+
+def test_geographic_feed_scope_always_includes_commercial():
+    from app.worker import _search_feed_scope
+
+    scope = _search_feed_scope({
+        "city_code": "bashkortostan",
+        "city": "Стерлитамак",
+        "region": "Республика Башкортостан",
+    })
+    assert scope["city"] == "bashkortostan"
+    assert scope["locality"] == "Стерлитамак"
+    assert scope["region"] == "Республика Башкортостан"
+    assert scope["realty_type"] == ["flat", "house", "land", "commercial"]
