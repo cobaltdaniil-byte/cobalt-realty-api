@@ -1960,8 +1960,8 @@ def test_admin_dashboard_reports_real_database_metrics_and_luxury_shell(monkeypa
     assert "COBALT" in page.text
     assert "CONTROL ROOM" in page.text
     assert "logout-action" in page.text
-    assert "/static/admin.js?v=3" in page.text
-    assert client.get("/static/admin.js?v=3").status_code == 200
+    assert "/static/admin.js?v=4" in page.text
+    assert client.get("/static/admin.js?v=4").status_code == 200
 
     status = client.get("/api/v1/admin/integrations/status")
     assert status.status_code == 200, status.text
