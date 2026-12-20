@@ -49,11 +49,8 @@ install -o root -g root -m 0644 \
 ln -sfn /etc/nginx/sites-available/avito.cobaltinc.ru \
   /etc/nginx/sites-enabled/avito.cobaltinc.ru
 
-# Disable only the generic default site; do not touch any named virtual host.
-if [[ -L /etc/nginx/sites-enabled/default ]]; then
-  rm -f /etc/nginx/sites-enabled/default
-fi
-
+# Preserve every existing Nginx site, including the default site.
+# The explicit server_name below is sufficient to route this domain.
 nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
