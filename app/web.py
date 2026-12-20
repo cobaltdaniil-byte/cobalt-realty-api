@@ -163,6 +163,9 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> WebUser
     ).one_or_none()
     if session is None or session.revoked_at is not None:
         raise HTTPException(status_code=401, detail="Session is not valid.")
+    account = db.get(WebUser, session.user_id)
+    if account is None or not account.is_active:
+        raise HTTPException(status_code=401, detail="Account is disabled.")
     expires = session.expires_at
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=timezone.utc)
@@ -251,6 +254,7 @@ class PartnerYRLImportPayload(BaseModel):
 
 class SavedSearchFilters(BaseModel):
     city: str | None = Field(default=None, max_length=120)
+    city_code: str | None = Field(default=None, max_length=120)
     district: str | None = Field(default=None, max_length=120)
     property_type: Literal["apartment", "house", "land", "commercial"] | None = None
     deal_type: Literal["sale", "rent"] | None = None
