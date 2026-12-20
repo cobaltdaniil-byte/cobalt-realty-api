@@ -586,11 +586,15 @@ def tick() -> None:
         _dispatch_pending_telegram(db, bot)
         # Telegram linking is independent from Metrapi. A bot can be connected
         # before the administrator enters the data-source API key.
-        if not api_key or not scoped_searches:
+        if not api_key:
             return
 
+        # Clean cursor state even when no active geographic searches remain.
         _ensure_search_cursors(db, searches)
         _ensure_feed_scopes(db, scoped_searches)
+        if not scoped_searches:
+            return
+
         client = MetrapiClient(api_key)
         state = _get_or_create_state(db)
 
