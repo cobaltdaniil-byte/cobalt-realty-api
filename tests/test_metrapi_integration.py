@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from cryptography.fernet import Fernet
 
+from app.classification import classify_seller
 from app.metrapi_client import (
     item_matches_filters,
     item_to_listing_payload,
@@ -9,6 +10,7 @@ from app.metrapi_client import (
     union_search_filters,
 )
 from app.secret_store import decrypt_secret, encrypt_secret
+from app.schemas import SellerClassificationRequest
 from app.telegram_client import build_socks5_url
 
 
@@ -140,7 +142,7 @@ def test_metrapi_seller_type_is_taken_from_source_and_normalized():
         ("realtor", "agent"),
         ("риэлтор", "agent"),
         ("agency", "agency"),
-        ("realty", "agency"),
+        ("realty", "agent"),
         ("real estate agency", "agency"),
         ("developer", "developer"),
     )
@@ -148,7 +150,12 @@ def test_metrapi_seller_type_is_taken_from_source_and_normalized():
         payload = item_to_listing_payload(sample_metrapi_item(seller_type=source_value))
         assert payload is not None
         assert payload["seller_type"] == expected
-        assert payload["seller"]["source_seller_label"] == source_value
+        assert payload["seller"]["source_seller_label"] == expected
+        classified = classify_seller(SellerClassificationRequest(
+            source="avito",
+            source_seller_label=payload["seller"]["source_seller_label"],
+        ))
+        assert classified.seller_type.value == expected
 
 
 def test_metrapi_reads_named_seller_type_field_when_code_is_missing():

@@ -199,6 +199,8 @@ def test_owner_label_conflicts_with_realtor_phrase():
 def test_realtor_and_realty_profile_spellings_are_classified(profile):
     result = classify_seller(SellerClassificationRequest(source="avito", profile_name=profile))
     assert result.seller_type in {SellerType.AGENT, SellerType.AGENCY}
+    if "Realty Expert" in profile or "Best Realt" in profile:
+        assert result.seller_type == SellerType.AGENT
     assert result.exclude_from_private_only_filter is True
 
 

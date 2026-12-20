@@ -493,7 +493,8 @@
         "address_alt", "lat", "lon", "area_total", "area_living", "area_kitchen",
         "rooms", "floor", "floors_total", "build_year", "title", "description",
         "published_at", "deal_type", "realty_type", "price", "price_unit", "price_period",
-        "seller_type", "seller_name", "seller_company",
+        "seller_type", "seller_type_name", "seller_type_title", "seller_category", "seller_role",
+        "seller_name", "seller_company",
         "phone", "phones", "phone_redirect", "phone_ads_count", "phone_checked_at",
         "photos", "price_history", "sources"
       ]);
