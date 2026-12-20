@@ -469,6 +469,7 @@ def _apply_filters(
     rent_period: str | None = None,
     metro: str | None = None,
     microdistrict: str | None = None,
+    city_code: str | None = None,
     exclude_unit_prices: bool = False,
 ):
     query = query.join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
@@ -479,6 +480,8 @@ def _apply_filters(
         query = query.filter(SourceListing.deal_type == deal_type)
     if city:
         query = query.filter(PropertyObject.city.ilike("%{}%".format(city.strip())))
+    if city_code:
+        query = query.filter(PropertyObject.attributes["city"].as_string() == city_code)
     if district:
         query = query.filter(PropertyObject.district.ilike("%{}%".format(district.strip())))
     if metro:
@@ -1488,6 +1491,7 @@ def register_web_routes(app: FastAPI) -> None:
         property_type: str | None = None,
         deal_type: str | None = None,
         city: str | None = Query(default=None, max_length=120),
+        city_code: str | None = Query(default=None, max_length=120),
         district: str | None = Query(default=None, max_length=120),
         metro: str | None = Query(default=None, max_length=120),
         microdistrict: str | None = Query(default=None, max_length=120),
@@ -1542,7 +1546,7 @@ def register_web_routes(app: FastAPI) -> None:
             published_days=published_days, source=source, seller_type=seller_type,
             with_photo=with_photo, land_status=land_status,
             commercial_type=commercial_type, rent_period=rent_period,
-            region=region, metro=metro, microdistrict=microdistrict,
+            region=region, metro=metro, microdistrict=microdistrict, city_code=city_code,
             exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
         )
         if sort_by == "price_asc":
@@ -1584,6 +1588,7 @@ def register_web_routes(app: FastAPI) -> None:
         property_type: str | None = None,
         deal_type: str | None = None,
         city: str | None = Query(default=None, max_length=120),
+        city_code: str | None = Query(default=None, max_length=120),
         district: str | None = Query(default=None, max_length=120),
         metro: str | None = Query(default=None, max_length=120),
         microdistrict: str | None = Query(default=None, max_length=120),
@@ -1637,7 +1642,7 @@ def register_web_routes(app: FastAPI) -> None:
             published_days=published_days, source=source, seller_type=seller_type,
             with_photo=with_photo, land_status=land_status,
             commercial_type=commercial_type, rent_period=rent_period,
-            region=region, metro=metro, microdistrict=microdistrict,
+            region=region, metro=metro, microdistrict=microdistrict, city_code=city_code,
         )
         total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
         items = query.order_by(
