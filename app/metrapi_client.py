@@ -116,7 +116,7 @@ def search_filters(filters: dict[str, Any]) -> dict[str, Any]:
 def union_search_filters(searches: list[dict[str, Any]]) -> dict[str, Any]:
     """Build the smallest supported shared feed scope for all currently saved searches."""
     result: dict[str, Any] = {}
-    for key in ("city", "realty_type", "deal_type", "source"):
+    for key in ("city", "locality", "region", "realty_type", "deal_type", "source"):
         values: set[str] = set()
         for filters in searches:
             translated = search_filters(filters)
