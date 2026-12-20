@@ -421,7 +421,8 @@
     shell('<section class="page"><div class="wrap"><div class="panel"><h1>' +
       (signup ? "Создать аккаунт" : "Вход в Cobalt Realty") +
       '</h1><p class="muted">Личный кабинет, интеграции и API-ключи.</p><form id="authForm">' +
-      (signup ? '<div class="field"><label>Как к вам обращаться</label><input name="display_name" minlength="2" maxlength="100" required></div>' : "") +
+      (signup ? '<div class="field"><label>Как к вам обращаться</label><input name="display_name" minlength="2" maxlength="100" required></div>' +
+        '<div class="field"><label>Одноразовый код первичной настройки</label><input name="bootstrap_token" type="password" maxlength="200" autocomplete="off" placeholder="Код из инструкции по установке" required></div>' : "") +
       '<div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div>' +
       '<div class="field"><label>Пароль</label><input name="password" type="password" minlength="' + (signup ? "10" : "1") +
       '" autocomplete="' + (signup ? "new-password" : "current-password") + '" required></div>' +
