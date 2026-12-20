@@ -52,6 +52,7 @@ class RealtyWorkerState(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
     feed_cursor: Mapped[str | None] = mapped_column(Text)
+    feed_scope_hash: Mapped[str | None] = mapped_column(String(64))
     delisted_cursor: Mapped[str | None] = mapped_column(Text)
     telegram_update_offset: Mapped[int | None] = mapped_column(BigInteger)
     next_channel: Mapped[str] = mapped_column(String(20), nullable=False, default="feed")
