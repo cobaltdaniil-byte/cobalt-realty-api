@@ -527,51 +527,37 @@
     }
   }
 
-  function renderAuth(signup, temporaryAdmin) {
-    temporaryAdmin = Boolean(temporaryAdmin);
-    const title = temporaryAdmin ? "Регистрация администратора" :
-      (signup ? "Создать аккаунт" : "Вход в Cobalt Realty");
-    const intro = temporaryAdmin
-      ? "Создайте первую учётную запись владельца системы. Она получит права администратора."
-      : "Личный кабинет, интеграции и API-ключи.";
+  function renderAuth(isAdmin) {
+    const title = isAdmin ? "Вход администратора" : "Вход пользователя";
+    const intro = isAdmin
+      ? "Закрытая панель управления Cobalt Realty. Доступ только для администратора."
+      : "Личный кабинет пользователя: сохранённые поиски, объявления и уведомления.";
+    const switchLink = isAdmin
+      ? '<a href="/login">Войти как пользователь</a>'
+      : '<a href="/admin/login">Вход администратора</a>';
     shell('<section class="page"><div class="wrap"><div class="panel"><h1>' + title +
-      '</h1><p class="muted">' + intro + '</p>' +
-      (temporaryAdmin ? '<div class="notice">Регистрация доступна только один раз. После создания администратора эта страница автоматически закроется.</div>' : '') +
-      '<form id="authForm">' +
-      (signup ? '<div class="field"><label>Как к вам обращаться</label><input name="display_name" minlength="2" maxlength="100" required></div>' +
-        (temporaryAdmin ? "" : '<div class="field"><label>Одноразовый код первичной настройки</label><input name="bootstrap_token" type="password" maxlength="200" autocomplete="off" placeholder="Код из инструкции по установке" required></div>') : "") +
-      '<div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div>' +
-      '<div class="field"><label>Пароль</label><input name="password" type="password" minlength="' + (signup ? "10" : "1") +
-      '" autocomplete="' + (signup ? "new-password" : "current-password") + '" required></div>' +
+      '</h1><p class="muted">' + intro + '</p><form id="authForm">' +
+      '<div class="field"><label>Email</label><input name="email" type="email" autocomplete="username" required></div>' +
+      '<div class="field"><label>Пароль</label><input name="password" type="password" autocomplete="current-password" required></div>' +
       '<div id="formError" class="error hidden"></div><button class="btn" type="submit">' +
-      (temporaryAdmin ? "Создать администратора" : (signup ? "Зарегистрироваться" : "Войти")) + '</button></form><p class="notice">' +
-      (temporaryAdmin ? 'После регистрации вы автоматически войдёте в панель администратора.' :
-      (signup ? 'Уже есть аккаунт? <a id="switchAuth" href="#">Войти</a>' :
-      'Нет аккаунта? <a id="switchAuth" href="#">Зарегистрироваться</a>')) + '</p></div></div></section>');
-    if (!temporaryAdmin) {
-      document.getElementById("switchAuth").onclick = (event) => {
-        event.preventDefault(); renderAuth(!signup);
-      };
-    }
+      (isAdmin ? "Войти в админ-панель" : "Войти в личный кабинет") +
+      '</button></form><p class="notice">' + switchLink +
+      '</p><p class="muted">Новые пользовательские аккаунты создаёт администратор.</p></div></div></section>');
     document.getElementById("authForm").onsubmit = async (event) => {
       event.preventDefault();
       const payload = Object.fromEntries(new FormData(event.target).entries());
       try {
-        const endpoint = temporaryAdmin ? "/api/v1/admin/bootstrap" :
-          ("/api/v1/account/" + (signup ? "register" : "login"));
-        await api(endpoint, {
+        await api(isAdmin ? "/api/v1/admin/login" : "/api/v1/account/login", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
         });
-        const requestedNext = new URLSearchParams(window.location.search).get("next") || "";
-        const safeNext = requestedNext.startsWith("/") && !requestedNext.startsWith("//")
-          ? requestedNext : "/dashboard";
-        window.location.href = safeNext;
+        window.location.href = isAdmin ? "/admin" : "/dashboard";
       } catch (error) { showError(error); }
     };
   }
   async function dashboard() {
     try {
       const me = await api("/api/v1/account/me");
+      if (me.is_admin) { window.location.replace("/admin"); return; }
       const data = await api("/api/v1/account/api-keys");
       const searches = await api("/api/v1/account/saved-searches");
       shell('<section class="page"><div class="wrap"><div class="heading"><div><h1>Личный кабинет</h1>' +
@@ -1073,13 +1059,16 @@
 
   async function nav() {
     try {
-      await api("/api/v1/account/me");
+      const me = await api("/api/v1/account/me");
       const link = document.getElementById("auth");
-      if (link) { link.textContent = "Мой кабинет"; link.href = "/dashboard"; }
+      if (link) {
+        link.textContent = me.is_admin ? "Администрирование" : "Мой кабинет";
+        link.href = me.is_admin ? "/admin" : "/dashboard";
+      }
     } catch (error) {}
   }
   nav();
-  if (path === "/admin/register") renderAuth(true, true);
+  if (path === "/admin/login") renderAuth(true);
   else if (path === "/login") renderAuth(false);
   else if (path === "/dashboard") dashboard();
   else if (path === "/moderation") moderation();
