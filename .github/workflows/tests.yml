@@ -66,6 +66,6 @@ jobs:
         run: |
           node --check app/static/product.js
           node --check app/static/admin.js
-          bash -n deploy/bootstrap-ubuntu.sh deploy/update-vds.sh deploy/setup-deploy-user.sh
+          bash -n deploy/bootstrap-ubuntu.sh deploy/update-vds.sh deploy/setup-deploy-user.sh deploy/provision-postgres.sh
       - name: Run Python and PostgreSQL tests
         run: pytest -q
