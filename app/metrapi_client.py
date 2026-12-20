@@ -5,9 +5,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 import time
 from zoneinfo import ZoneInfo
+import time
+from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
 
 import httpx
+from sqlalchemy.orm import Session
 from sqlalchemy.orm import Session
 
 BASE_URL = "https://api.metrapi.ru"
@@ -18,6 +21,35 @@ class MetrapiError(RuntimeError):
         super().__init__(message)
         self.status_code = status_code
         self.retry_after = retry_after
+
+
+def reserve_request_slot(db: Session, interval_seconds: float = 2.2) -> None:
+    """Reserve the one shared read slot for this API key across web and worker processes."""
+    from app.integration_models import RealtyWorkerState
+
+    if db.in_transaction():
+        db.commit()
+    with db.begin():
+        state = db.query(RealtyWorkerState).filter(
+            RealtyWorkerState.id == 1
+        ).with_for_update().one_or_none()
+        if state is None:
+            state = RealtyWorkerState(id=1, next_channel="feed")
+            db.add(state)
+            db.flush()
+        now = datetime.now(timezone.utc)
+        slot = now
+        if state.last_metrapi_request_at is not None:
+            previous = state.last_metrapi_request_at
+            if previous.tzinfo is None:
+                previous = previous.replace(tzinfo=timezone.utc)
+            earliest = previous + timedelta(seconds=interval_seconds)
+            if earliest > slot:
+                slot = earliest
+        state.last_metrapi_request_at = slot
+    delay = (slot - datetime.now(timezone.utc)).total_seconds()
+    if delay > 0:
+        time.sleep(delay)
 
 
 def reserve_request_slot(db: Session, interval_seconds: float = 2.2) -> None:
