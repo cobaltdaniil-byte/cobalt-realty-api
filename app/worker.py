@@ -21,7 +21,7 @@ from app.integration_models import (
 )
 from app.metrapi_client import (
     MetrapiClient, MetrapiError, item_matches_filters, item_to_listing_payload,
-    search_filters, union_search_filters,
+    search_filters, union_search_filters, reserve_request_slot,
 )
 from app.models import ListingPriceHistory, SavedSearch, SourceListing, WebUser
 from app.persistence import create_or_update_listing
@@ -64,28 +64,7 @@ def _get_credentials(db: Session) -> tuple[str | None, str | None, str | None]:
 
 
 def _api_get(db: Session, client: MetrapiClient, path: str, params: dict) -> dict:
-    """Reserve a shared database-backed request slot across API and worker processes."""
-    if db.in_transaction():
-        db.commit()
-    with db.begin():
-        state = db.query(RealtyWorkerState).filter(RealtyWorkerState.id == 1).with_for_update().one_or_none()
-        if state is None:
-            state = RealtyWorkerState(id=1, next_channel="feed")
-            db.add(state)
-            db.flush()
-        now = _utcnow()
-        slot = now
-        if state.last_metrapi_request_at is not None:
-            previous = state.last_metrapi_request_at
-            if previous.tzinfo is None:
-                previous = previous.replace(tzinfo=timezone.utc)
-            earliest = previous + timedelta(seconds=REQUEST_INTERVAL_SECONDS)
-            if earliest > slot:
-                slot = earliest
-        state.last_metrapi_request_at = slot
-    delay = (slot - _utcnow()).total_seconds()
-    if delay > 0:
-        time.sleep(delay)
+    reserve_request_slot(db, REQUEST_INTERVAL_SECONDS)
     return client.get(path, params)
 
 
@@ -467,7 +446,7 @@ def main() -> None:
                 db.add(state)
                 db.commit()
             if exc.retry_after:
-                time.sleep(min(max(exc.retry_after, 2), 300))
+                time.sleep(min(max(exc.retry_after, 2), 24 * 60 * 60))
         except Exception:
             logger.exception("Worker tick failed")
         elapsed = time.monotonic() - started
