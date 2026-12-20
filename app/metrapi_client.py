@@ -296,7 +296,7 @@ def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
     private_or_transport_fields = {
         "seller_name", "seller_company", "source", "source_id", "url",
         "event", "event_seq", "event_at", "group_id", "group_spread_m",
-        "photos", "price_history", "sources", "first_seen", "last_seen",
+        "photos", "price_history", "sources",
     }
     extra = {
         k: v for k, v in item.items()
