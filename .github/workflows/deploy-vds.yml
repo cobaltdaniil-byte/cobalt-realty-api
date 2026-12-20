@@ -1,6 +1,8 @@
 name: deploy-vds
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -12,9 +14,9 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy tested feature branch to VDS
+    name: Install Cobalt Realty and HTTPS on VDS
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Validate deployment secrets
         env:
@@ -24,12 +26,21 @@ jobs:
           VDS_SSH_KNOWN_HOSTS: ${{ secrets.VDS_SSH_KNOWN_HOSTS }}
         run: |
           set -Eeuo pipefail
+          missing=()
           for name in VDS_HOST VDS_USER VDS_SSH_PRIVATE_KEY VDS_SSH_KNOWN_HOSTS; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing repository secret: $name"
-              exit 1
-            fi
+            if [[ -z "${!name}" ]]; then missing+=("$name"); fi
           done
+          if (( ${#missing[@]} )); then
+            printf '::error::Missing GitHub repository secrets: %s\n' "${missing[*]}"
+            exit 1
+          fi
+          echo "All required VDS secrets are configured."
+
+      - name: Checkout the tested application branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/metrapi-catalog-telegram-2026-12-20
+          path: app-source
 
       - name: Configure pinned SSH host key
         env:
@@ -46,14 +57,13 @@ jobs:
           chmod 0600 "$HOME/.ssh/id_ed25519"
           printf '%s\n' "$VDS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 0600 "$HOME/.ssh/known_hosts"
-          port="${VDS_SSH_PORT:-22}"
           ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+          port="${VDS_SSH_PORT:-22}"
           ssh -p "$port" -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
-            "$VDS_USER@$VDS_HOST" \
-            'sudo -n /usr/bin/bash -c "test -x /opt/cobalt-realty-api/deploy/update-vds.sh"'
+            "$VDS_USER@$VDS_HOST" 'true'
 
-      - name: Deploy
+      - name: Install application, PostgreSQL, Nginx and TLS
         env:
           VDS_HOST: ${{ secrets.VDS_HOST }}
           VDS_USER: ${{ secrets.VDS_USER }}
@@ -64,4 +74,5 @@ jobs:
           ssh -p "$port" -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
             "$VDS_USER@$VDS_HOST" \
-            'sudo -n /usr/bin/bash /opt/cobalt-realty-api/deploy/update-vds.sh'
+            'if [ "$(id -u)" -eq 0 ]; then exec bash -s; else exec sudo -n bash -s; fi' \
+            < app-source/deploy/first-install-vds.sh
