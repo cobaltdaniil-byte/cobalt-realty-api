@@ -535,6 +535,11 @@ def main() -> None:
                     state.feed_cursor = None
                     state.delisted_cursor = None
                     state.next_channel = "feed"
+                    for feed_scope in db.query(MetrapiFeedScope).all():
+                        feed_scope.cursor = None
+                        feed_scope.last_polled_at = None
+                        feed_scope.last_error = "Курсор Metrapi истёк; лента переинициализируется."
+                        db.add(feed_scope)
                     for cursor in db.query(MetrapiSearchCursor).all():
                         cursor.items_cursor = None
                         cursor.items_started = False
