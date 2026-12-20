@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import String, cast, func, or_, text
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
 
 from app.schemas import ListingBatchRequest
@@ -196,13 +196,6 @@ def require_developer_api_key(
     key.last_used_at = _now()
     db.commit()
     return key
-
-
-class RegisterPayload(BaseModel):
-    email: str = Field(min_length=5, max_length=320)
-    password: str = Field(min_length=10, max_length=200)
-    display_name: str = Field(min_length=2, max_length=100)
-    bootstrap_token: str | None = Field(default=None, max_length=200)
 
 
 class LoginPayload(BaseModel):
@@ -678,6 +671,7 @@ def register_web_routes(app: FastAPI) -> None:
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/admin/login", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/moderation", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/moderation/properties", response_class=HTMLResponse, include_in_schema=False)
@@ -685,118 +679,6 @@ def register_web_routes(app: FastAPI) -> None:
     @app.get("/listing/{listing_id}", response_class=HTMLResponse, include_in_schema=False)
     def product_page() -> HTMLResponse:
         return HTMLResponse(PRODUCT_HTML)
-
-    @app.get("/admin/register", response_class=HTMLResponse, include_in_schema=False)
-    def temporary_admin_registration_page(
-        db: Session = Depends(get_db),
-    ) -> HTMLResponse:
-        enabled = os.getenv("COBALT_TEMP_ADMIN_REGISTRATION", "").strip().lower() == "true"
-        account_count = db.query(func.count(WebUser.id)).scalar() or 0
-        if not enabled or account_count > 0:
-            raise HTTPException(status_code=404, detail="Страница первичной регистрации администратора закрыта.")
-        return HTMLResponse(PRODUCT_HTML)
-
-    @app.post("/api/v1/admin/bootstrap", tags=["temporary admin bootstrap"])
-    def bootstrap_first_admin(
-        payload: RegisterPayload,
-        request: Request,
-        response: Response,
-        db: Session = Depends(get_db),
-    ) -> dict:
-        if os.getenv("COBALT_TEMP_ADMIN_REGISTRATION", "").strip().lower() != "true":
-            raise HTTPException(status_code=404, detail="Первичная регистрация администратора отключена.")
-
-        email = payload.email.strip().lower()
-        attempt_key = _login_attempt_key(email, request)
-        _enforce_login_limit(db, attempt_key)
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-            _record_failed_login(db, attempt_key)
-            raise HTTPException(status_code=422, detail="Укажите корректный email.")
-        if db.bind is not None and db.bind.dialect.name == "postgresql":
-            # Serialize concurrent first-admin registrations. Only one request can
-            # pass the empty-account check while this transaction holds the lock.
-            db.execute(text("SELECT pg_advisory_xact_lock(73190420261220)"))
-        account_count = db.query(func.count(WebUser.id)).scalar() or 0
-        if account_count > 0:
-            _record_failed_login(db, attempt_key)
-            raise HTTPException(
-                status_code=410,
-                detail="Первый администратор уже зарегистрирован. Повторная регистрация закрыта.",
-            )
-
-        user = WebUser(
-            email=email,
-            display_name=payload.display_name.strip(),
-            password_hash=_password_hash(payload.password),
-            is_admin=True,
-            is_active=True,
-        )
-        db.add(user)
-        db.flush()
-        raw = secrets.token_urlsafe(48)
-        db.add(DeveloperSession(
-            user_id=user.id,
-            token_hash=_token_hash(raw),
-            expires_at=_now() + SESSION_TTL,
-        ))
-        db.commit()
-        db.refresh(user)
-        _clear_failed_login(db, attempt_key)
-        response.set_cookie(
-            SESSION_COOKIE, raw, max_age=int(SESSION_TTL.total_seconds()),
-            httponly=True, secure=request.url.scheme == "https",
-            samesite="strict", path="/",
-        )
-        return {"user": _public_user(user), "admin": True, "one_time_registration": True}
-
-    @app.post("/api/v1/account/register", tags=["accounts"])
-    def register_account(
-        payload: RegisterPayload,
-        request: Request,
-        response: Response,
-        db: Session = Depends(get_db),
-    ) -> dict:
-        email = payload.email.strip().lower()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-            raise HTTPException(status_code=422, detail="Enter a valid email address.")
-        if db.query(WebUser).filter(func.lower(WebUser.email) == email).first():
-            raise HTTPException(status_code=409, detail="An account with this email already exists.")
-        account_count = db.query(func.count(WebUser.id)).scalar() or 0
-        if account_count > 0:
-            raise HTTPException(
-                status_code=403,
-                detail="Открытая регистрация закрыта. Второй аккаунт создаёт администратор на странице /admin.",
-            )
-        bootstrap_token = os.getenv("SITE_BOOTSTRAP_TOKEN", "").strip()
-        if not bootstrap_token or not payload.bootstrap_token or not secrets.compare_digest(
-            payload.bootstrap_token, bootstrap_token
-        ):
-            raise HTTPException(
-                status_code=403,
-                detail="Для первичной настройки администратора нужен одноразовый код с VDS.",
-            )
-        user = WebUser(
-            email=email,
-            display_name=payload.display_name.strip(),
-            password_hash=_password_hash(payload.password),
-            is_admin=True,
-        )
-        db.add(user)
-        db.flush()
-        raw = secrets.token_urlsafe(48)
-        db.add(DeveloperSession(
-            user_id=user.id,
-            token_hash=_token_hash(raw),
-            expires_at=_now() + SESSION_TTL,
-        ))
-        db.commit()
-        db.refresh(user)
-        response.set_cookie(
-            SESSION_COOKIE, raw, max_age=int(SESSION_TTL.total_seconds()),
-            httponly=True, secure=request.url.scheme == "https",
-            samesite="strict", path="/",
-        )
-        return {"user": _public_user(user)}
 
     @app.post("/api/v1/account/login", tags=["accounts"])
     def login_account(
@@ -811,7 +693,10 @@ def register_web_routes(app: FastAPI) -> None:
         user = db.query(WebUser).filter(func.lower(WebUser.email) == email).one_or_none()
         if user is None or not user.is_active or not _verify_password(payload.password, user.password_hash):
             _record_failed_login(db, attempt_key)
-            raise HTTPException(status_code=401, detail="Invalid email or password.")
+            raise HTTPException(status_code=401, detail="Неверный e-mail или пароль.")
+        if user.is_admin:
+            _record_failed_login(db, attempt_key)
+            raise HTTPException(status_code=403, detail="Это аккаунт администратора. Войдите через отдельную страницу администратора.")
         # A successful sign-in clears this client's previous failures for this account.
         db.query(LoginAttempt).filter(
             LoginAttempt.key_hash == attempt_key
@@ -827,6 +712,36 @@ def register_web_routes(app: FastAPI) -> None:
             samesite="strict", path="/",
         )
         return {"user": _public_user(user)}
+
+
+    @app.post("/api/v1/admin/login", tags=["admin authentication"])
+    def login_admin(
+        payload: LoginPayload,
+        request: Request,
+        response: Response,
+        db: Session = Depends(get_db),
+    ) -> dict:
+        email = payload.email.strip().lower()
+        attempt_key = _login_attempt_key(email, request)
+        _enforce_login_limit(db, attempt_key)
+        user = db.query(WebUser).filter(func.lower(WebUser.email) == email).one_or_none()
+        if user is None or not user.is_active or not user.is_admin or not _verify_password(payload.password, user.password_hash):
+            _record_failed_login(db, attempt_key)
+            raise HTTPException(status_code=401, detail="Неверный e-mail или пароль администратора.")
+        db.query(LoginAttempt).filter(LoginAttempt.key_hash == attempt_key).delete(synchronize_session=False)
+        raw = secrets.token_urlsafe(48)
+        db.add(DeveloperSession(
+            user_id=user.id,
+            token_hash=_token_hash(raw),
+            expires_at=_now() + SESSION_TTL,
+        ))
+        db.commit()
+        response.set_cookie(
+            SESSION_COOKIE, raw, max_age=int(SESSION_TTL.total_seconds()),
+            httponly=True, secure=request.url.scheme == "https",
+            samesite="strict", path="/",
+        )
+        return {"user": _public_user(user), "admin": True}
 
     @app.post("/api/v1/account/logout", tags=["accounts"])
     def logout_account(
