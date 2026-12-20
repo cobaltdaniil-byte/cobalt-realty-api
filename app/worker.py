@@ -23,7 +23,7 @@ from app.metrapi_client import (
     MetrapiClient, MetrapiError, item_matches_filters, item_to_listing_payload,
     search_filters, reserve_request_slot, parse_iso_datetime,
 )
-from app.models import ListingPriceHistory, SavedSearch, SourceListing, WebUser
+from app.models import ListingPriceHistory, SavedSearch, SellerEntity, SourceListing, WebUser
 from app.persistence import create_or_update_listing
 from app.schemas import ListingCreateRequest
 from app.secret_store import decrypt_secret
@@ -124,8 +124,10 @@ def _persist_item(db: Session, item: dict) -> bool:
                 continue
             observed_at = point.get("at")
             try:
-                parsed_at = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
+                parsed_at = parse_iso_datetime(observed_at)
                 price_value = float(point["new"])
+                if parsed_at is None:
+                    continue
             except (TypeError, ValueError):
                 continue
             exists = db.query(ListingPriceHistory.id).filter(
@@ -197,12 +199,19 @@ def _notify_matching_users(db: Session, item: dict, event: str, bot: TelegramBot
         filters = search.filters or {}
         if not _has_location(filters) or not item_matches_filters(item, filters):
             continue
+        if filters.get("private_owner_only"):
+            listing = db.query(SourceListing).filter(
+                SourceListing.source == str(item.get("source") or ""),
+                SourceListing.source_listing_id == str(item.get("source_id") or ""),
+            ).one_or_none()
+            seller = db.get(SellerEntity, listing.seller_entity_id) if listing and listing.seller_entity_id else None
+            if seller is None or seller.seller_type != "private_owner" or seller.needs_review:
+                continue
         link = db.get(TelegramLink, search.user_id)
         if not link or not link.enabled:
             continue
         delivery = db.query(TelegramDelivery).filter(
             TelegramDelivery.user_id == search.user_id,
-            TelegramDelivery.saved_search_id == search.id,
             TelegramDelivery.event_seq == str(event_seq),
         ).first()
         if delivery:
