@@ -310,7 +310,10 @@ def _process_telegram_updates(db: Session, bot: TelegramBot | None) -> None:
             token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
             token = db.get(TelegramLinkToken, token_hash)
             target_user = db.get(WebUser, token.user_id) if token else None
-            if token and target_user and target_user.is_active and token.used_at is None and token.expires_at > _utcnow():
+            token_expires_at = token.expires_at if token else None
+            if token_expires_at is not None and token_expires_at.tzinfo is None:
+                token_expires_at = token_expires_at.replace(tzinfo=timezone.utc)
+            if token and target_user and target_user.is_active and token.used_at is None and token_expires_at > _utcnow():
                 existing_chat = db.query(TelegramLink).filter(TelegramLink.chat_id == chat_id).one_or_none()
                 if existing_chat is None or existing_chat.user_id == token.user_id:
                     link = db.get(TelegramLink, token.user_id)
@@ -537,15 +540,14 @@ def tick() -> None:
         except Exception as exc:
             logger.exception("Could not decrypt integration credentials: %s", exc)
             return
-        if not api_key:
-            return
-
         searches = _active_searches(db)
         scoped_searches = [search for search in searches if _has_location(search.filters or {})]
         bot = TelegramBot(telegram_token, proxy) if telegram_token else None
         _process_telegram_updates(db, bot)
         _dispatch_pending_telegram(db, bot)
-        if not scoped_searches:
+        # Telegram linking is independent from Metrapi. A bot can be connected
+        # before the administrator enters the data-source API key.
+        if not api_key or not scoped_searches:
             return
 
         _ensure_search_cursors(db, searches)
