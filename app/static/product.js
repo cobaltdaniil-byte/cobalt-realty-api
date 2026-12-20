@@ -42,8 +42,10 @@
   function isGovSuitable(item) {
     const property = item && item.property ? item.property : {};
     const buildYear = Number(property.year_built);
+    const rooms = Number(property.rooms);
     return item && item.deal_type === "sale" &&
       property.property_type === "apartment" &&
+      Number.isInteger(rooms) && rooms === 1 &&
       Number.isInteger(buildYear) && buildYear > 2000;
   }
 
@@ -64,7 +66,6 @@
     const sellerLabel = seller ? (sellerLabels[sellerType] || "Не определён") : "";
     const photoCount = (item.photos || []).map(safeUrl).filter(Boolean).length;
     const badges = [
-      govSuitable ? '<span class="listing-badge gov-eligibility-badge">Подходит под гос</span>' : "",
       sellerLabel ? '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' +
         esc(sellerLabel) + '</span>' : "",
       photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : "",
@@ -87,7 +88,8 @@
       '<div class="price">' + priceLabel(item) + '</div>' +
       '<div class="title">' + esc(titleOf(item)) + '</div><div class="listing-address">' + esc(address) + '</div>' +
       '<div class="spec">' + (details || "Характеристики уточняются") + '</div>' +
-      '<div class="listing-card-footer"><span>' + (sellerLabel ? esc(sellerLabel) : "") + '</span><span>Смотреть объект ↗</span></div></div></a>';
+      '<div class="listing-card-footer"><span>' + (sellerLabel ? esc(sellerLabel) : "") + '</span><span>Смотреть объект ↗</span></div>' +
+      (govSuitable ? '<div class="gov-eligibility-card-note">Подходит под ГОС</div>' : "") + '</div></a>';
   }
   function locationMap(property) {
     const rawLat = property && property.latitude;
@@ -631,13 +633,13 @@
         photoGallery +
         '<h2 style="margin-top:24px">Описание</h2><p class="description-text">' + esc(item.description || "Описание не указано в источнике.") + '</p>' +
         '</div><div><div class="muted">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") + '</div>' +
-        govSuitabilityHtml +
         '<h1>' + priceLabel(item) + '</h1><h2 class="listing-detail-title">' + esc(titleOf(item)) + '</h2>' +
         '<p class="muted">' + esc([p.city, p.district, p.street, p.house_number].filter(Boolean).join(", ")) + '</p>' +
         detailsHtml + locationHtml + sellerHtml + sourcesHtml + historyHtml +
         (source ? '<p style="margin-top:20px"><a class="btn" target="_blank" rel="noopener noreferrer" href="' + esc(source) + '">Открыть источник</a></p>' : "") +
         '<p class="notice">Контактные данные находятся на исходной площадке. Источник: ' + esc(item.source) + '</p>' +
         '<p class="notice">Информация о продавце отображается по данным классификации; неподтверждённый статус не означает, что продавец является собственником.</p>' +
+        govSuitabilityHtml +
         '</div></div></div></div></section>');
       const mainPhoto = document.getElementById("detailMainPhoto");
       const counter = document.getElementById("photoCounter");
