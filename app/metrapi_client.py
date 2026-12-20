@@ -162,7 +162,7 @@ def search_filters(filters: dict[str, Any]) -> dict[str, Any]:
         ("build_year_min", "build_year_min"), ("build_year_max", "build_year_max"),
         ("land_area_min", "land_area_min"), ("land_area_max", "land_area_max"),
         ("land_status", "land_status"), ("commercial_type", "commercial_type"),
-        ("rent_period", "rent_period"),
+        ("rent_period", "rent_period"), ("seller_type", "seller_type"),
     ):
         value = filters.get(source)
         if value not in (None, ""):
@@ -253,6 +253,14 @@ def item_matches_filters(item: dict[str, Any], filters: dict[str, Any]) -> bool:
         return False
     if translated.get("source") and item.get("source") not in ([translated["source"]] if not isinstance(translated["source"], list) else translated["source"]):
         return False
+    if translated.get("seller_type") and item.get("seller_type") != translated["seller_type"]:
+        return False
+    if translated.get("with_photo") and not (item.get("photos") or []):
+        return False
+    if translated.get("published_days"):
+        observed = parse_iso_datetime(item.get("published_at") or item.get("first_seen"))
+        if observed is None or observed < datetime.now(timezone.utc) - timedelta(days=int(translated["published_days"])):
+            return False
     return True
 
 
@@ -328,8 +336,6 @@ def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
             "legal_entity_name": item.get("seller_company"),
         },
         "attributes": {**extra, "metrapi_group_id": item.get("group_id"), "group_spread_m": item.get("group_spread_m")},
-        "price_unit": item.get("price_unit"),
-        "price_period": item.get("price_period"),
     }
     # Validate in the same schema as manual and partner ingestion.
     try:
