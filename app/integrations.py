@@ -151,8 +151,6 @@ def register_integration_routes(app: FastAPI) -> None:
         db: Session = Depends(get_db),
     ) -> dict:
         value = payload.api_key.strip()
-        if not value.startswith("metrapi_"):
-            raise HTTPException(status_code=422, detail="Ключ должен начинаться с metrapi_.")
         try:
             encrypted = encrypt_secret(value)
         except SecretStoreError as exc:
