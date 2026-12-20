@@ -112,7 +112,12 @@ def _upsert_property(
     existing_listing: SourceListing | None,
 ) -> PropertyObject:
     key = _canonical_property_key(payload)
+    group_id = (payload.attributes.model_dump(exclude_none=True) or {}).get("metrapi_group_id")
     property_obj = db.query(PropertyObject).filter(PropertyObject.canonical_key == key).one_or_none() if key else None
+    if group_id:
+        group_property = db.query(PropertyObject).filter(PropertyObject.metrapi_group_id == str(group_id)).one_or_none()
+        if group_property is not None:
+            property_obj = group_property
     redirected_alias = bool(property_obj is not None and property_obj.merged_into_id is not None)
     if property_obj is not None:
         property_obj = _resolve_property_redirect(db, property_obj)
@@ -130,6 +135,7 @@ def _upsert_property(
     if property_obj is None:
         property_obj = PropertyObject(
             canonical_key=key,
+            metrapi_group_id=str(group_id) if group_id else None,
             property_type=payload.property_type.value,
             country_code=payload.country_code.upper(),
             attributes=payload.attributes.model_dump(exclude_none=True),
@@ -139,6 +145,8 @@ def _upsert_property(
 
     if key and property_obj.canonical_key is None and not redirected_alias:
         property_obj.canonical_key = key
+    if group_id and not property_obj.metrapi_group_id:
+        property_obj.metrapi_group_id = str(group_id)
 
     # Data arriving through a merged alias may conflict with the surviving object.
     # Preserve the survivor's property attributes; source listing metadata still updates.
@@ -397,6 +405,7 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
     if property_obj:
         property_data = {
             "id": property_obj.id,
+            "metrapi_group_id": property_obj.metrapi_group_id,
             "property_type": property_obj.property_type,
             "country_code": property_obj.country_code,
             "region": property_obj.region,
