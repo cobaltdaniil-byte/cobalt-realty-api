@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -124,7 +124,7 @@ def register_integration_routes(app: FastAPI) -> None:
     def admin_page(
         request: Request,
         db: Session = Depends(get_db),
-    ) -> HTMLResponse | RedirectResponse:
+    ) -> Response:
         try:
             user = get_current_user(request, db)
         except HTTPException as exc:
