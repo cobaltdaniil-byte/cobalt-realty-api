@@ -24,8 +24,11 @@ def upgrade() -> None:
         "AND NOT EXISTS (SELECT 1 FROM web_users WHERE is_admin = TRUE)"
     )
     op.add_column("property_objects", sa.Column("metrapi_group_id", sa.String(length=120), nullable=True))
-    op.create_unique_constraint(
-        "uq_property_objects_metrapi_group_id", "property_objects", ["metrapi_group_id"]
+    op.create_index(
+        "property_objects_metrapi_group_uidx",
+        "property_objects",
+        ["metrapi_group_id"],
+        unique=True,
     )
 
     op.create_table(
@@ -138,6 +141,6 @@ def downgrade() -> None:
     op.drop_table("metrapi_feed_scopes")
     op.drop_table("metrapi_search_cursors")
     op.drop_table("integration_settings")
-    op.drop_constraint("uq_property_objects_metrapi_group_id", "property_objects", type_="unique")
+    op.drop_index("property_objects_metrapi_group_uidx", table_name="property_objects")
     op.drop_column("property_objects", "metrapi_group_id")
     op.drop_column("web_users", "is_admin")
