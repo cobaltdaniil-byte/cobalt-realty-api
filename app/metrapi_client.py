@@ -132,6 +132,51 @@ def cities_directory(timeout: float = 15.0) -> list[dict[str, Any]]:
     ]
 
 
+def facets_directory(
+    city_code: str | None = None,
+    locality: str | None = None,
+    deal_type: str | None = None,
+    timeout: float = 15.0,
+) -> dict[str, list[dict[str, Any]]]:
+    """Public city-specific facet directory (districts, metro, microdistricts, land statuses)."""
+    params: dict[str, Any] = {}
+    if city_code:
+        params["city"] = city_code
+    if locality:
+        params["locality"] = locality
+    if deal_type in {"sale", "rent"}:
+        params["deal_type"] = deal_type
+    with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+        response = client.get(BASE_URL + "/v1/facets", params=params, headers={"Accept": "application/json"})
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise MetrapiError("Metrapi вернул неожиданный формат справочника фильтров.")
+
+    def normalize(name: str) -> list[dict[str, Any]]:
+        values = payload.get(name) or []
+        result: list[dict[str, Any]] = []
+        for row in values:
+            if isinstance(row, str):
+                value, count = row, None
+            elif isinstance(row, dict):
+                value = row.get("value") or row.get("name") or row.get("title") or row.get("code")
+                count = row.get("count")
+            else:
+                continue
+            if value:
+                result.append({"value": str(value), "count": count})
+        return result
+
+    return {
+        "districts": normalize("districts"),
+        "metros": normalize("metros"),
+        "microdistricts": normalize("microdistricts"),
+        "land_statuses": normalize("land_statuses"),
+        "mcd": normalize("mcd"),
+    }
+
+
 def search_filters(filters: dict[str, Any]) -> dict[str, Any]:
     """Translate Cobalt saved-search filters to Metrapi's parameter names."""
     result: dict[str, Any] = {}
@@ -156,6 +201,7 @@ def search_filters(filters: dict[str, Any]) -> dict[str, Any]:
         ("min_price", "price_min"), ("max_price", "price_max"),
         ("min_area", "area_min"), ("max_area", "area_max"),
         ("rooms", "rooms"), ("district", "district"),
+        ("metro", "metro"), ("microdistrict", "microdistrict"),
         ("published_days", "published_days"), ("source", "source"),
         ("floor_min", "floor_min"), ("floor_max", "floor_max"),
         ("floors_min", "floors_min"), ("floors_max", "floors_max"),
@@ -254,6 +300,10 @@ def item_matches_filters(item: dict[str, Any], filters: dict[str, Any]) -> bool:
             if not compare(value, translated[bound]):
                 return False
     if translated.get("district") and str(item.get("district") or "").casefold() != str(translated["district"]).casefold():
+        return False
+    if translated.get("metro") and str(item.get("metro") or "").casefold() != str(translated["metro"]).casefold():
+        return False
+    if translated.get("microdistrict") and str(item.get("microdistrict") or "").casefold() != str(translated["microdistrict"]).casefold():
         return False
     if translated.get("source") and item.get("source") not in ([translated["source"]] if not isinstance(translated["source"], list) else translated["source"]):
         return False
