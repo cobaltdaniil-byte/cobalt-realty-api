@@ -320,6 +320,10 @@ def register_integration_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=403, detail="Нельзя отключить аккаунт администратора этим действием.")
         if "is_active" not in payload or not isinstance(payload["is_active"], bool):
             raise HTTPException(status_code=422, detail="Ожидается поле is_active: true или false.")
+        if payload["is_active"] and not user.is_active:
+            active_count = db.query(func.count(WebUser.id)).filter(WebUser.is_active.is_(True)).scalar() or 0
+            if active_count >= 2:
+                raise HTTPException(status_code=409, detail="Уже заняты оба активных аккаунта.")
         user.is_active = payload["is_active"]
         if not user.is_active:
             db.query(DeveloperSession).filter(
