@@ -1731,3 +1731,160 @@ def test_write_api_key_attempts_are_rate_limited_and_success_clears_them(monkeyp
         assert db.query(LoginAttempt).count() == 0
     finally:
         db.close()
+
+
+def test_first_admin_requires_one_time_bootstrap_token(monkeypatch):
+    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "one-time-test-code")
+    payload = {
+        "email": "owner@example.test",
+        "display_name": "Владелец",
+        "password": "secure-owner-password",
+    }
+    rejected = client.post("/api/v1/account/register", json=payload)
+    assert rejected.status_code == 403
+    assert client.post("/api/v1/account/me").status_code == 401
+
+    accepted = client.post(
+        "/api/v1/account/register",
+        json={**payload, "bootstrap_token": "one-time-test-code"},
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["user"]["is_admin"] is True
+
+
+def test_second_account_is_created_only_by_admin_and_can_be_disabled(monkeypatch):
+    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "initial-admin-code")
+    owner = client.post("/api/v1/account/register", json={
+        "email": "owner-two@example.test",
+        "display_name": "Владелец",
+        "password": "secure-owner-password",
+        "bootstrap_token": "initial-admin-code",
+    })
+    assert owner.status_code == 200
+
+    public_signup = client.post("/api/v1/account/register", json={
+        "email": "stranger@example.test",
+        "display_name": "Посторонний",
+        "password": "secure-stranger-password",
+    })
+    assert public_signup.status_code == 403
+
+    created = client.post("/api/v1/admin/users", json={
+        "email": "second-user@example.test",
+        "display_name": "Второй пользователь",
+        "password": "secure-second-password",
+    })
+    assert created.status_code == 200, created.text
+    second_id = created.json()["item"]["id"]
+
+    assert client.post("/api/v1/account/logout").status_code == 200
+    second_login = client.post("/api/v1/account/login", json={
+        "email": "second-user@example.test",
+        "password": "secure-second-password",
+    })
+    assert second_login.status_code == 200
+    assert client.get("/api/v1/account/me").json()["is_admin"] is False
+    assert client.post("/api/v1/account/logout").status_code == 200
+
+    admin_login = client.post("/api/v1/account/login", json={
+        "email": "owner-two@example.test",
+        "password": "secure-owner-password",
+    })
+    assert admin_login.status_code == 200
+    disabled = client.patch(
+        f"/api/v1/admin/users/{second_id}",
+        json={"is_active": False},
+    )
+    assert disabled.status_code == 200
+    assert client.post("/api/v1/account/logout").status_code == 200
+    assert client.post("/api/v1/account/login", json={
+        "email": "second-user@example.test",
+        "password": "secure-second-password",
+    }).status_code == 401
+
+
+def test_admin_metrapi_key_is_encrypted_and_not_returned(monkeypatch):
+    from cryptography.fernet import Fernet
+    from app.integration_models import IntegrationSettings
+    from app.secret_store import decrypt_secret
+
+    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "initial-admin-code")
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    registered = client.post("/api/v1/account/register", json={
+        "email": "secret-owner@example.test",
+        "display_name": "Администратор",
+        "password": "secure-admin-password",
+        "bootstrap_token": "initial-admin-code",
+    })
+    assert registered.status_code == 200
+
+    raw_key = "metrapi_test_private_key"
+    saved = client.put(
+        "/api/v1/admin/integrations/metrapi",
+        json={"api_key": raw_key},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["secret_returned"] is False
+    assert raw_key not in saved.text
+
+    db = TestingSessionLocal()
+    try:
+        config = db.get(IntegrationSettings, 1)
+        assert config is not None
+        assert config.metrapi_key_enc != raw_key
+        assert decrypt_secret(config.metrapi_key_enc) == raw_key
+    finally:
+        db.close()
+
+
+def test_admin_telegram_bot_and_socks5_are_encrypted(monkeypatch):
+    from cryptography.fernet import Fernet
+    from app.integration_models import IntegrationSettings
+    from app.secret_store import decrypt_secret
+
+    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "initial-admin-code")
+    monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
+    registered = client.post("/api/v1/account/register", json={
+        "email": "telegram-owner@example.test",
+        "display_name": "Администратор",
+        "password": "secure-admin-password",
+        "bootstrap_token": "initial-admin-code",
+    })
+    assert registered.status_code == 200
+
+    bot_token = "123456789:telegram-test-token"
+    proxy_password = "private-proxy-password"
+    saved = client.put(
+        "/api/v1/admin/integrations/telegram",
+        json={
+            "bot_token": bot_token,
+            "proxy_host": "proxy.example.test",
+            "proxy_port": 1080,
+            "proxy_username": "proxy-user",
+            "proxy_password": proxy_password,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["credentials_returned"] is False
+    assert bot_token not in saved.text
+    assert proxy_password not in saved.text
+
+    db = TestingSessionLocal()
+    try:
+        config = db.get(IntegrationSettings, 1)
+        assert decrypt_secret(config.telegram_bot_token_enc) == bot_token
+        proxy = decrypt_secret(config.telegram_proxy_enc)
+        assert proxy == "socks5h://proxy-user:private-proxy-password@proxy.example.test:1080"
+    finally:
+        db.close()
+
+
+def test_saved_search_city_code_is_preserved_for_metrapi():
+    from app.metrapi_client import search_filters
+
+    assert client.post("/api/v1/account/register", json={
+        "email": "city-code@example.test",
+        "display_name": "Пользователь",
+        "password": "secure-city-code-password",
+        "bootstrap_token": "not-required-here",
+    }).status_code == 403
