@@ -21,7 +21,7 @@ from app.integration_models import (
 )
 from app.metrapi_client import (
     MetrapiClient, MetrapiError, item_matches_filters, item_to_listing_payload,
-    search_filters, union_search_filters, reserve_request_slot,
+    search_filters, union_search_filters, reserve_request_slot, parse_iso_datetime,
 )
 from app.models import ListingPriceHistory, SavedSearch, SourceListing, WebUser
 from app.persistence import create_or_update_listing
@@ -367,7 +367,7 @@ def _process_delisted(db: Session, client: MetrapiClient) -> bool:
         event_kind = event.get("event")
         if event_kind == "delisted":
             listing.status = "withdrawn"
-            listing.removed_at = event.get("at") or _utcnow()
+            listing.removed_at = parse_iso_datetime(event.get("at")) or _utcnow()
         elif event_kind == "relisted":
             listing.status = "active"
             listing.removed_at = None
