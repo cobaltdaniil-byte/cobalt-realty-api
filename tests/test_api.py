@@ -1883,10 +1883,15 @@ def test_public_registration_and_admin_user_management_are_separate():
     })
     assert registered.status_code == 200, registered.text
     assert registered.json()["user"]["is_admin"] is False
+    registered_id = registered.json()["user"]["id"]
     assert client.post("/api/v1/account/logout").status_code == 200
     assert client.post("/api/v1/admin/login", json={
         "email": "owner-two@example.test", "password": "secure-owner-password",
     }).status_code == 200
+    # The project intentionally caps active accounts at two, so the admin
+    # deactivates the public signup before creating the replacement user.
+    deactivated = client.patch("/api/v1/admin/users/" + registered_id, json={"is_active": False})
+    assert deactivated.status_code == 200, deactivated.text
     created = client.post("/api/v1/admin/users", json={
         "email": "second-user@example.test", "display_name": "Второй пользователь",
         "password": "secure-second-password",
