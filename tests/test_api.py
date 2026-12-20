@@ -757,6 +757,7 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
             "email": "Buyer@example.test",
             "display_name": "Покупатель",
             "password": "secure-test-password",
+            "bootstrap_token": "test-initial-admin-code",
         },
     )
     assert registered.status_code == 200, registered.text
@@ -886,6 +887,7 @@ def test_saved_searches_are_account_scoped_and_persistent():
         "email": "search-owner@example.test",
         "display_name": "Владелец поиска",
         "password": "secure-test-password",
+        "bootstrap_token": "test-initial-admin-code",
     })
     assert first_user.status_code == 200
 
@@ -913,13 +915,18 @@ def test_saved_searches_are_account_scoped_and_persistent():
     assert listed.json()["items"][0]["id"] == search_id
 
     # A different account must not see or delete another user's saved search.
-    assert client.post("/api/v1/account/logout").status_code == 200
-    second_user = client.post("/api/v1/account/register", json={
+    second_user = client.post("/api/v1/admin/users", json={
         "email": "other-user@example.test",
         "display_name": "Другой пользователь",
         "password": "secure-test-password",
     })
     assert second_user.status_code == 200
+    assert client.post("/api/v1/account/logout").status_code == 200
+    second_login = client.post("/api/v1/account/login", json={
+        "email": "other-user@example.test",
+        "password": "secure-test-password",
+    })
+    assert second_login.status_code == 200
     assert client.get("/api/v1/account/saved-searches").json()["items"] == []
     forbidden_delete = client.delete("/api/v1/account/saved-searches/" + search_id)
     assert forbidden_delete.status_code == 404
@@ -946,6 +953,7 @@ def test_saved_search_validation_and_limit_fields():
         "email": "validation@example.test",
         "display_name": "Проверка",
         "password": "secure-test-password",
+        "bootstrap_token": "test-initial-admin-code",
     })
     assert registered.status_code == 200
 
@@ -1016,6 +1024,7 @@ def test_duplicate_registration_and_invalid_password_are_rejected():
         "email": "same@example.test",
         "display_name": "Test User",
         "password": "secure-test-password",
+        "bootstrap_token": "test-initial-admin-code",
     }
     first = client.post("/api/v1/account/register", json=payload)
     assert first.status_code == 200
@@ -1028,6 +1037,7 @@ def test_login_uses_password_hash_and_sets_session_cookie():
         "email": "login@example.test",
         "display_name": "Login User",
         "password": "another-secure-password",
+        "bootstrap_token": "test-initial-admin-code",
     }
     registered = client.post("/api/v1/account/register", json=payload)
     assert registered.status_code == 200
@@ -1057,6 +1067,7 @@ def test_login_limits_repeated_failures_and_returns_retry_after(monkeypatch):
         "email": "throttle@example.test",
         "display_name": "Throttle User",
         "password": "secure-throttle-password",
+        "bootstrap_token": "test-initial-admin-code",
     }
     registered = client.post("/api/v1/account/register", json=payload)
     assert registered.status_code == 200
@@ -1092,6 +1103,7 @@ def test_successful_login_clears_failed_attempt_bucket(monkeypatch):
         "email": "clear-throttle@example.test",
         "display_name": "Clear Throttle",
         "password": "secure-throttle-password",
+        "bootstrap_token": "test-initial-admin-code",
     }
     assert client.post("/api/v1/account/register", json=payload).status_code == 200
     assert client.post("/api/v1/account/logout").status_code == 200
