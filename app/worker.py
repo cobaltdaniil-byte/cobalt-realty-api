@@ -187,6 +187,7 @@ def _format_notification(item: dict, event: str) -> str:
 
 
 def _notify_matching_users(db: Session, item: dict, event: str, bot: TelegramBot | None) -> None:
+    """Create durable per-user deliveries; the outbox dispatcher sends them separately."""
     if bot is None:
         return
     event_seq = item.get("event_seq")
@@ -207,18 +208,65 @@ def _notify_matching_users(db: Session, item: dict, event: str, bot: TelegramBot
         ).first()
         if delivery:
             continue
-        try:
-            bot.send_message(link.chat_id, _format_notification(item, event))
-        except TelegramError:
-            logger.exception("Telegram delivery failed (user_id=%s search_id=%s)", search.user_id, search.id)
-            continue
         db.add(TelegramDelivery(
             user_id=search.user_id,
             saved_search_id=search.id,
             event_seq=str(event_seq),
             event_type=event,
+            message_text=_format_notification(item, event),
+            status="pending",
+            attempts=0,
+            next_attempt_at=_utcnow(),
         ))
         db.commit()
+
+
+def _dispatch_pending_telegram(db: Session, bot: TelegramBot | None, limit: int = 20) -> None:
+    """Send queued messages with bounded exponential retry, without blocking feed ingestion."""
+    if bot is None:
+        return
+    now = _utcnow()
+    pending = (
+        db.query(TelegramDelivery)
+        .filter(
+            TelegramDelivery.status == "pending",
+            TelegramDelivery.next_attempt_at <= now,
+        )
+        .order_by(TelegramDelivery.id.asc())
+        .limit(limit)
+        .all()
+    )
+    for delivery in pending:
+        user = db.get(WebUser, delivery.user_id)
+        link = db.get(TelegramLink, delivery.user_id)
+        if user is None or not user.is_active:
+            delivery.status = "cancelled"
+            db.add(delivery)
+            db.commit()
+            continue
+        if link is None or not link.enabled:
+            # Keep pending; the user may reconnect Telegram later.
+            continue
+        try:
+            bot.send_message(link.chat_id, delivery.message_text)
+            delivery.status = "sent"
+            delivery.sent_at = _utcnow()
+            delivery.last_error = None
+            db.add(delivery)
+            db.commit()
+        except TelegramError as exc:
+            delivery.attempts += 1
+            delivery.last_error = str(exc)[:400]
+            delay = min(3600, 5 * (2 ** min(delivery.attempts, 9)))
+            delivery.next_attempt_at = _utcnow() + timedelta(seconds=delay)
+            if delivery.attempts >= 20:
+                delivery.status = "failed"
+            db.add(delivery)
+            db.commit()
+            logger.warning(
+                "Telegram outbox retry scheduled (delivery=%s attempts=%s delay=%s)",
+                delivery.id, delivery.attempts, delay
+            )
 
 
 def _process_telegram_updates(db: Session, bot: TelegramBot | None) -> None:
@@ -487,14 +535,15 @@ def tick() -> None:
 
         searches = _active_searches(db)
         scoped_searches = [search for search in searches if _has_location(search.filters or {})]
-        _process_telegram_updates(db, TelegramBot(telegram_token, proxy) if telegram_token else None)
+        bot = TelegramBot(telegram_token, proxy) if telegram_token else None
+        _process_telegram_updates(db, bot)
+        _dispatch_pending_telegram(db, bot)
         if not scoped_searches:
             return
 
         _ensure_search_cursors(db, searches)
         _ensure_feed_scopes(db, scoped_searches)
         client = MetrapiClient(api_key)
-        bot = TelegramBot(telegram_token, proxy) if telegram_token else None
         state = _get_or_create_state(db)
 
         # A single worker cycles through all geographic scopes and initial snapshots.
