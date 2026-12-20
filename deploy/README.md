@@ -1,0 +1,113 @@
+# Ubuntu/VDS deployment
+
+These files prepare a self-hosted deployment. They do not deploy anything by themselves and do not touch an existing parser or another application. The installer deliberately does not start services until the database URL has been set.
+
+## Requirements
+
+- Ubuntu 24.04 recommended; Python 3.11+ is required.
+- A dedicated PostgreSQL database and user. The app does not create or alter PostgreSQL roles/databases.
+- A Git checkout of this repository at `/opt/cobalt-realty-api`.
+- Nginx (or another reverse proxy) and a DNS name chosen by the operator.
+
+The VDS application is independent of Render. Do not point it at a temporary/test database. Do not enable the legacy direct-Avito startup hooks.
+
+## Install the service files
+
+Clone the approved feature branch into the expected directory using a GitHub credential that has access to this private repository:
+
+```bash
+sudo mkdir -p /opt
+sudo git clone --branch feature/metrapi-catalog-telegram-2026-12-20 \
+  https://github.com/cobaltdaniil-byte/cobalt-realty-api.git /opt/cobalt-realty-api
+sudo bash /opt/cobalt-realty-api/deploy/bootstrap-ubuntu.sh
+```
+
+The installer installs Python dependencies, creates the dedicated `cobalt-realty` system account, creates a root-only environment file and installs systemd unit files. It does **not** enable or start any service. It preserves an existing `/etc/cobalt-realty-api.env` rather than overwriting secrets.
+
+## Configure PostgreSQL and secrets
+
+Edit the root-only environment file:
+
+```bash
+sudoedit /etc/cobalt-realty-api.env
+```
+
+Replace the placeholder `DATABASE_URL` with the URL for the dedicated database, for example:
+
+```text
+DATABASE_URL=postgresql+psycopg://cobalt_user:URL_ENCODED_PASSWORD@127.0.0.1:5432/cobalt_realty
+```
+
+URL-encode reserved characters in the database username and password. The installer generates `APP_ENCRYPTION_KEY`, `SITE_BOOTSTRAP_TOKEN`, `API_WRITE_KEY` and `API_ADMIN_KEY` once. Do not regenerate them on a later deployment:
+
+- `APP_ENCRYPTION_KEY` must be identical for the API and worker. Losing it makes encrypted Metrapi and Telegram credentials unreadable.
+- `SITE_BOOTSTRAP_TOKEN` is used only when creating the first administrator account. Read it locally from the server and enter it in the first registration form.
+- `API_WRITE_KEY` and `API_ADMIN_KEY` are separate server-side credentials. Keep them out of browser code and GitHub.
+- The Metrapi API key and Telegram Bot token are entered later in the protected `/admin` interface; they are encrypted in PostgreSQL.
+
+Keep the environment file root-owned with mode 0600. The services read it through systemd before dropping privileges.
+
+## Start the API and the single background worker
+
+```bash
+sudo systemctl enable --now cobalt-realty-api.service
+curl -fsS http://127.0.0.1:8010/health/ready
+sudo systemctl enable --now cobalt-realty-worker.service
+sudo systemctl enable --now cobalt-realty-backup.timer
+```
+
+The API applies the Alembic migrations during startup. The worker starts after the API service and shares the same PostgreSQL database and encryption key. Run exactly one worker instance.
+
+Inspect service logs and status:
+
+```bash
+sudo systemctl status cobalt-realty-api cobalt-realty-worker
+sudo journalctl -u cobalt-realty-api -n 100 --no-pager
+sudo journalctl -u cobalt-realty-worker -n 100 --no-pager
+sudo systemctl list-timers cobalt-realty-backup.timer
+```
+
+The API listens only on `127.0.0.1:8010`; publish it through the reverse proxy. Copy `deploy/nginx/cobalt-realty.conf.example` to the Nginx sites directory, replace `realty.example.com` with the chosen hostname, then run `nginx -t` and reload Nginx. Configure TLS for that hostname separately.
+
+## PostgreSQL backup
+
+The systemd timer runs a compressed custom-format `pg_dump` every day at 02:35 UTC. Backups are stored under `/var/backups/cobalt-realty`, with mode 0600 and 14-day local retention by default. Change `BACKUP_RETENTION_DAYS` in the environment file to alter retention. After changing systemd units or the environment file, reload/restart as appropriate.
+
+Check the client version with `pg_dump --version`; use a PostgreSQL client whose major version is the same as or newer than the server. Test a backup before relying on it:
+
+```bash
+sudo systemctl start cobalt-realty-backup.service
+sudo journalctl -u cobalt-realty-backup.service -n 50 --no-pager
+sudo ls -lh /var/backups/cobalt-realty
+```
+
+A restore is destructive to the target database. Restore only into a new/empty database after confirming the destination:
+
+```bash
+pg_restore --no-owner --no-acl --dbname=postgresql://USER:PASS@HOST:5432/EMPTY_DATABASE \
+  /var/backups/cobalt-realty/NAME.dump
+```
+
+The database backup does not include `/etc/cobalt-realty-api.env`. Keep a secure off-server copy of the environment file, especially the persistent encryption key. A backup stored only on the same VDS is not an off-site backup.
+
+## Run the Python and PostgreSQL tests
+
+The GitHub Actions workflow starts a disposable PostgreSQL 16 service and runs the full Python suite, including a test that applies all Alembic migrations through revision `20261220_0009`, exercises the persistence/moderation workflow on PostgreSQL, then drops only its own temporary schema.
+
+For a manual run, use a dedicated disposable test database, never production:
+
+```bash
+TEST_DATABASE_URL='postgresql+psycopg://postgres:postgres@127.0.0.1:5432/cobalt_realty_ci' \
+  /opt/cobalt-realty-api/.venv/bin/pytest -q
+```
+
+The PostgreSQL test creates a uniquely named schema and removes it when finished. The database user therefore needs permission to create and drop schemas. All other API tests use an isolated in-memory SQLite database.
+
+## Safe deployment notes
+
+- The feature branch and draft PR remain separate from `main`; no merge is performed here.
+- The old direct-Avito startup hooks stay disabled (`ENABLE_LEGACY_AVITO_STARTUP_HOOKS=false`).
+- Metrapi requests are coordinated by the database-backed rate gate in the worker.
+- Do not run two workers against the same database.
+- Do not replace `APP_ENCRYPTION_KEY` during code updates or service restarts.
+- Do not reuse the short-lived Render test database for this VDS deployment.
