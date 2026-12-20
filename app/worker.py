@@ -36,6 +36,8 @@ logging.basicConfig(
 logger = logging.getLogger("cobalt-realty-worker")
 REQUEST_INTERVAL_SECONDS = 2.2
 SEED_PAGE_LIMIT = 50
+FEED_PAGE_LIMIT = 50
+DELISTED_PAGE_LIMIT = 50
 TELEGRAM_POLL_INTERVAL_SECONDS = 10.0
 _LAST_TELEGRAM_POLL_MONOTONIC = 0.0
 
@@ -401,7 +403,7 @@ def _poll_one_feed_scope(
     if not scope.cursor:
         # Metrapi's first feed call establishes the live point and intentionally returns
         # an empty page. Older listings are loaded separately by saved-search snapshots.
-        response = _api_get(db, client, "/v1/feed", {**filters, "limit": 100})
+        response = _api_get(db, client, "/v1/feed", {**filters, "limit": FEED_PAGE_LIMIT})
         scope.cursor = str(response.get("next_cursor") or "0")
         scope.last_polled_at = _utcnow()
         scope.last_error = None
@@ -411,7 +413,7 @@ def _poll_one_feed_scope(
         return True
 
     response = _api_get(db, client, "/v1/feed", {
-        **filters, "cursor": scope.cursor, "limit": 100
+        **filters, "cursor": scope.cursor, "limit": FEED_PAGE_LIMIT
     })
     records = response.get("items") or []
     for item in records:
@@ -467,25 +469,15 @@ def _seed_one_search(db: Session, client: MetrapiClient, searches: list[SavedSea
 
 
 
-def _process_delisted(db: Session, client: MetrapiClient) -> bool:
-    """Track removal/relisting events for source listings already present in our local database."""
-    state = _get_or_create_state(db)
-    if not state.delisted_cursor:
-        response = _api_get(db, client, "/v1/feed/delisted", {"limit": 500})
-        state = _get_or_create_state(db)
-        cursor = response.get("next_cursor")
-        state.delisted_cursor = str(cursor) if cursor is not None else "0"
-        db.add(state)
-        db.commit()
-        return True
-    response = _api_get(db, client, "/v1/feed/delisted", {
-        "cursor": state.delisted_cursor, "limit": 500
-    })
-    for event in (response.get("items") or []):
+def _apply_delisted_events(db: Session, events: list[dict]) -> int:
+    updated = 0
+    for event in events:
         if not isinstance(event, dict):
             continue
         source = str(event.get("source") or "")
         source_id = str(event.get("source_id") or "")
+        if not source or not source_id:
+            continue
         listing = db.query(SourceListing).filter(
             SourceListing.source == source,
             SourceListing.source_listing_id == source_id,
@@ -499,14 +491,42 @@ def _process_delisted(db: Session, client: MetrapiClient) -> bool:
         elif event_kind == "relisted":
             listing.status = "active"
             listing.removed_at = None
+        else:
+            continue
         db.add(listing)
+        updated += 1
+    return updated
+
+
+def _process_delisted(db: Session, client: MetrapiClient) -> bool:
+    """Track removal/relisting events for source listings already present in our local database."""
+    state = _get_or_create_state(db)
+    if not state.delisted_cursor:
+        # Process any events returned by the first page before persisting its cursor.
+        response = _api_get(db, client, "/v1/feed/delisted", {"limit": DELISTED_PAGE_LIMIT})
+        state = _get_or_create_state(db)
+        updated = _apply_delisted_events(db, response.get("items") or [])
+        cursor = response.get("next_cursor")
+        state.delisted_cursor = str(cursor) if cursor is not None else "0"
+        state.last_worker_at = _utcnow()
+        db.add(state)
+        db.commit()
+        logger.info("Metrapi delisted initial events=%s updated=%s cursor=%s",
+                    len(response.get("items") or []), updated, state.delisted_cursor)
+        return True
+
+    response = _api_get(db, client, "/v1/feed/delisted", {
+        "cursor": state.delisted_cursor, "limit": DELISTED_PAGE_LIMIT
+    })
+    updated = _apply_delisted_events(db, response.get("items") or [])
     cursor = response.get("next_cursor")
     if cursor is not None:
         state.delisted_cursor = str(cursor)
     state.last_worker_at = _utcnow()
     db.add(state)
     db.commit()
-    logger.info("Metrapi delisted events=%s cursor=%s", len(response.get("items") or []), state.delisted_cursor)
+    logger.info("Metrapi delisted events=%s updated=%s cursor=%s",
+                len(response.get("items") or []), updated, state.delisted_cursor)
     return True
 
 
