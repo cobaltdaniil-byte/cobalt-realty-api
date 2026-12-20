@@ -415,9 +415,9 @@
         ["Год постройки", p.year_built], ["Участок", p.land_area_sotka ? p.land_area_sotka + " сот." : ""],
         ["Улица", [p.street, p.house_number].filter(Boolean).join(", ")],
         ["Кадастровый номер", p.cadastral_number],
-        ["Опубликовано", item.source_published_at ? new Date(item.source_published_at).toLocaleDateString("ru-RU") : null],
-        ["Первое появление по данным Metrapi", item.source_first_seen ? new Date(item.source_first_seen).toLocaleDateString("ru-RU") : null],
-        ["Площадка подтверждала", item.source_last_seen ? new Date(item.source_last_seen).toLocaleDateString("ru-RU") : null]
+        ["Опубликовано на площадке", item.source_published_at ? new Date(item.source_published_at).toLocaleDateString("ru-RU") : null],
+        ["Появилось в ленте Metrapi", item.metrapi_event_at ? new Date(item.metrapi_event_at).toLocaleString("ru-RU") : null],
+        ["Площадка подтверждала", item.source_last_seen ? new Date(item.source_last_seen).toLocaleString("ru-RU") : null]
       ].filter((fact) => fact[1] !== null && fact[1] !== undefined && fact[1] !== "");
       const attributeNames = {
         apartment_type: "Тип квартиры", building_type: "Тип дома", new_build: "Новостройка",
@@ -476,7 +476,7 @@
             const statusName = entry.status === "active" ? "Активно" : entry.status === "withdrawn" ? "Снято" : esc(entry.status || "Статус неизвестен");
             const dates = [
               entry.source_published_at ? "публикация " + new Date(entry.source_published_at).toLocaleDateString("ru-RU") : "",
-              entry.source_first_seen ? "Metrapi " + new Date(entry.source_first_seen).toLocaleDateString("ru-RU") : ""
+              entry.metrapi_event_at ? "лента Metrapi " + new Date(entry.metrapi_event_at).toLocaleDateString("ru-RU") : ""
             ].filter(Boolean).join(" · ");
             return '<div class="history-row"><span><b>' + esc(entry.source || "Источник") + '</b><small class="muted" style="display:block">' + statusName + '</small>' +
               (dates ? '<small class="muted" style="display:block">' + esc(dates) + '</small>' : '') + '</span>' +
