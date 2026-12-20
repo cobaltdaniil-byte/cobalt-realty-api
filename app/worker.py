@@ -396,6 +396,7 @@ def _poll_one_feed_scope(
 ) -> bool:
     scope = (
         db.query(MetrapiFeedScope)
+        .filter(MetrapiFeedScope.last_error.is_(None))
         .order_by(MetrapiFeedScope.last_polled_at.asc().nullsfirst(), MetrapiFeedScope.scope_hash.asc())
         .first()
     )
@@ -406,7 +407,17 @@ def _poll_one_feed_scope(
     if not scope.cursor:
         # Metrapi's first feed call establishes the live point and intentionally returns
         # an empty page. Older listings are loaded separately by saved-search snapshots.
-        response = _api_get(db, client, "/v1/feed", {**filters, "limit": FEED_PAGE_LIMIT})
+        try:
+            response = _api_get(db, client, "/v1/feed", {**filters, "limit": FEED_PAGE_LIMIT})
+        except MetrapiError as exc:
+            if exc.status_code != 400:
+                raise
+            scope.last_error = str(exc)[:500]
+            db.add(scope)
+            db.commit()
+            logger.warning("Metrapi feed scope disabled after invalid filters scope=%s error=%s",
+                           scope.scope_hash[:12], exc)
+            return True
         scope.cursor = str(response.get("next_cursor") or "0")
         scope.last_polled_at = _utcnow()
         scope.last_error = None
@@ -415,9 +426,19 @@ def _poll_one_feed_scope(
         logger.info("Metrapi feed cursor initialized scope=%s", scope.scope_hash[:12])
         return True
 
-    response = _api_get(db, client, "/v1/feed", {
-        **filters, "cursor": scope.cursor, "limit": FEED_PAGE_LIMIT
-    })
+    try:
+        response = _api_get(db, client, "/v1/feed", {
+            **filters, "cursor": scope.cursor, "limit": FEED_PAGE_LIMIT
+        })
+    except MetrapiError as exc:
+        if exc.status_code != 400:
+            raise
+        scope.last_error = str(exc)[:500]
+        db.add(scope)
+        db.commit()
+        logger.warning("Metrapi feed scope disabled after invalid filters scope=%s error=%s",
+                       scope.scope_hash[:12], exc)
+        return True
     records = response.get("items") or []
     for item in records:
         if not isinstance(item, dict):
@@ -451,7 +472,19 @@ def _seed_one_search(db: Session, client: MetrapiClient, searches: list[SavedSea
         params["price_history"] = 1
         if cursor.items_cursor:
             params["cursor"] = cursor.items_cursor
-        response = _api_get(db, client, "/v1/items", params)
+        try:
+            response = _api_get(db, client, "/v1/items", params)
+        except MetrapiError as exc:
+            if exc.status_code != 400:
+                raise
+            cursor.last_error = str(exc)[:500]
+            cursor.seeded = True  # Skip this invalid snapshot until its filters are changed.
+            cursor.last_sync_at = _utcnow()
+            db.add(cursor)
+            db.commit()
+            logger.warning("Metrapi initial search disabled after invalid filters search=%s error=%s",
+                           search.id, exc)
+            return True
         records = response.get("items") or []
         imported = 0
         for item in records:
