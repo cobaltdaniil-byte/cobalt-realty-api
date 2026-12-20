@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import json
 import logging
 import os
 import time
@@ -411,6 +412,18 @@ def tick() -> None:
         if not scope:
             logger.warning("Saved searches do not contain a Metrapi-supported city/locality/region scope.")
             return
+        scope_hash = hashlib.sha256(
+            json.dumps(scope, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        state = _get_or_create_state(db)
+        if state.feed_scope_hash != scope_hash:
+            state.feed_scope_hash = scope_hash
+            state.feed_cursor = None
+            state.next_channel = "feed"
+            state.last_error = None
+            db.add(state)
+            db.commit()
+            logger.info("Metrapi feed scope changed; initializing a new cursor")
         client = MetrapiClient(api_key)
         bot = TelegramBot(telegram_token, proxy) if telegram_token else None
         _process_telegram_updates(db, bot)
