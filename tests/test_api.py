@@ -192,6 +192,16 @@ def test_owner_label_conflicts_with_realtor_phrase():
     assert result.exclude_from_private_only_filter is True
 
 
+@pytest.mark.parametrize("profile", [
+    "Иван Realtor", "Realty Expert", "Best Realt", "ООО Real Estate Agency",
+    "Риэлт недвижимость", "Анна, риэлтор",
+])
+def test_realtor_and_realty_profile_spellings_are_classified(profile):
+    result = classify_seller(SellerClassificationRequest(source="avito", profile_name=profile))
+    assert result.seller_type in {SellerType.AGENT, SellerType.AGENCY}
+    assert result.exclude_from_private_only_filter is True
+
+
 def test_developer_is_not_misclassified_as_agent():
     result = classify_seller(SellerClassificationRequest(
         source="cian", source_seller_label="Застройщик", activity=SellerActivity(unique_properties_30d=120)

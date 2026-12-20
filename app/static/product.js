@@ -46,16 +46,16 @@
     const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
     const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
     const sellerLabels = {
-      private_owner: sellerIsConfirmed ? "Собственник подтверждён" : "Тип продавца уточняется",
-      agent: "Агент",
-      agency: "Агентство",
-      developer: "Застройщик",
-      unknown: "Тип продавца уточняется"
+      private_owner: sellerIsConfirmed ? "Подтверждённый собственник" : "Частный продавец",
+      agent: "Риелтор",
+      agency: "Агентство недвижимости",
+      developer: "Застройщик"
     };
+    const sellerLabel = sellerLabels[sellerType] || "";
     const photoCount = (item.photos || []).map(safeUrl).filter(Boolean).length;
     const badges = [
-      '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' +
-        esc(sellerLabels[sellerType] || sellerLabels.unknown) + '</span>',
+      sellerLabel ? '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' +
+        esc(sellerLabel) + '</span>' : "",
       photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : "",
       Number(item.sources_count || 0) > 1 ? '<span class="listing-badge photo-count-badge">' + Number(item.sources_count) + ' источника</span>' : ""
     ].filter(Boolean).join("");
@@ -64,7 +64,8 @@
     const details = [
       p.area_total_m2 ? p.area_total_m2 + " м²" : "",
       p.rooms ? p.rooms + " комн." : "",
-      p.floor ? p.floor + (p.floors_total ? "/" + p.floors_total : "") + " эт." : ""
+      p.floor ? p.floor + (p.floors_total ? "/" + p.floors_total : "") + " эт." : "",
+      p.year_built ? "Год постройки: " + p.year_built : ""
     ].filter(Boolean).map(esc).join(" · ");
     const sourceLabel = String(item.source || "Источник").toUpperCase();
     return '<a class="card luxury-listing-card" href="/listing/' + encodeURIComponent(item.id) + '">' +
@@ -75,7 +76,7 @@
       '<div class="price">' + priceLabel(item) + '</div>' +
       '<div class="title">' + esc(titleOf(item)) + '</div><div class="listing-address">' + esc(address) + '</div>' +
       '<div class="spec">' + (details || "Характеристики уточняются") + '</div>' +
-      '<div class="listing-card-footer"><span>' + esc(sellerLabels[sellerType] || sellerLabels.unknown) + '</span><span>Смотреть объект ↗</span></div></div></a>';
+      '<div class="listing-card-footer"><span>' + (sellerLabel ? esc(sellerLabel) : "") + '</span><span>Смотреть объект ↗</span></div></div></a>';
   }
   function locationMap(property) {
     const rawLat = property && property.latitude;
@@ -434,16 +435,16 @@
       const seller = item.seller || null;
       const sellerTypeNames = {
         private_owner: "Частный собственник",
-        agent: "Агент",
-        agency: "Агентство",
-        developer: "Застройщик",
-        unknown: "Не определён"
+        agent: "Риелтор",
+        agency: "Агентство недвижимости",
+        developer: "Застройщик"
       };
       const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
       const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
+      const sellerLabel = sellerTypeNames[sellerType] || "";
       const sellerStatus = sellerIsConfirmed
         ? (seller.is_manually_reviewed ? "Проверено модератором" : "Подтверждённый частный собственник")
-        : (seller && seller.needs_review ? "Требуется проверка" : "Тип продавца уточняется");
+        : sellerLabel;
       const sellerName = seller && (seller.legal_entity_name || seller.display_name)
         ? (seller.legal_entity_name || seller.display_name)
         : "Имя не указано в источнике";
@@ -467,7 +468,14 @@
         permitted_use: "Разрешённое использование", land_status: "Статус участка",
         commercial_type: "Назначение коммерции", commercial_types: "Назначение коммерции",
         commercial_purpose: "Тип коммерческого объекта",
-        ceiling_height_m: "Высота потолков, м", price_unit: "Единица цены",
+        ceiling_height: "Высота потолков, м", ceiling_height_m: "Высота потолков, м",
+        description_source: "Источник описания", source_description: "Источник описания",
+        rentable: "Возможность сдачи в аренду", is_rentable: "Возможность сдачи в аренду",
+        chute: "Мусоропровод", has_chute: "Мусоропровод",
+        locality_type: "Тип населённого пункта",
+        update_at: "Дата обновления", updated_at: "Дата обновления",
+        railway: "Железнодорожное сообщение", railway_station: "Железнодорожная станция",
+        price_unit: "Единица цены",
         price_period: "Период цены", price_per_sqm: "Расчётная цена за м²",
         price_per_sqm_period: "Период цены за м²", price_per_sotka: "Цена за сотку",
         src_price_sqm: "Ставка за м² по площадке", src_price_sqm_period: "Период ставки за м²",
@@ -491,10 +499,21 @@
       ]);
       Object.entries(p.attributes || {}).forEach(([key, value]) => {
         if (hiddenAttributeKeys.has(key) || value === null || value === undefined || value === "") return;
-        const rendered = Array.isArray(value) ? value.join(", ") :
+        let rendered = Array.isArray(value) ? value.join(", ") :
           (typeof value === "object" ? "" : String(value));
         if (!rendered) return;
-        facts.push([attributeNames[key] || key.replace(/_/g, " "), rendered]);
+        if (typeof value === "boolean" || ["rentable", "is_rentable", "chute", "has_chute"].includes(key)) {
+          const truthy = value === true || ["true", "1", "yes", "да"].includes(String(value).toLowerCase());
+          const falsy = value === false || ["false", "0", "no", "нет"].includes(String(value).toLowerCase());
+          if (truthy || falsy) rendered = truthy ? "Да" : "Нет";
+        }
+        if (["update_at", "updated_at"].includes(key)) {
+          const timestamp = new Date(value);
+          if (!Number.isNaN(timestamp.getTime())) rendered = timestamp.toLocaleString("ru-RU");
+        }
+        const label = attributeNames[key] ||
+          (/^[\\u0400-\\u04FF0-9\\s-]+$/.test(key) ? key.replace(/_/g, " ") : "Дополнительная характеристика");
+        facts.push([label, rendered]);
       });
       const source = safeUrl(item.source_url);
       const photoGallery = photos.length
@@ -503,10 +522,13 @@
             '<button type="button" class="photo-thumb ' + (index === 0 ? "active" : "") + '" data-photo-index="' + index + '" aria-label="Показать фото ' + (index + 1) + '"><img src="' + esc(photo) + '" alt="" loading="lazy"></button>'
           ).join("") + '</div>' : "") + '</div>'
         : '<div class="detailphoto no-photo">Фотографии не указаны в источнике</div>';
+      const sellerStatusHtml = sellerStatus
+        ? '<span class="seller-pill ' + (sellerIsConfirmed ? "verified" : "pending") + '">' + esc(sellerStatus) + '</span>'
+        : "";
       const sellerHtml = seller
-        ? '<section class="seller-card"><div class="seller-heading"><h3>Продавец</h3><span class="seller-pill ' + (sellerIsConfirmed ? "verified" : "pending") + '">' + esc(sellerStatus) + '</span></div>' +
+        ? '<section class="seller-card"><div class="seller-heading"><h3>Продавец</h3>' + sellerStatusHtml + '</div>' +
           '<div class="seller-name">' + esc(sellerName) + '</div>' +
-          '<div class="seller-meta">Тип: ' + esc(sellerTypeNames[sellerType] || sellerTypeNames.unknown) + '</div>' +
+          (sellerLabel ? '<div class="seller-meta">Тип: ' + esc(sellerLabel) + '</div>' : "") +
           (seller.is_manually_reviewed ? '<div class="seller-meta">Решение проверено модератором</div>' : "") +
           '</section>'
         : '<section class="seller-card"><h3>Продавец</h3><p class="muted">Информация о продавце не указана в источнике.</p></section>';

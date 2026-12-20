@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 import time
+import re
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -347,6 +348,42 @@ def item_matches_filters(item: dict[str, Any], filters: dict[str, Any]) -> bool:
     return True
 
 
+def _metrapi_seller_type(item: dict[str, Any]) -> tuple[str, str | None]:
+    """Normalize Metrapi's source-provided seller role and retain its original label."""
+    raw_values: list[str] = []
+    for key in ("seller_type", "seller_type_name", "seller_type_title", "seller_category", "seller_role"):
+        value = item.get(key)
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("title") or value.get("value") or value.get("code")
+        if value is not None and str(value).strip():
+            raw_values.append(str(value).strip())
+
+    aliases = {
+        "private_owner": "private_owner", "private owner": "private_owner",
+        "private": "private_owner", "owner": "private_owner", "individual": "private_owner",
+        "person": "private_owner", "private person": "private_owner",
+        "собственник": "private_owner", "частник": "private_owner",
+        "частное лицо": "private_owner", "частный продавец": "private_owner",
+        "владелец": "private_owner", "от собственника": "private_owner",
+        "agent": "agent", "realtor": "agent", "realt": "agent",
+        "real estate agent": "agent", "estate agent": "agent",
+        "rieltor": "agent", "риелтор": "agent", "риэлтор": "agent",
+        "агент": "agent", "маклер": "agent",
+        "agency": "agency", "realty": "agency", "realty agency": "agency",
+        "real estate agency": "agency", "real estate company": "agency",
+        "риэлти": "agency", "агентство": "agency", "агентство недвижимости": "agency",
+        "developer": "developer", "builder": "developer",
+        "застройщик": "developer", "девелопер": "developer",
+    }
+    source_label = raw_values[0] if raw_values else None
+    for raw in raw_values:
+        normalized = re.sub(r"\\s+", " ", raw.casefold().replace("ё", "е").replace("_", " ").replace("-", " ")).strip()
+        canonical = aliases.get(normalized)
+        if canonical:
+            return canonical, raw
+    return "unknown", source_label
+
+
 def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
     """Map one Metrapi source publication to Cobalt's normalized ingestion schema."""
     from app.schemas import ListingCreateRequest
@@ -368,9 +405,7 @@ def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
     if price_value <= 0:
         return None
 
-    seller_raw = str(item.get("seller_type") or "").lower()
-    seller_map = {"private": "private_owner", "owner": "private_owner", "agency": "agency", "agent": "agent", "developer": "developer"}
-    seller_type = seller_map.get(seller_raw, "unknown")
+    seller_type, seller_raw = _metrapi_seller_type(item)
     photos = [p for p in (item.get("photos") or []) if isinstance(p, str) and p.startswith(("https://", "http://"))]
     photos = photos[:50]
     published_at = parse_iso_datetime(item.get("published_at"))
@@ -414,7 +449,7 @@ def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
         "seller_type": seller_type,
         "status": "withdrawn" if item.get("delisted_at") else "active",
         "seller": {
-            "source_seller_label": seller_raw or None,
+            "source_seller_label": seller_raw,
             "profile_name": item.get("seller_name"),
             "legal_entity_name": item.get("seller_company"),
         },

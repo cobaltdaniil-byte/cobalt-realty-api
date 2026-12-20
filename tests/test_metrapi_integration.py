@@ -132,6 +132,34 @@ def test_metrapi_maps_houses_land_and_commercial_but_rejects_land_rent():
     assert item_to_listing_payload(sample_metrapi_item(realty_type="land", deal_type="rent")) is None
 
 
+def test_metrapi_seller_type_is_taken_from_source_and_normalized():
+    cases = (
+        ("private", "private_owner"),
+        ("private_owner", "private_owner"),
+        ("частное лицо", "private_owner"),
+        ("realtor", "agent"),
+        ("риэлтор", "agent"),
+        ("agency", "agency"),
+        ("realty", "agency"),
+        ("real estate agency", "agency"),
+        ("developer", "developer"),
+    )
+    for source_value, expected in cases:
+        payload = item_to_listing_payload(sample_metrapi_item(seller_type=source_value))
+        assert payload is not None
+        assert payload["seller_type"] == expected
+        assert payload["seller"]["source_seller_label"] == source_value
+
+
+def test_metrapi_reads_named_seller_type_field_when_code_is_missing():
+    payload = item_to_listing_payload(sample_metrapi_item(
+        seller_type=None, seller_type_name="Частный собственник"
+    ))
+    assert payload is not None
+    assert payload["seller_type"] == "private_owner"
+    assert payload["seller"]["source_seller_label"] == "Частный собственник"
+
+
 def test_secret_store_encrypts_credentials_and_requires_persistent_key(monkeypatch):
     key = Fernet.generate_key().decode("ascii")
     monkeypatch.setenv("APP_ENCRYPTION_KEY", key)
