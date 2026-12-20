@@ -105,18 +105,14 @@ def register_integration_routes(app: FastAPI) -> None:
         return HTMLResponse(_admin_html())
 
     @app.get("/api/v1/metrapi/cities", tags=["Metrapi"])
-    def metrapi_cities(db: Session = Depends(get_db)) -> dict:
+    def metrapi_cities() -> dict:
         global _CITIES_CACHE
         import time
 
-        settings = _settings(db)
-        api_key = _secret(settings.metrapi_key_enc)
-        if not api_key:
-            raise HTTPException(status_code=409, detail="Администратор ещё не сохранил ключ Metrapi.")
         now = time.time()
         if _CITIES_CACHE is None or now - _CITIES_CACHE[0] > 3600:
             try:
-                _CITIES_CACHE = (now, cities_directory(api_key))
+                _CITIES_CACHE = (now, cities_directory())
             except Exception as exc:
                 raise HTTPException(status_code=502, detail="Не удалось загрузить справочник городских зон Metrapi.") from exc
         return {"items": _CITIES_CACHE[1], "updated_at": _CITIES_CACHE[0]}
@@ -126,20 +122,15 @@ def register_integration_routes(app: FastAPI) -> None:
         city_code: str | None = Query(default=None, max_length=120),
         locality: str | None = Query(default=None, max_length=120),
         deal_type: str | None = Query(default=None, pattern="^(sale|rent)$"),
-        db: Session = Depends(get_db),
     ) -> dict:
         import time
 
-        settings = _settings(db)
-        api_key = _secret(settings.metrapi_key_enc)
-        if not api_key:
-            raise HTTPException(status_code=409, detail="Администратор ещё не сохранил ключ Metrapi.")
         key = (city_code, locality, deal_type)
         now = time.time()
         cached = _FACETS_CACHE.get(key)
         if cached is None or now - cached[0] > 1800:
             try:
-                payload = facets_directory(city_code, locality, deal_type, api_key)
+                payload = facets_directory(city_code, locality, deal_type)
             except Exception as exc:
                 raise HTTPException(status_code=502, detail="Не удалось загрузить фильтры Metrapi для выбранной географии.") from exc
             _FACETS_CACHE[key] = (now, payload)
