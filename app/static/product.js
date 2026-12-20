@@ -136,7 +136,9 @@
       '<label class="filter-field">Цена до, ₽<input name="max_price" type="number" min="1" step="1" inputmode="numeric" placeholder="Без максимума"></label>' +
       '</div>' +
       '<details class="advanced-filter-group"><summary>Основные параметры объекта</summary><div class="filter-grid advanced-filter-grid">' +
-      '<label class="filter-field">Район<input name="district" maxlength="120" placeholder="Например, Центр"></label>' +
+      '<label class="filter-field">Район<input name="district" list="districtOptions" maxlength="120" placeholder="Например, Центр"><datalist id="districtOptions"></datalist></label>' +
+      '<label class="filter-field">Метро / МЦД<input name="metro" list="metroOptions" maxlength="120" placeholder="Станция метро"><datalist id="metroOptions"></datalist></label>' +
+      '<label class="filter-field">Микрорайон<input name="microdistrict" list="microdistrictOptions" maxlength="120" placeholder="Микрорайон"><datalist id="microdistrictOptions"></datalist></label>' +
       '<label class="filter-field">Комнаты<select name="rooms"><option value="">Любое количество</option><option value="1">1 комната</option><option value="2">2 комнаты</option><option value="3">3 комнаты</option><option value="4">4 комнаты</option><option value="5">5 и более</option></select></label>' +
       '<label class="filter-field">Площадь от, м²<input name="min_area" type="number" min="1" step="0.1" inputmode="decimal" placeholder="От"></label>' +
       '<label class="filter-field">Площадь до, м²<input name="max_area" type="number" min="1" step="0.1" inputmode="decimal" placeholder="До"></label>' +
@@ -150,7 +152,7 @@
       '<details class="advanced-filter-group"><summary>Участки, коммерция и условия</summary><div class="filter-grid advanced-filter-grid">' +
       '<label class="filter-field">Площадь участка от, соток<input name="land_area_min" type="number" min="0.1" step="0.1"></label>' +
       '<label class="filter-field">Площадь участка до, соток<input name="land_area_max" type="number" min="0.1" step="0.1"></label>' +
-      '<label class="filter-field">Статус земли<select name="land_status"><option value="">Любой</option><option>ИЖС</option><option>СНТ</option><option>ЛПХ</option><option>ДНП</option></select></label>' +
+      '<label class="filter-field">Статус земли<select name="land_status" id="landStatusSelect"><option value="">Любой</option></select></label>' +
       '<label class="filter-field">Назначение коммерции<select name="commercial_type"><option value="">Любое</option><option value="office">Офис</option><option value="retail">Торговля</option><option value="free_purpose">Свободное назначение</option><option value="warehouse">Склад</option><option value="manufacturing">Производство</option><option value="catering">Общепит</option><option value="hotel">Гостиница</option><option value="auto_repair">Автосервис</option><option value="building">Здание</option><option value="land">Коммерческая земля</option></select></label>' +
       '<label class="filter-field">Срок аренды<select name="rent_period"><option value="">Любой</option><option value="long">Долгосрочная</option></select></label>' +
       '</div></details>' +
@@ -174,7 +176,7 @@
     const count = document.getElementById("count");
     const loadMore = document.getElementById("loadMore");
     const searchMessage = document.getElementById("searchMessage");
-    const allowedKeys = ["city", "city_code", "region", "district", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "floor_min", "floor_max", "floors_min", "floors_max", "build_year_min", "build_year_max", "land_area_min", "land_area_max", "published_days", "source", "seller_type", "with_photo", "land_status", "commercial_type", "rent_period", "private_owner_only", "sort_by"];
+    const allowedKeys = ["city", "city_code", "region", "district", "metro", "microdistrict", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "floor_min", "floor_max", "floors_min", "floors_max", "build_year_min", "build_year_max", "land_area_min", "land_area_max", "published_days", "source", "seller_type", "with_photo", "land_status", "commercial_type", "rent_period", "private_owner_only", "sort_by"];
     let activeFilters = {};
     try {
       const cityDirectory = await api("/api/v1/metrapi/cities");
@@ -222,6 +224,53 @@
         form.elements.namedItem("deal_type").value = "sale";
       }
     }
+
+
+    let facetRequestSequence = 0;
+    async function updateMetrapiFacets() {
+      const sequence = ++facetRequestSequence;
+      const params = new URLSearchParams();
+      const cityCode = form.elements.namedItem("city_code").value;
+      const locality = form.elements.namedItem("city").value.trim();
+      const dealType = form.elements.namedItem("deal_type").value;
+      if (cityCode) params.set("city_code", cityCode);
+      if (locality) params.set("locality", locality);
+      if (dealType) params.set("deal_type", dealType);
+      const query = params.toString();
+      const endpoint = "/api/v1/metrapi/facets" + (query ? "?" + query : "");
+      try {
+        const response = await api(endpoint);
+        if (sequence !== facetRequestSequence) return;
+        const facets = response.items || {};
+        function fillDatalist(id, values) {
+          const list = document.getElementById(id);
+          if (!list) return;
+          list.innerHTML = (values || []).map((row) => {
+            const value = typeof row === "string" ? row : row.value;
+            return value ? '<option value="' + esc(value) + '"></option>' : "";
+          }).join("");
+        }
+        fillDatalist("districtOptions", facets.districts);
+        fillDatalist("metroOptions", facets.metros);
+        fillDatalist("microdistrictOptions", facets.microdistricts);
+        const land = document.getElementById("landStatusSelect");
+        if (land) {
+          const previous = land.value;
+          land.innerHTML = '<option value="">Любой</option>' + (facets.land_statuses || []).map((row) => {
+            const value = typeof row === "string" ? row : row.value;
+            return value ? '<option value="' + esc(value) + '">' + esc(value) + '</option>' : "";
+          }).join("");
+          land.value = previous;
+        }
+      } catch (error) {
+        // Facets are convenience suggestions; manual text filters remain available.
+      }
+    }
+
+    ["city_code", "city", "deal_type"].forEach((name) => {
+      const control = form.elements.namedItem(name);
+      if (control) control.addEventListener("change", updateMetrapiFacets);
+    });
 
     function currentUrl(filters) {
       const query = new URLSearchParams(filters);
@@ -319,6 +368,7 @@
 
     const initial = new URLSearchParams(window.location.search);
     fillForm(initial);
+    updateMetrapiFacets();
     const filters = {};
     allowedKeys.forEach((key) => {
       if (initial.has(key)) filters[key] = initial.get(key);
