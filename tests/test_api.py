@@ -39,7 +39,8 @@ client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def reset_database():
+def reset_database(monkeypatch):
+    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "test-initial-admin-code")
     Base.metadata.drop_all(bind=TEST_ENGINE)
     Base.metadata.create_all(bind=TEST_ENGINE)
     yield
