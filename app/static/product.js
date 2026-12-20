@@ -51,7 +51,8 @@
     const badges = [
       '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' +
         esc(sellerLabels[sellerType] || sellerLabels.unknown) + '</span>',
-      photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : ""
+      photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : "",
+      Number(item.sources_count || 0) > 1 ? '<span class="listing-badge photo-count-badge">' + Number(item.sources_count) + ' источника</span>' : ""
     ].filter(Boolean).join("");
     const streetAddress = [p.street, p.house_number].filter(Boolean).join(", ");
     const address = [p.city || p.region, p.district, streetAddress].filter(Boolean).join(", ") || "Местоположение уточняется";
@@ -368,10 +369,21 @@
         new Date(a.observed_at).getTime() - new Date(b.observed_at).getTime()
       );
       const historyHtml = history.length > 1
-        ? '<section class="history-card"><h3>История цены</h3>' + history.slice(-6).map((entry) =>
+        ? '<section class="history-card"><h3>История цены</h3>' + history.slice(-10).map((entry) =>
           '<div class="history-row"><span>' + esc(new Date(entry.observed_at).toLocaleDateString("ru-RU")) + '</span><b>' +
           money(entry.price, entry.currency) + '</b></div>'
         ).join("") + '</section>'
+        : "";
+      const sourceRows = Array.isArray(item.sources) ? item.sources : [];
+      const sourcesHtml = sourceRows.length
+        ? '<section class="history-card"><h3>Публикации на площадках (' + sourceRows.length + ')</h3>' +
+          sourceRows.map((entry) => {
+            const href = safeUrl(entry.source_url);
+            const statusName = entry.status === "active" ? "Активно" : entry.status === "withdrawn" ? "Снято" : esc(entry.status || "Статус неизвестен");
+            return '<div class="history-row"><span><b>' + esc(entry.source || "Источник") + '</b><small class="muted" style="display:block">' + statusName + '</small></span>' +
+              '<span><b>' + money(entry.price, entry.currency) + '</b>' +
+              (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer" style="display:block">Открыть объявление →</a>' : '') + '</span></div>';
+          }).join("") + '</section>'
         : "";
       const detailsHtml = '<div class="detailfacts">' + facts.map((fact) =>
         '<div class="fact"><small>' + esc(fact[0]) + '</small><b>' + esc(fact[1]) + '</b></div>'
