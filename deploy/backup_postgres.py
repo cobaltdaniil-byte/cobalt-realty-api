@@ -60,6 +60,7 @@ def main() -> int:
         "--format=custom",
         "--no-owner",
         "--no-acl",
+        "--no-password",
         "--file",
         str(temporary),
         "--dbname",
