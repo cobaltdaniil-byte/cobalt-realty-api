@@ -47,6 +47,23 @@ def reset_database(monkeypatch):
     yield
 
 
+def seed_account(email, display_name, password, *, is_admin=False, sign_in=True):
+    with TestingSessionLocal() as db:
+        account = models.WebUser(
+            email=email.strip().lower(),
+            display_name=display_name,
+            password_hash=web_module._password_hash(password),
+            is_active=True,
+            is_admin=is_admin,
+        )
+        db.add(account)
+        db.commit()
+    if sign_in:
+        endpoint = "/api/v1/admin/login" if is_admin else "/api/v1/account/login"
+        response = client.post(endpoint, json={"email": email, "password": password})
+        assert response.status_code == 200, response.text
+
+
 def listing_payload(**overrides):
     payload = {
         "property_type": "apartment",
@@ -992,26 +1009,16 @@ def test_public_listing_reads_round_coordinates_on_server(monkeypatch):
         assert listing["property"]["longitude"] != payload["longitude"]
 
 
+
 def test_saved_searches_are_account_scoped_and_persistent():
     assert client.get("/api/v1/account/saved-searches").status_code == 401
-
-    first_user = client.post("/api/v1/account/register", json={
-        "email": "search-owner@example.test",
-        "display_name": "Владелец поиска",
-        "password": "secure-test-password",
-        "bootstrap_token": "test-initial-admin-code",
-    })
-    assert first_user.status_code == 200
+    seed_account("search-owner@example.test", "Владелец поиска", "secure-test-password", is_admin=True)
 
     created = client.post("/api/v1/account/saved-searches", json={
         "name": "Уфа до 12 млн",
         "filters": {
-            "city": "Уфа",
-            "property_type": "apartment",
-            "deal_type": "sale",
-            "max_price": 12000000,
-            "private_owner_only": True,
-            "sort_by": "price_asc",
+            "city": "Уфа", "property_type": "apartment", "deal_type": "sale",
+            "max_price": 12000000, "private_owner_only": True, "sort_by": "price_asc",
         },
     })
     assert created.status_code == 200, created.text
@@ -1026,72 +1033,49 @@ def test_saved_searches_are_account_scoped_and_persistent():
     assert len(listed.json()["items"]) == 1
     assert listed.json()["items"][0]["id"] == search_id
 
-    # A different account must not see or delete another user's saved search.
     second_user = client.post("/api/v1/admin/users", json={
-        "email": "other-user@example.test",
-        "display_name": "Другой пользователь",
+        "email": "other-user@example.test", "display_name": "Другой пользователь",
         "password": "secure-test-password",
     })
     assert second_user.status_code == 200
     assert client.post("/api/v1/account/logout").status_code == 200
     second_login = client.post("/api/v1/account/login", json={
-        "email": "other-user@example.test",
-        "password": "secure-test-password",
+        "email": "other-user@example.test", "password": "secure-test-password",
     })
     assert second_login.status_code == 200
     assert client.get("/api/v1/account/saved-searches").json()["items"] == []
-    forbidden_delete = client.delete("/api/v1/account/saved-searches/" + search_id)
-    assert forbidden_delete.status_code == 404
+    assert client.delete("/api/v1/account/saved-searches/" + search_id).status_code == 404
 
-    deleted_by_other = client.delete("/api/v1/account/saved-searches/" + search_id)
-    assert deleted_by_other.status_code == 404
-
-    # The original owner can still sign in, see and delete the saved search.
     assert client.post("/api/v1/account/logout").status_code == 200
-    owner_login = client.post("/api/v1/account/login", json={
-        "email": "search-owner@example.test",
-        "password": "secure-test-password",
+    owner_login = client.post("/api/v1/admin/login", json={
+        "email": "search-owner@example.test", "password": "secure-test-password",
     })
     assert owner_login.status_code == 200
     owner_list = client.get("/api/v1/account/saved-searches")
     assert [item["id"] for item in owner_list.json()["items"]] == [search_id]
-    deleted_by_owner = client.delete("/api/v1/account/saved-searches/" + search_id)
-    assert deleted_by_owner.status_code == 200
+    assert client.delete("/api/v1/account/saved-searches/" + search_id).status_code == 200
     assert client.get("/api/v1/account/saved-searches").json()["items"] == []
 
 
-def test_saved_search_validation_and_limit_fields():
-    registered = client.post("/api/v1/account/register", json={
-        "email": "validation@example.test",
-        "display_name": "Проверка",
-        "password": "secure-test-password",
-        "bootstrap_token": "test-initial-admin-code",
-    })
-    assert registered.status_code == 200
 
-    missing_geography = client.post("/api/v1/account/saved-searches", json={
+def test_saved_search_validation_and_limit_fields():
+    seed_account("validation@example.test", "Проверка", "secure-test-password")
+    assert client.post("/api/v1/account/saved-searches", json={
         "name": "Поиск без города",
         "filters": {"property_type": "apartment", "deal_type": "sale"},
-    })
-    assert missing_geography.status_code == 422
-
-    inverted_range = client.post("/api/v1/account/saved-searches", json={
+    }).status_code == 422
+    assert client.post("/api/v1/account/saved-searches", json={
         "name": "Неверная цена",
         "filters": {"min_price": 5000000, "max_price": 1000000},
-    })
-    assert inverted_range.status_code == 422
-
-    invalid_area = client.post("/api/v1/account/saved-searches", json={
+    }).status_code == 422
+    assert client.post("/api/v1/account/saved-searches", json={
         "name": "Неверная площадь",
         "filters": {"min_area": 100, "max_area": 40},
-    })
-    assert invalid_area.status_code == 422
-
-    land_rent = client.post("/api/v1/account/saved-searches", json={
+    }).status_code == 422
+    assert client.post("/api/v1/account/saved-searches", json={
         "name": "Аренда земли",
         "filters": {"property_type": "land", "deal_type": "rent"},
-    })
-    assert land_rent.status_code == 422
+    }).status_code == 422
 
 
 def test_catalogue_supports_price_area_room_district_filters_and_sorting(monkeypatch):
@@ -1137,109 +1121,70 @@ def test_catalogue_supports_price_area_room_district_filters_and_sorting(monkeyp
     assert invalid_area.status_code == 422
 
 
+
 def test_duplicate_registration_and_invalid_password_are_rejected():
-    payload = {
-        "email": "same@example.test",
-        "display_name": "Test User",
-        "password": "secure-test-password",
-        "bootstrap_token": "test-initial-admin-code",
-    }
-    first = client.post("/api/v1/account/register", json=payload)
-    assert first.status_code == 200
-    duplicate = client.post("/api/v1/account/register", json=payload)
+    seed_account("same@example.test", "Test User", "secure-test-password", is_admin=True)
+    duplicate = client.post("/api/v1/admin/users", json={
+        "email": "same@example.test", "display_name": "Duplicate",
+        "password": "another-secure-password",
+    })
     assert duplicate.status_code == 409
+    invalid_password = client.post("/api/v1/admin/users", json={
+        "email": "new@example.test", "display_name": "New User", "password": "short",
+    })
+    assert invalid_password.status_code == 422
+    assert client.post("/api/v1/account/register", json={
+        "email": "public@example.test", "display_name": "Public",
+        "password": "secure-public-password",
+    }).status_code == 404
+
 
 
 def test_login_uses_password_hash_and_sets_session_cookie():
-    payload = {
-        "email": "login@example.test",
-        "display_name": "Login User",
-        "password": "another-secure-password",
-        "bootstrap_token": "test-initial-admin-code",
-    }
-    registered = client.post("/api/v1/account/register", json=payload)
-    assert registered.status_code == 200
-    client.post("/api/v1/account/logout")
-
-    wrong = client.post(
-        "/api/v1/account/login",
-        json={"email": payload["email"], "password": "incorrect-password"},
-    )
+    email, password = "login@example.test", "another-secure-password"
+    seed_account(email, "Login User", password, sign_in=False)
+    wrong = client.post("/api/v1/account/login", json={"email": email, "password": "incorrect-password"})
     assert wrong.status_code == 401
-
-    correct = client.post(
-        "/api/v1/account/login",
-        json={"email": payload["email"], "password": payload["password"]},
-    )
+    correct = client.post("/api/v1/account/login", json={"email": email, "password": password})
     assert correct.status_code == 200
+    assert correct.json()["user"]["is_admin"] is False
     assert client.get("/api/v1/account/me").status_code == 200
-
 
 
 
 def test_login_limits_repeated_failures_and_returns_retry_after(monkeypatch):
     from app.models import LoginAttempt
-
     monkeypatch.setattr(web_module, "LOGIN_ATTEMPT_LIMIT", 2)
-    payload = {
-        "email": "throttle@example.test",
-        "display_name": "Throttle User",
-        "password": "secure-throttle-password",
-        "bootstrap_token": "test-initial-admin-code",
-    }
-    registered = client.post("/api/v1/account/register", json=payload)
-    assert registered.status_code == 200
-    assert client.post("/api/v1/account/logout").status_code == 200
-
-    wrong_payload = {"email": payload["email"], "password": "wrong-password"}
+    email, password = "throttle@example.test", "secure-throttle-password"
+    seed_account(email, "Throttle User", password, sign_in=False)
+    wrong_payload = {"email": email, "password": "wrong-password"}
     assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
     assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
-
-    blocked = client.post("/api/v1/account/login", json={
-        "email": payload["email"], "password": payload["password"]
-    })
+    blocked = client.post("/api/v1/account/login", json={"email": email, "password": password})
     assert blocked.status_code == 429
     assert int(blocked.headers["retry-after"]) > 0
     assert "cobalt_session" not in blocked.headers.get("set-cookie", "")
-
-    db = TestingSessionLocal()
-    try:
+    with TestingSessionLocal() as db:
         attempts = db.query(LoginAttempt).all()
         assert len(attempts) == 2
         assert len(attempts[0].key_hash) == 64
-        assert payload["email"] not in attempts[0].key_hash
+        assert email not in attempts[0].key_hash
         assert "testclient" not in attempts[0].key_hash
-    finally:
-        db.close()
+
 
 
 def test_successful_login_clears_failed_attempt_bucket(monkeypatch):
     from app.models import LoginAttempt
-
     monkeypatch.setattr(web_module, "LOGIN_ATTEMPT_LIMIT", 2)
-    payload = {
-        "email": "clear-throttle@example.test",
-        "display_name": "Clear Throttle",
-        "password": "secure-throttle-password",
-        "bootstrap_token": "test-initial-admin-code",
-    }
-    assert client.post("/api/v1/account/register", json=payload).status_code == 200
-    assert client.post("/api/v1/account/logout").status_code == 200
-    wrong_payload = {"email": payload["email"], "password": "wrong-password"}
-
+    email, password = "clear-throttle@example.test", "secure-throttle-password"
+    seed_account(email, "Clear Throttle", password, sign_in=False)
+    wrong_payload = {"email": email, "password": "wrong-password"}
     assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
-    successful = client.post("/api/v1/account/login", json=payload)
-    assert successful.status_code == 200
-
-    db = TestingSessionLocal()
-    try:
+    assert client.post("/api/v1/account/login", json={"email": email, "password": password}).status_code == 200
+    with TestingSessionLocal() as db:
         assert db.query(LoginAttempt).count() == 0
-    finally:
-        db.close()
-
     assert client.post("/api/v1/account/logout").status_code == 200
     assert client.post("/api/v1/account/login", json=wrong_payload).status_code == 401
-
 
 
 def test_property_merge_requires_moderator_and_records_redirect_audit(monkeypatch):
@@ -1864,73 +1809,48 @@ def test_write_api_key_attempts_are_rate_limited_and_success_clears_them(monkeyp
         db.close()
 
 
+
 def test_first_admin_requires_one_time_bootstrap_token(monkeypatch):
     monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "one-time-test-code")
-    payload = {
-        "email": "owner@example.test",
-        "display_name": "Владелец",
+    assert client.get("/admin/register").status_code == 404
+    assert client.post("/api/v1/admin/bootstrap", json={
+        "email": "owner@example.test", "display_name": "Владелец",
         "password": "secure-owner-password",
-    }
-    rejected = client.post("/api/v1/account/register", json=payload)
-    assert rejected.status_code == 403
+    }).status_code == 404
+    assert client.post("/api/v1/account/register", json={
+        "email": "owner@example.test", "display_name": "Владелец",
+        "password": "secure-owner-password", "bootstrap_token": "one-time-test-code",
+    }).status_code == 404
     assert client.get("/api/v1/account/me").status_code == 401
 
-    accepted = client.post(
-        "/api/v1/account/register",
-        json={**payload, "bootstrap_token": "one-time-test-code"},
-    )
-    assert accepted.status_code == 200
-    assert accepted.json()["user"]["is_admin"] is True
 
 
-def test_second_account_is_created_only_by_admin_and_can_be_disabled(monkeypatch):
-    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "initial-admin-code")
-    owner = client.post("/api/v1/account/register", json={
-        "email": "owner-two@example.test",
-        "display_name": "Владелец",
-        "password": "secure-owner-password",
-        "bootstrap_token": "initial-admin-code",
-    })
-    assert owner.status_code == 200
-
-    public_signup = client.post("/api/v1/account/register", json={
-        "email": "stranger@example.test",
-        "display_name": "Посторонний",
+def test_second_account_is_created_only_by_admin_and_can_be_disabled():
+    seed_account("owner-two@example.test", "Владелец", "secure-owner-password", is_admin=True)
+    assert client.post("/api/v1/account/register", json={
+        "email": "stranger@example.test", "display_name": "Посторонний",
         "password": "secure-stranger-password",
-    })
-    assert public_signup.status_code == 403
-
+    }).status_code == 404
     created = client.post("/api/v1/admin/users", json={
-        "email": "second-user@example.test",
-        "display_name": "Второй пользователь",
+        "email": "second-user@example.test", "display_name": "Второй пользователь",
         "password": "secure-second-password",
     })
     assert created.status_code == 200, created.text
     second_id = created.json()["item"]["id"]
-
-    assert client.post("/api/v1/account/logout").status_code == 200
-    second_login = client.post("/api/v1/account/login", json={
-        "email": "second-user@example.test",
-        "password": "secure-second-password",
-    })
-    assert second_login.status_code == 200
-    assert client.get("/api/v1/account/me").json()["is_admin"] is False
-    assert client.post("/api/v1/account/logout").status_code == 200
-
-    admin_login = client.post("/api/v1/account/login", json={
-        "email": "owner-two@example.test",
-        "password": "secure-owner-password",
-    })
-    assert admin_login.status_code == 200
-    disabled = client.patch(
-        f"/api/v1/admin/users/{second_id}",
-        json={"is_active": False},
-    )
-    assert disabled.status_code == 200
     assert client.post("/api/v1/account/logout").status_code == 200
     assert client.post("/api/v1/account/login", json={
-        "email": "second-user@example.test",
-        "password": "secure-second-password",
+        "email": "second-user@example.test", "password": "secure-second-password",
+    }).status_code == 200
+    assert client.get("/api/v1/account/me").json()["is_admin"] is False
+    assert client.get("/api/v1/admin/users").status_code == 403
+    assert client.post("/api/v1/account/logout").status_code == 200
+    assert client.post("/api/v1/admin/login", json={
+        "email": "owner-two@example.test", "password": "secure-owner-password",
+    }).status_code == 200
+    assert client.patch(f"/api/v1/admin/users/{second_id}", json={"is_active": False}).status_code == 200
+    assert client.post("/api/v1/account/logout").status_code == 200
+    assert client.post("/api/v1/account/login", json={
+        "email": "second-user@example.test", "password": "secure-second-password",
     }).status_code == 401
 
 
@@ -1939,15 +1859,8 @@ def test_admin_metrapi_key_is_encrypted_and_not_returned(monkeypatch):
     from app.integration_models import IntegrationSettings
     from app.secret_store import decrypt_secret
 
-    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "initial-admin-code")
     monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
-    registered = client.post("/api/v1/account/register", json={
-        "email": "secret-owner@example.test",
-        "display_name": "Администратор",
-        "password": "secure-admin-password",
-        "bootstrap_token": "initial-admin-code",
-    })
-    assert registered.status_code == 200
+    seed_account("secret-owner@example.test", "Администратор", "secure-admin-password", is_admin=True)
 
     raw_key = "metrapi_test_private_key"
     saved = client.put(
@@ -1973,15 +1886,8 @@ def test_admin_telegram_bot_and_socks5_are_encrypted(monkeypatch):
     from app.integration_models import IntegrationSettings
     from app.secret_store import decrypt_secret
 
-    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "initial-admin-code")
     monkeypatch.setenv("APP_ENCRYPTION_KEY", Fernet.generate_key().decode("ascii"))
-    registered = client.post("/api/v1/account/register", json={
-        "email": "telegram-owner@example.test",
-        "display_name": "Администратор",
-        "password": "secure-admin-password",
-        "bootstrap_token": "initial-admin-code",
-    })
-    assert registered.status_code == 200
+    seed_account("telegram-owner@example.test", "Администратор", "secure-admin-password", is_admin=True)
 
     bot_token = "123456789:telegram-test-token"
     proxy_password = "private-proxy-password"
@@ -2013,14 +1919,7 @@ def test_admin_telegram_bot_and_socks5_are_encrypted(monkeypatch):
 def test_saved_search_city_code_is_preserved_for_metrapi(monkeypatch):
     from app.metrapi_client import search_filters
 
-    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "initial-admin-code")
-    registered = client.post("/api/v1/account/register", json={
-        "email": "city-code@example.test",
-        "display_name": "Пользователь",
-        "password": "secure-city-code-password",
-        "bootstrap_token": "initial-admin-code",
-    })
-    assert registered.status_code == 200
+    seed_account("city-code@example.test", "Пользователь", "secure-city-code-password")
     created = client.post("/api/v1/account/saved-searches", json={
         "name": "Стерлитамак — квартиры",
         "filters": {
