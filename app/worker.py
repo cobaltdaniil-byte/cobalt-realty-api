@@ -23,7 +23,7 @@ from app.metrapi_client import (
     MetrapiClient, MetrapiError, item_matches_filters, item_to_listing_payload,
     search_filters, union_search_filters,
 )
-from app.models import SavedSearch, SourceListing, WebUser
+from app.models import ListingPriceHistory, SavedSearch, SourceListing, WebUser
 from app.persistence import create_or_update_listing
 from app.schemas import ListingCreateRequest
 from app.secret_store import decrypt_secret
@@ -135,7 +135,32 @@ def _persist_item(db: Session, item: dict) -> bool:
         return False
     try:
         request = ListingCreateRequest.model_validate(payload)
-        create_or_update_listing(db, request)
+        listing = create_or_update_listing(db, request)
+        # Metrapi includes a compact price history on list/feed records. Import it once,
+        # without duplicating observations already stored by previous sync runs.
+        for point in (item.get("price_history") or []):
+            if not isinstance(point, dict) or point.get("new") is None:
+                continue
+            observed_at = point.get("at")
+            try:
+                parsed_at = datetime.fromisoformat(str(observed_at).replace("Z", "+00:00"))
+                price_value = float(point["new"])
+            except (TypeError, ValueError):
+                continue
+            exists = db.query(ListingPriceHistory.id).filter(
+                ListingPriceHistory.source_listing_id == listing.id,
+                ListingPriceHistory.observed_at == parsed_at,
+                ListingPriceHistory.price == price_value,
+            ).first()
+            if not exists:
+                db.add(ListingPriceHistory(
+                    source_listing_id=listing.id,
+                    price=price_value,
+                    currency="RUB",
+                    observed_at=parsed_at,
+                    change_kind="metrapi_history",
+                ))
+        db.commit()
         return True
     except Exception:
         db.rollback()
@@ -335,13 +360,47 @@ def _consume_feed(db: Session, client: MetrapiClient, searches: list[SavedSearch
     return True
 
 
-def _process_delisted(db: Session, client: MetrapiClient, scope: dict) -> bool:
-    """The delisted stream is national and does not support city/locality filters.
-
-    It is intentionally not called until a municipality-scoped source is selected. This
-    avoids consuming the user's shared quota on unrelated removals.
-    """
-    return False
+def _process_delisted(db: Session, client: MetrapiClient) -> bool:
+    """Track removal/relisting events for source listings already present in our local database."""
+    state = _get_or_create_state(db)
+    if not state.delisted_cursor:
+        response = _api_get(db, client, "/v1/feed/delisted", {"limit": 500, "deal_type": ["sale", "rent"]})
+        state = _get_or_create_state(db)
+        cursor = response.get("next_cursor")
+        state.delisted_cursor = str(cursor) if cursor is not None else "0"
+        db.add(state)
+        db.commit()
+        return True
+    response = _api_get(db, client, "/v1/feed/delisted", {
+        "cursor": state.delisted_cursor, "limit": 500, "deal_type": ["sale", "rent"]
+    })
+    for event in (response.get("items") or []):
+        if not isinstance(event, dict):
+            continue
+        source = str(event.get("source") or "")
+        source_id = str(event.get("source_id") or "")
+        listing = db.query(SourceListing).filter(
+            SourceListing.source == source,
+            SourceListing.source_listing_id == source_id,
+        ).one_or_none()
+        if listing is None:
+            continue
+        event_kind = event.get("event")
+        if event_kind == "delisted":
+            listing.status = "withdrawn"
+            listing.removed_at = event.get("at") or _utcnow()
+        elif event_kind == "relisted":
+            listing.status = "active"
+            listing.removed_at = None
+        db.add(listing)
+    cursor = response.get("next_cursor")
+    if cursor is not None:
+        state.delisted_cursor = str(cursor)
+    state.last_worker_at = _utcnow()
+    db.add(state)
+    db.commit()
+    logger.info("Metrapi delisted events=%s cursor=%s", len(response.get("items") or []), state.delisted_cursor)
+    return True
 
 
 def tick() -> None:
@@ -374,14 +433,19 @@ def tick() -> None:
         if state.next_channel == "seed":
             did_seed = _seed_one_search(db, client, searches)
             state = _get_or_create_state(db)
-            state.next_channel = "feed"
+            state.next_channel = "delisted"
             db.add(state)
             db.commit()
             if did_seed:
                 return
-        _consume_feed(db, client, searches, scope, bot)
-        state = _get_or_create_state(db)
-        state.next_channel = "seed"
+        if state.next_channel == "delisted":
+            _process_delisted(db, client)
+            state = _get_or_create_state(db)
+            state.next_channel = "feed"
+        else:
+            _consume_feed(db, client, searches, scope, bot)
+            state = _get_or_create_state(db)
+            state.next_channel = "seed"
         state.last_worker_at = _utcnow()
         db.add(state)
         db.commit()
