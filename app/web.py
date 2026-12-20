@@ -258,6 +258,8 @@ class SavedSearchFilters(BaseModel):
     city_code: str | None = Field(default=None, max_length=120)
     region: str | None = Field(default=None, max_length=160)
     district: str | None = Field(default=None, max_length=120)
+    metro: str | None = Field(default=None, max_length=120)
+    microdistrict: str | None = Field(default=None, max_length=120)
     property_type: Literal["apartment", "house", "land", "commercial"] | None = None
     deal_type: Literal["sale", "rent"] | None = None
     min_price: float | None = Field(default=None, gt=0)
@@ -465,6 +467,8 @@ def _apply_filters(
     land_status: str | None = None,
     commercial_type: str | None = None,
     rent_period: str | None = None,
+    metro: str | None = None,
+    microdistrict: str | None = None,
     exclude_unit_prices: bool = False,
 ):
     query = query.join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
@@ -477,6 +481,10 @@ def _apply_filters(
         query = query.filter(PropertyObject.city.ilike("%{}%".format(city.strip())))
     if district:
         query = query.filter(PropertyObject.district.ilike("%{}%".format(district.strip())))
+    if metro:
+        query = query.filter(PropertyObject.attributes["metro"].as_string() == metro)
+    if microdistrict:
+        query = query.filter(PropertyObject.attributes["microdistrict"].as_string() == microdistrict)
     if region:
         query = query.filter(PropertyObject.region.ilike("%{}%".format(region.strip())))
     if min_price is not None:
@@ -1481,6 +1489,8 @@ def register_web_routes(app: FastAPI) -> None:
         deal_type: str | None = None,
         city: str | None = Query(default=None, max_length=120),
         district: str | None = Query(default=None, max_length=120),
+        metro: str | None = Query(default=None, max_length=120),
+        microdistrict: str | None = Query(default=None, max_length=120),
         region: str | None = Query(default=None, max_length=160),
         min_price: float | None = Query(default=None, gt=0),
         max_price: float | None = Query(default=None, gt=0),
@@ -1532,7 +1542,7 @@ def register_web_routes(app: FastAPI) -> None:
             published_days=published_days, source=source, seller_type=seller_type,
             with_photo=with_photo, land_status=land_status,
             commercial_type=commercial_type, rent_period=rent_period,
-            region=region,
+            region=region, metro=metro, microdistrict=microdistrict,
             exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
         )
         if sort_by == "price_asc":
