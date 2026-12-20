@@ -113,13 +113,10 @@ class MetrapiClient:
         return {"ok": True, "sample_count": len(items), "reported_count": payload.get("count")}
 
 
-def cities_directory(api_key: str, timeout: float = 15.0) -> list[dict[str, Any]]:
-    """Load Metrapi crawl zones using the server-side API key."""
+def cities_directory(timeout: float = 15.0) -> list[dict[str, Any]]:
+    """Load Metrapi crawl zones from the documented public reference endpoint."""
     with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
-        response = client.get(
-            BASE_URL + "/v1/cities",
-            headers={"X-Api-Key": api_key.strip(), "Accept": "application/json"},
-        )
+        response = client.get(BASE_URL + "/v1/cities", headers={"Accept": "application/json"})
     response.raise_for_status()
     payload = response.json()
     if isinstance(payload, list):
@@ -139,7 +136,6 @@ def facets_directory(
     city_code: str | None = None,
     locality: str | None = None,
     deal_type: str | None = None,
-    api_key: str,
     timeout: float = 15.0,
 ) -> dict[str, list[dict[str, Any]]]:
     """Public city-specific facet directory (districts, metro, microdistricts, land statuses)."""
@@ -151,10 +147,7 @@ def facets_directory(
     if deal_type in {"sale", "rent"}:
         params["deal_type"] = deal_type
     with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
-        response = client.get(
-            BASE_URL + "/v1/facets", params=params,
-            headers={"X-Api-Key": api_key.strip(), "Accept": "application/json"},
-        )
+        response = client.get(BASE_URL + "/v1/facets", params=params, headers={"Accept": "application/json"})
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict):
