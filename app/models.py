@@ -68,6 +68,7 @@ class PropertyObject(Base):
 
     id: Mapped[object] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     canonical_key: Mapped[str | None] = mapped_column(String(64))
+    metrapi_group_id: Mapped[str | None] = mapped_column(String(120), unique=True)
     merged_into_id: Mapped[object | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("property_objects.id", ondelete="SET NULL")
     )
@@ -250,6 +251,7 @@ class WebUser(Base):
     display_name: Mapped[str] = mapped_column(String(100), nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 
