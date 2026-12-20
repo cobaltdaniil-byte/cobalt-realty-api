@@ -49,6 +49,7 @@
             '<label class="admin-field">Логин прокси (если нужен)<input name="proxy_username" maxlength="200" autocomplete="off"></label>' +
             '<label class="admin-field">Пароль прокси<input name="proxy_password" type="password" maxlength="200" autocomplete="new-password"></label>' +
             '<div class="admin-actions"><button class="btn" type="submit">Сохранить Telegram</button><button class="btn ghost" type="button" id="testTelegram"' + (!data.telegram_bot_configured ? " disabled" : "") + '>Проверить бота и прокси</button>' +
+            (data.telegram_bot_configured ? '<button class="btn text-btn" type="button" id="clearTelegramBot">Отключить бота</button>' : '') +
             (data.telegram_proxy.configured ? '<button class="btn text-btn" type="button" id="clearTelegramProxy">Отключить SOCKS5</button>' : '') + '</div></form>' +
             '<div id="telegramStatus" class="admin-status" aria-live="polite"></div></section>' +
         '</div>' +
@@ -113,6 +114,17 @@
           status("telegramStatus", "Настройки Telegram сохранены. Проверьте соединение кнопкой ниже.", true);
           document.getElementById("testTelegram").disabled = false;
           event.target.reset();
+        } catch (error) { status("telegramStatus", error.message, false); }
+      };
+      const clearBot = document.getElementById("clearTelegramBot");
+      if (clearBot) clearBot.onclick = async () => {
+        if (!window.confirm("Отключить Telegram-бота? Все пользователи должны будут подключить Telegram заново после настройки нового бота.")) return;
+        try {
+          await api("/api/v1/admin/integrations/telegram", {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ clear_bot_token: true })
+          });
+          await load();
         } catch (error) { status("telegramStatus", error.message, false); }
       };
       const clearProxy = document.getElementById("clearTelegramProxy");
