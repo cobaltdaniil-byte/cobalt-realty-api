@@ -51,6 +51,18 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("saved_search_id"),
     )
     op.create_table(
+        "metrapi_feed_scopes",
+        sa.Column("scope_hash", sa.String(length=64), nullable=False),
+        sa.Column("filters", json_type, nullable=False),
+        sa.Column("cursor", sa.Text(), nullable=True),
+        sa.Column("last_polled_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_error", sa.Text(), nullable=True),
+        sa.PrimaryKeyConstraint("scope_hash"),
+    )
+    op.create_index(
+        "metrapi_feed_scopes_poll_idx", "metrapi_feed_scopes", ["last_polled_at"], unique=False
+    )
+    op.create_table(
         "realty_worker_state",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("feed_cursor", sa.Text(), nullable=True),
@@ -115,6 +127,8 @@ def downgrade() -> None:
     op.drop_index("telegram_links_enabled_idx", table_name="telegram_links")
     op.drop_table("telegram_links")
     op.drop_table("realty_worker_state")
+    op.drop_index("metrapi_feed_scopes_poll_idx", table_name="metrapi_feed_scopes")
+    op.drop_table("metrapi_feed_scopes")
     op.drop_table("metrapi_search_cursors")
     op.drop_table("integration_settings")
     op.drop_constraint("uq_property_objects_metrapi_group_id", "property_objects", type_="unique")
