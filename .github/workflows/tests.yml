@@ -17,6 +17,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  runner_probe:
+    name: Hosted runner allocation probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Confirm runner assignment
+        run: |
+          echo "RUNNER_ALLOCATION_OK"
+          python --version
+
   test:
     name: Python, PostgreSQL and browser checks
     runs-on: ubuntu-24.04
