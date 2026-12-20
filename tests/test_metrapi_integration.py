@@ -158,6 +158,15 @@ def test_metrapi_seller_type_is_taken_from_source_and_normalized():
         assert classified.seller_type.value == expected
 
 
+
+def test_metrapi_seller_and_build_status_source_fields_are_preserved_for_display():
+    item = sample_metrapi_item(seller_type="private", build_status="secondary")
+    payload = item_to_listing_payload(item)
+    assert payload is not None
+    assert payload["seller_type"] == "private_owner"
+    assert payload["attributes"]["seller_type"] == "private"
+    assert payload["attributes"]["build_status"] == "secondary"
+
 def test_metrapi_reads_named_seller_type_field_when_code_is_missing():
     payload = item_to_listing_payload(sample_metrapi_item(
         seller_type=None, seller_type_name="Частный собственник"

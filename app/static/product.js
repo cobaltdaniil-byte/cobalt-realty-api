@@ -46,12 +46,13 @@
     const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
     const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
     const sellerLabels = {
-      private_owner: sellerIsConfirmed ? "Подтверждённый собственник" : "Частный продавец",
+      private_owner: "Частник",
       agent: "Риелтор",
-      agency: "Агентство недвижимости",
-      developer: "Застройщик"
+      agency: "Риелтор",
+      developer: "Застройщик",
+      unknown: "Не определён"
     };
-    const sellerLabel = sellerLabels[sellerType] || "";
+    const sellerLabel = seller ? (sellerLabels[sellerType] || "Не определён") : "";
     const photoCount = (item.photos || []).map(safeUrl).filter(Boolean).length;
     const badges = [
       sellerLabel ? '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' +
@@ -434,17 +435,16 @@
       const photos = (item.photos || []).map(safeUrl).filter(Boolean);
       const seller = item.seller || null;
       const sellerTypeNames = {
-        private_owner: "Частный собственник",
+        private_owner: "Частник",
         agent: "Риелтор",
-        agency: "Агентство недвижимости",
-        developer: "Застройщик"
+        agency: "Риелтор",
+        developer: "Застройщик",
+        unknown: "Не определён"
       };
       const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
       const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
-      const sellerLabel = sellerTypeNames[sellerType] || "";
-      const sellerStatus = sellerIsConfirmed
-        ? (seller.is_manually_reviewed ? "Проверено модератором" : "Подтверждённый частный собственник")
-        : sellerLabel;
+      const sellerLabel = seller ? (sellerTypeNames[sellerType] || "Не определён") : "";
+      const sellerStatus = sellerLabel;
       const sellerName = seller && (seller.legal_entity_name || seller.display_name)
         ? (seller.legal_entity_name || seller.display_name)
         : "Имя не указано в источнике";
@@ -483,8 +483,32 @@
         commission: "Комиссия", parking: "Парковка", bathroom: "Санузел",
         balcony: "Балкон", sale_type: "Тип продажи", microdistrict: "Микрорайон",
         metro: "Метро", metro_minutes: "До метро, мин", metro_mode: "Как добраться",
-        condition: "Состояние", house_type: "Тип строения", build_status: "Состояние строительства",
+        condition: "Состояние", house_type: "Тип строения", build_status: "Тип жилья",
         land_area: "Площадь участка", price_per_sqm: "Цена за м²"
+      };
+      const attributeValueNames = {
+        build_status: {
+          new: "Новостройка",
+          secondary: "Вторичное жильё",
+          primary: "Новостройка",
+          resale: "Вторичное жильё"
+        },
+        description_source: {
+          feed: "Поисковая выдача",
+          card: "Карточка объявления"
+        },
+        sale_type: {
+          free: "Свободная продажа",
+          alt: "Альтернатива",
+          none: "Не указано"
+        },
+        metro_mode: {
+          walk: "Пешком",
+          transport: "На транспорте"
+        },
+        rent_period: {
+          long: "Длительная аренда"
+        }
       };
       const hiddenAttributeKeys = new Set([
         "metrapi_group_id", "group_id", "group_spread_m", "source", "source_id",
@@ -500,8 +524,13 @@
       ]);
       Object.entries(p.attributes || {}).forEach(([key, value]) => {
         if (hiddenAttributeKeys.has(key) || value === null || value === undefined || value === "") return;
-        let rendered = Array.isArray(value) ? value.join(", ") :
-          (typeof value === "object" ? "" : String(value));
+        const localizeValue = (entry) => {
+          if (typeof entry !== "string") return String(entry);
+          const normalized = entry.trim().toLowerCase();
+          return (attributeValueNames[key] || {})[normalized] || entry;
+        };
+        let rendered = Array.isArray(value) ? value.map(localizeValue).join(", ") :
+          (typeof value === "object" ? "" : localizeValue(value));
         if (!rendered) return;
         if (typeof value === "boolean" || ["rentable", "is_rentable", "chute", "has_chute"].includes(key)) {
           const truthy = value === true || ["true", "1", "yes", "да"].includes(String(value).toLowerCase());

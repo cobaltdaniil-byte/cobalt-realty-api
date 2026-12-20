@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.classification import classify_seller
+from app.persistence import backfill_seller_types_from_metrapi_attributes
 from app.database import Base, get_db
 from app.main import app
 from app import web as web_module
@@ -532,6 +533,37 @@ def test_alembic_migrations_upgrade_legacy_schema_and_are_idempotent(tmp_path):
 
 
 
+def test_metrapi_saved_seller_type_backfill_restores_private_and_realtor_labels_without_api(monkeypatch):
+    cases = (
+        ("private", "private_owner", "seller-backfill-private"),
+        ("agency", "agency", "seller-backfill-agency"),
+    )
+    for raw_type, expected, seller_id in cases:
+        payload = listing_payload(
+            source_listing_id=seller_id,
+            seller={
+                "source_account_id": seller_id,
+                "profile_name": "Профиль продавца",
+            },
+            attributes={"seller_type": raw_type},
+        )
+        created = create_listing(payload)
+        assert created.status_code == 200, created.text
+        assert created.json()["seller"]["seller_type"] == "unknown"
+
+    with TestingSessionLocal() as db:
+        result = backfill_seller_types_from_metrapi_attributes(db)
+        assert result["updated"] == 2
+        updated = {}
+        for raw_type, expected, seller_id in cases:
+            listing = db.query(models.SourceListing).filter(
+                models.SourceListing.source_listing_id == seller_id
+            ).one()
+            seller = db.get(models.SellerEntity, listing.seller_entity_id)
+            updated[raw_type] = seller.seller_type
+        assert updated == {"private": "private_owner", "agency": "agency"}
+
+
 def test_seller_review_requires_a_separate_admin_key(monkeypatch):
     monkeypatch.delenv("API_ADMIN_KEY", raising=False)
     response = client.get("/api/v1/admin/sellers/review-queue")
@@ -969,6 +1001,20 @@ def test_admin_and_user_authentication_are_separate():
         json={"email": "admin@cobaltinc.example", "password": "secure-admin-password"},
     ).status_code == 403
     assert client.get("/api/v1/admin/integrations/status").status_code == 401
+
+
+def test_listing_browser_uses_russian_seller_and_build_status_labels():
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parents[1] / "app" / "static" / "product.js").read_text(
+        encoding="utf-8"
+    )
+    assert 'private_owner: "Частник"' in script
+    assert 'agent: "Риелтор"' in script
+    assert 'agency: "Риелтор"' in script
+    assert 'build_status: "Тип жилья"' in script
+    assert 'secondary: "Вторичное жильё"' in script
+    assert 'new: "Новостройка"' in script
 
 
 def test_listing_detail_api_exposes_photo_gallery_seller_review_and_price_history(monkeypatch):
