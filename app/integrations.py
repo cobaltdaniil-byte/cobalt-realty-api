@@ -8,7 +8,7 @@ from functools import lru_cache
 from urllib.parse import urlparse
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -19,13 +19,14 @@ from app.integration_models import (
     IntegrationSettings, MetrapiFeedScope, MetrapiSearchCursor, RealtyWorkerState,
     TelegramLink, TelegramLinkToken,
 )
-from app.metrapi_client import MetrapiClient, MetrapiError, cities_directory, reserve_request_slot
+from app.metrapi_client import MetrapiClient, MetrapiError, cities_directory, facets_directory, reserve_request_slot
 from app.models import DeveloperSession, SavedSearch, WebUser
 from app.secret_store import SecretStoreError, decrypt_secret, encrypt_secret
 from app.telegram_client import TelegramBot, TelegramError, build_socks5_url
 from app.web import _password_hash, _token_hash, get_current_user
 
 _CITIES_CACHE: tuple[float, list[dict]] | None = None
+_FACETS_CACHE: dict[tuple[str | None, str | None, str | None], tuple[float, dict]] = {}
 
 
 class MetrapiKeyPayload(BaseModel):
@@ -115,6 +116,25 @@ def register_integration_routes(app: FastAPI) -> None:
             except Exception as exc:
                 raise HTTPException(status_code=502, detail="Не удалось загрузить справочник городов Metrapi.") from exc
         return {"items": _CITIES_CACHE[1], "updated_at": _CITIES_CACHE[0]}
+
+    @app.get("/api/v1/metrapi/facets", tags=["Metrapi"])
+    def metrapi_facets(
+        city_code: str | None = Query(default=None, max_length=120),
+        locality: str | None = Query(default=None, max_length=120),
+        deal_type: str | None = Query(default=None, pattern="^(sale|rent)$"),
+    ) -> dict:
+        import time
+
+        key = (city_code, locality, deal_type)
+        now = time.time()
+        cached = _FACETS_CACHE.get(key)
+        if cached is None or now - cached[0] > 1800:
+            try:
+                payload = facets_directory(city_code, locality, deal_type)
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail="Не удалось загрузить фильтры Metrapi для выбранной географии.") from exc
+            _FACETS_CACHE[key] = (now, payload)
+        return {"items": _FACETS_CACHE[key][1], "updated_at": _FACETS_CACHE[key][0]}
 
     @app.get("/api/v1/admin/integrations/status", tags=["admin integrations"])
     def integration_status(
