@@ -66,13 +66,16 @@
       p.rooms ? p.rooms + " комн." : "",
       p.floor ? p.floor + (p.floors_total ? "/" + p.floors_total : "") + " эт." : ""
     ].filter(Boolean).map(esc).join(" · ");
-    return '<a class="card" href="/listing/' + encodeURIComponent(item.id) + '">' +
-      '<div class="cover">' + (image ? '<img loading="lazy" src="' + esc(image) + '" alt="">' : "") +
-      (badges ? '<div class="card-badges">' + badges + '</div>' : "") + '</div>' +
-      '<div class="body"><div class="price">' + priceLabel(item) + '</div>' +
-      '<div class="title">' + esc(titleOf(item)) + '</div><div class="muted">' + esc(address) + '</div>' +
-      '<div class="spec">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") +
-      (details ? " · " + details : "") + '</div></div></a>';
+    const sourceLabel = String(item.source || "Источник").toUpperCase();
+    return '<a class="card luxury-listing-card" href="/listing/' + encodeURIComponent(item.id) + '">' +
+      '<div class="cover">' + (image ? '<img loading="lazy" src="' + esc(image) + '" alt="">' : '<div class="cover-placeholder">COBALT · REALTY</div>') +
+      (badges ? '<div class="card-badges">' + badges + '</div>' : "") +
+      '<span class="cover-arrow" aria-hidden="true">↗</span></div>' +
+      '<div class="body"><div class="listing-overline"><span>' + (item.deal_type === "rent" ? "АРЕНДА" : "ПРОДАЖА") + '</span><span>' + esc(sourceLabel) + '</span></div>' +
+      '<div class="price">' + priceLabel(item) + '</div>' +
+      '<div class="title">' + esc(titleOf(item)) + '</div><div class="listing-address">' + esc(address) + '</div>' +
+      '<div class="spec">' + (details || "Характеристики уточняются") + '</div>' +
+      '<div class="listing-card-footer"><span>' + esc(sellerLabels[sellerType] || sellerLabels.unknown) + '</span><span>Смотреть объект ↗</span></div></div></a>';
   }
   function locationMap(property) {
     const rawLat = property && property.latitude;
@@ -122,8 +125,16 @@
   function shell(content) { root.innerHTML = content; }
   async function catalog() {
     shell(
-      '<section class="hero"><div class="wrap"><h1>Недвижимость.<br>Данные без границ.</h1>' +
-      '<p>Единый каталог из Metrapi: квартиры, дома, участки и коммерческая недвижимость. Сохраните поиск, чтобы включить автоматическую ленту.</p>' +
+      '<section class="hero hero-luxury"><div class="wrap">' +
+      '<div class="hero-top"><div class="hero-copy"><div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span> COBALT REALTY · INTELLIGENT PROPERTY</div>' +
+      '<h1>Недвижимость,<br><em>выбранная точно.</em></h1>' +
+      '<p>Единое пространство поиска квартир, домов, земельных участков и коммерческих объектов. Сравнивайте публикации, собирайте персональные ленты и первыми узнавайте о новых предложениях.</p>' +
+      '<div class="hero-points"><span>Единый каталог источников</span><span>История цены и объекта</span><span>Персональные уведомления</span></div></div>' +
+      '<div class="hero-visual" aria-hidden="true"><div class="hero-orbit hero-orbit-a"></div><div class="hero-orbit hero-orbit-b"></div>' +
+      '<div class="hero-visual-card"><div class="hero-visual-top"><span>PROPERTY INTELLIGENCE</span><span class="hero-live"><i></i> LIVE</span></div>' +
+      '<div class="hero-visual-line"></div><div class="hero-visual-metric">01 <span>Объекты · Источники · Возможности</span></div>' +
+      '<div class="hero-visual-bottom"><span>COBALT</span><span>REALTY COLLECTION</span></div></div></div></div>' +
+      '<p class="hero-search-label">Найдите объект. Настройте свою ленту.</p>' +
       '<form class="filter-box" id="searchForm">' +
       '<div class="filter-grid">' +
       '<label class="filter-field">Зона сбора Metrapi<select name="city_code" id="cityCodeSelect"><option value="">Все зоны</option></select></label>' +
@@ -284,12 +295,41 @@
       searchMessage.classList.toggle("notice", !isError);
     }
 
+    function askForSearchName() {
+      return new Promise((resolve) => {
+        const overlay = document.createElement("div");
+        overlay.className = "luxury-modal-backdrop";
+        overlay.innerHTML = '<div class="luxury-modal" role="dialog" aria-modal="true" aria-labelledby="saveFeedTitle">' +
+          '<div class="auth-kicker">YOUR PROPERTY WATCHLIST</div><h2 id="saveFeedTitle">Сохранить персональную ленту</h2>' +
+          '<p>Мы будем отслеживать новые объявления по этим параметрам и присылать подходящие объекты в Telegram.</p>' +
+          '<form id="saveFeedForm"><label>Название ленты<input name="name" maxlength="80" minlength="2" required placeholder="Например, Дома в Уфе до 15 млн"></label>' +
+          '<div class="luxury-modal-actions"><button type="button" class="btn ghost" id="cancelSaveFeed">Отмена</button><button type="submit" class="btn">Сохранить ленту</button></div></form></div>';
+        document.body.appendChild(overlay);
+        const input = overlay.querySelector('input[name="name"]');
+        const finish = (value) => { overlay.remove(); resolve(value); };
+        overlay.querySelector("#cancelSaveFeed").onclick = () => finish(null);
+        overlay.addEventListener("click", (event) => { if (event.target === overlay) finish(null); });
+        overlay.querySelector("#saveFeedForm").onsubmit = (event) => {
+          event.preventDefault();
+          finish(input.value.trim());
+        };
+        input.focus();
+      });
+    }
+
+
     async function load(filters, append) {
       activeFilters = Object.assign({}, filters || {});
       const query = new URLSearchParams(activeFilters);
       query.set("limit", String(pageSize));
       query.set("offset", String(append ? loaded : 0));
       const data = await api("/web/listings?" + query.toString());
+      if (data.metrapi && data.metrapi.status) {
+        const status = data.metrapi;
+        if (status.status === "loaded") showSearchMessage(status.message || "Загрузка из Metrapi завершена.", false);
+        else if (status.status === "error") showSearchMessage(status.message || "Не удалось загрузить объявления из Metrapi.", true);
+        else if (status.status === "not_configured") showSearchMessage(status.message, true);
+      }
       total = data.total;
       const html = data.items.map(card).join("");
       if (append) cards.insertAdjacentHTML("beforeend", html);
@@ -327,7 +367,7 @@
 
     document.getElementById("saveSearch").addEventListener("click", async () => {
       activeFilters = readForm();
-      const name = window.prompt("Как назвать этот поиск?");
+      const name = await askForSearchName();
       if (name === null) return;
       if (name.trim().length < 2) {
         showSearchMessage("Название должно содержать хотя бы два символа.", true);
@@ -343,11 +383,11 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: name.trim(), filters: activeFilters })
         });
-        showSearchMessage("Поиск сохранён в личном кабинете.");
+        showSearchMessage("Лента сохранена. Начальная загрузка объявлений запущена; новые объекты будут отслеживаться автоматически. Подключить Telegram можно в личном кабинете.", false);
       } catch (error) {
         if (error.status === 401) {
           const returnUrl = currentUrl(activeFilters);
-          searchMessage.innerHTML = 'Чтобы сохранить поиск, <a href="/login?next=' + encodeURIComponent(returnUrl) + '">войдите в аккаунт</a>. После входа вы вернётесь к этому запросу.';
+          searchMessage.innerHTML = 'Чтобы сохранить ленту, <a href="/register?next=' + encodeURIComponent(returnUrl) + '">создайте аккаунт</a> или <a href="/login?next=' + encodeURIComponent(returnUrl) + '">войдите</a>. Фильтры сохранятся.';
           searchMessage.classList.remove("hidden");
           searchMessage.classList.add("notice");
         } else {
@@ -534,7 +574,7 @@
       : "Личный кабинет пользователя: сохранённые поиски, объявления и уведомления.";
     const switchLink = isAdmin
       ? '<a href="/login">Войти как пользователь</a>'
-      : '<a href="/admin/login">Вход администратора</a>';
+      : '<a href="/register">Создать аккаунт</a>';
     shell('<section class="page"><div class="wrap"><div class="panel"><h1>' + title +
       '</h1><p class="muted">' + intro + '</p><form id="authForm">' +
       '<div class="field"><label>Email</label><input name="email" type="email" autocomplete="username" required></div>' +
@@ -542,7 +582,7 @@
       '<div id="formError" class="error hidden"></div><button class="btn" type="submit">' +
       (isAdmin ? "Войти в админ-панель" : "Войти в личный кабинет") +
       '</button></form><p class="notice">' + switchLink +
-      '</p><p class="muted">Новые пользовательские аккаунты создаёт администратор.</p></div></div></section>');
+      '</p><p class="muted">' + (isAdmin ? "Доступ к закрытой панели." : "Новый аккаунт открывает личные ленты, сохранённый поиск и уведомления.") + '</p></div></div></section>');
     document.getElementById("authForm").onsubmit = async (event) => {
       event.preventDefault();
       const payload = Object.fromEntries(new FormData(event.target).entries());
@@ -550,8 +590,52 @@
         await api(isAdmin ? "/api/v1/admin/login" : "/api/v1/account/login", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
         });
-        window.location.href = isAdmin ? "/admin" : "/dashboard";
+        const requested = new URLSearchParams(window.location.search).get("next") || "";
+        const safeNext = requested.startsWith("/") && !requested.startsWith("//") && !requested.startsWith("/admin")
+          ? requested : (isAdmin ? "/admin" : "/dashboard");
+        window.location.href = safeNext;
       } catch (error) { showError(error); }
+    };
+  }
+
+  function renderRegister() {
+    shell('<section class="page auth-page"><div class="wrap"><div class="panel auth-panel"><div class="auth-kicker">COBALT REALTY · PRIVATE ACCESS</div>' +
+      '<h1>Создайте аккаунт</h1><p class="muted">Сохраняйте персональные ленты недвижимости и получайте новые подходящие объявления в Telegram.</p>' +
+      '<form id="registerForm"><div class="field"><label>Ваше имя</label><input name="display_name" autocomplete="name" minlength="2" maxlength="100" required placeholder="Как к вам обращаться"></div>' +
+      '<div class="field"><label>E-mail</label><input name="email" type="email" autocomplete="email" maxlength="320" required placeholder="name@example.com"></div>' +
+      '<div class="field"><label>Пароль</label><input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="200" required placeholder="Не менее 10 символов"></div>' +
+      '<div class="field"><label>Повторите пароль</label><input name="password_confirm" type="password" autocomplete="new-password" minlength="10" maxlength="200" required placeholder="Повторите пароль"></div>' +
+      '<div id="formError" class="error hidden" role="alert"></div><button class="btn auth-submit" type="submit">Создать личный аккаунт</button></form>' +
+      '<p class="notice">Уже есть аккаунт? <a href="/login">Войти</a></p></div></div></section>');
+    document.getElementById("registerForm").onsubmit = async (event) => {
+      event.preventDefault();
+      const formData = new FormData(event.target);
+      const password = String(formData.get("password") || "");
+      if (password !== String(formData.get("password_confirm") || "")) {
+        showError(new Error("Пароли не совпадают."));
+        return;
+      }
+      const payload = {
+        display_name: formData.get("display_name"),
+        email: formData.get("email"),
+        password,
+      };
+      const submit = event.target.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        await api("/api/v1/account/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const requested = new URLSearchParams(window.location.search).get("next") || "";
+        const safeNext = requested.startsWith("/") && !requested.startsWith("//") && !requested.startsWith("/admin")
+          ? requested : "/dashboard";
+        window.location.href = safeNext;
+      } catch (error) {
+        showError(error);
+        submit.disabled = false;
+      }
     };
   }
   async function dashboard() {
@@ -1058,18 +1142,26 @@
   }
 
   async function nav() {
+    const link = document.getElementById("auth");
+    const registerLink = document.getElementById("registerNav");
     try {
       const me = await api("/api/v1/account/me");
-      const link = document.getElementById("auth");
-      if (link) {
-        link.textContent = me.is_admin ? "Администрирование" : "Мой кабинет";
-        link.href = me.is_admin ? "/admin" : "/dashboard";
+      if (link && me.is_admin) {
+        link.style.display = "none";
+        if (registerLink) registerLink.style.display = "none";
+      } else if (link) {
+        link.textContent = "Мой кабинет";
+        link.href = "/dashboard";
+        if (registerLink) registerLink.style.display = "none";
       }
-    } catch (error) {}
+    } catch (error) {
+      // Visitors see only ordinary account sign-in and registration.
+    }
   }
   nav();
   if (path === "/admin/login") renderAuth(true);
   else if (path === "/login") renderAuth(false);
+  else if (path === "/register") renderRegister();
   else if (path === "/dashboard") dashboard();
   else if (path === "/moderation") moderation();
   else if (path === "/moderation/properties") propertyModeration();
