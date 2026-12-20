@@ -757,6 +757,10 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert "Показать ещё" in browser_bundle.text
     assert "Сохранённые поиски" in browser_bundle.text
     assert "detailMainPhoto" in browser_bundle.text
+    luxury_css = client.get("/static/luxury.css?v=1")
+    assert luxury_css.status_code == 200
+    assert "floatLuxury" in luxury_css.text
+    assert "prefers-reduced-motion" in luxury_css.text
     assert "seller-card" in browser_bundle.text
     assert "История цены" in browser_bundle.text
     assert "Собственник подтверждён" in browser_bundle.text
@@ -1170,8 +1174,7 @@ def test_public_catalog_ui_has_registration_but_no_admin_login_link():
     assert 'href="/admin/login">Вход администратора' not in bundle.text
 
 
-def test_geographic_empty_catalog_search_attempts_a_bounded_metrapi_fill(monkeypatch):
-    seed_account("preview-admin@example.test", "Администратор", "secure-preview-password", is_admin=True)
+def test_empty_homepage_catalog_attempts_a_bounded_metrapi_fill(monkeypatch):
     calls = []
 
     def fake_preview(db, filters, limit):
@@ -1179,12 +1182,10 @@ def test_geographic_empty_catalog_search_attempts_a_bounded_metrapi_fill(monkeyp
         return {"status": "loaded", "imported": 0, "reported_count": 0, "message": "Metrapi подключён."}
 
     monkeypatch.setattr(web_module, "_load_metrapi_preview", fake_preview)
-    response = client.get("/web/listings", params={
-        "city": "Стерлитамак", "property_type": "apartment", "deal_type": "sale",
-    })
+    response = client.get("/web/listings")
     assert response.status_code == 200, response.text
     assert response.json()["metrapi"]["status"] == "loaded"
-    assert calls and calls[0][0]["city"] == "Стерлитамак"
+    assert calls and calls[0][0]["city"] is None
     assert calls[0][1] == 30
 
 
