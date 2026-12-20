@@ -17,11 +17,11 @@ VERSION = "seller-rules-0.1.3"
 _LABELS: dict[SellerType, tuple[str, ...]] = {
     SellerType.AGENCY: (
         "агентство недвижимости", "агентство", "компания недвижимости",
-        "real estate agency", "realty agency", "realty company", "риэлти",
+        "agency", "real estate agency", "realty agency", "realty company", "риэлти",
     ),
     SellerType.DEVELOPER: ("застройщик", "от застройщика", "девелопер", "developer", "builder"),
     SellerType.AGENT: (
-        "агент", "риелтор", "риэлтор", "realtor", "realt", "rieltor", "realty",
+        "агент", "agent", "риелтор", "риэлтор", "realtor", "realt", "rieltor", "realty",
         "real estate agent", "представитель агентства", "частный маклер",
     ),
     SellerType.PRIVATE_OWNER: (
