@@ -1935,3 +1935,42 @@ def test_saved_search_city_code_is_preserved_for_metrapi(monkeypatch):
     translated = search_filters(filters)
     assert translated["city"] == "bashkortostan"
     assert translated["locality"] == "Стерлитамак"
+
+
+
+def test_admin_dashboard_reports_real_database_metrics_and_luxury_shell(monkeypatch):
+    seed_account(
+        "dashboard-admin@example.test",
+        "Главный администратор",
+        "secure-dashboard-password",
+        is_admin=True,
+    )
+    created = create_listing(listing_payload(
+        source_listing_id="dashboard-metric-001",
+        source="avito",
+        city="Уфа",
+        property_type="apartment",
+        area_total_m2=42,
+        price=7500000,
+    ))
+    assert created.status_code == 200, created.text
+
+    page = client.get("/admin")
+    assert page.status_code == 200
+    assert "COBALT" in page.text
+    assert "CONTROL ROOM" in page.text
+    assert "logout-action" in page.text
+    assert "/static/admin.js?v=3" in page.text
+    assert client.get("/static/admin.js?v=3").status_code == 200
+
+    status = client.get("/api/v1/admin/integrations/status")
+    assert status.status_code == 200, status.text
+    overview = status.json()["overview"]
+    assert overview["total_listings"] == 1
+    assert overview["new_listings_today"] == 1
+    assert overview["total_properties"] == 1
+    assert overview["total_users"] == 1
+    assert overview["active_users"] == 1
+    assert overview["property_types"][0]["type"] == "apartment"
+    assert overview["source_breakdown"][0] == {"source": "avito", "count": 1}
+    assert overview["recent_listings"][0]["source"] == "avito"
