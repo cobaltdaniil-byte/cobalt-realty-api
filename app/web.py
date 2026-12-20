@@ -264,6 +264,21 @@ class SavedSearchFilters(BaseModel):
     min_area: float | None = Field(default=None, gt=0)
     max_area: float | None = Field(default=None, gt=0)
     rooms: int | None = Field(default=None, ge=1, le=50)
+    floor_min: int | None = Field(default=None, ge=0, le=300)
+    floor_max: int | None = Field(default=None, ge=0, le=300)
+    floors_min: int | None = Field(default=None, ge=1, le=300)
+    floors_max: int | None = Field(default=None, ge=1, le=300)
+    build_year_min: int | None = Field(default=None, ge=1600, le=2100)
+    build_year_max: int | None = Field(default=None, ge=1600, le=2100)
+    land_area_min: float | None = Field(default=None, gt=0)
+    land_area_max: float | None = Field(default=None, gt=0)
+    published_days: int | None = Field(default=None, ge=1, le=3650)
+    source: str | None = Field(default=None, max_length=40)
+    seller_type: Literal["private", "agency", "developer"] | None = None
+    with_photo: bool = False
+    land_status: str | None = Field(default=None, max_length=80)
+    commercial_type: str | None = Field(default=None, max_length=80)
+    rent_period: Literal["long"] | None = None
     private_owner_only: bool = False
     sort_by: Literal["recent", "price_asc", "price_desc"] = "recent"
 
@@ -273,6 +288,14 @@ class SavedSearchFilters(BaseModel):
             raise ValueError("Minimum price cannot exceed maximum price.")
         if self.min_area is not None and self.max_area is not None and self.min_area > self.max_area:
             raise ValueError("Minimum area cannot exceed maximum area.")
+        for lower, upper, label in (
+            (self.floor_min, self.floor_max, "floor"),
+            (self.floors_min, self.floors_max, "floors"),
+            (self.build_year_min, self.build_year_max, "build year"),
+            (self.land_area_min, self.land_area_max, "land area"),
+        ):
+            if lower is not None and upper is not None and lower > upper:
+                raise ValueError(f"Minimum {label} cannot exceed maximum {label}.")
         if self.property_type == "land" and self.deal_type == "rent":
             raise ValueError("Land listings can be filtered for sale only.")
         return self
