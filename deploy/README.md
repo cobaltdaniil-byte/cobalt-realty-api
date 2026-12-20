@@ -111,3 +111,32 @@ The PostgreSQL test creates a uniquely named schema and removes it when finished
 - Do not run two workers against the same database.
 - Do not replace `APP_ENCRYPTION_KEY` during code updates or service restarts.
 - Do not reuse the short-lived Render test database for this VDS deployment.
+
+## Exact site hostname: avito.cobaltinc.ru
+
+The VDS reverse-proxy template for the requested hostname is `deploy/nginx/avito.cobaltinc.ru.conf.example`. It proxies to the API bound on loopback at `127.0.0.1:8010`; it does not expose Uvicorn directly to the Internet.
+
+Before issuing TLS, verify the existing A/AAAA records for `avito.cobaltinc.ru` at the authoritative DNS provider. Point only the website hostname to the VDS public IP. Do not replace nameservers, edit MX records, or touch unrelated subdomains. The VDS public IP must be taken from the server/provider panel; it is not guessed here.
+
+Install and enable the site after the API is healthy:
+
+```bash
+sudo install -m 0644 /opt/cobalt-realty-api/deploy/nginx/avito.cobaltinc.ru.conf.example /etc/nginx/sites-available/avito.cobaltinc.ru
+sudo ln -sfn /etc/nginx/sites-available/avito.cobaltinc.ru /etc/nginx/sites-enabled/avito.cobaltinc.ru
+sudo nginx -t
+sudo systemctl reload nginx
+sudo apt-get install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d avito.cobaltinc.ru --redirect
+```
+
+The certificate command must be run only after the hostname resolves to this VDS and inbound TCP ports 80 and 443 are reachable. Certbot adds HTTPS and HTTP-to-HTTPS redirection.
+
+## Updating the VDS after the first installation
+
+The release script fetches the tested feature branch, refuses to overwrite a dirty checkout, takes a PostgreSQL backup, pauses the single worker, updates dependencies, restarts the API, waits for `/health/ready`, then starts the worker. It does not merge into `main`.
+
+```bash
+sudo bash /opt/cobalt-realty-api/deploy/update-vds.sh
+```
+
+If API readiness fails, the worker stays stopped and the script prints the API status and recent journal. Do not start a second worker while diagnosing.
