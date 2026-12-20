@@ -26,16 +26,22 @@ The installer installs Python dependencies, creates the dedicated `cobalt-realty
 
 ## Configure PostgreSQL and secrets
 
-Edit the root-only environment file:
+By default, use the existing local PostgreSQL server on the VDS (the script creates a separate database and login; it does not touch other databases such as `sky_messenger`):
+
+```bash
+sudo bash /opt/cobalt-realty-api/deploy/provision-postgres.sh
+```
+
+The script requires a working local PostgreSQL server and stops safely if the database `cobalt_realty` or role `cobalt_realty_app` already exists. It generates a strong URL-safe password and writes the new `DATABASE_URL` into the root-only environment file. If PostgreSQL is not installed yet, install/start the server first. If you use an external PostgreSQL host instead, edit the environment file manually:
 
 ```bash
 sudoedit /etc/cobalt-realty-api.env
 ```
 
-Replace the placeholder `DATABASE_URL` with the URL for the dedicated database, for example:
+For an external database, set `DATABASE_URL` to a dedicated database URL, for example:
 
 ```text
-DATABASE_URL=postgresql+psycopg://cobalt_user:URL_ENCODED_PASSWORD@127.0.0.1:5432/cobalt_realty
+DATABASE_URL=postgresql+psycopg://cobalt_user:URL_ENCODED_PASSWORD@db.example.net:5432/cobalt_realty
 ```
 
 URL-encode reserved characters in the database username and password. The installer generates `APP_ENCRYPTION_KEY`, `SITE_BOOTSTRAP_TOKEN`, `API_WRITE_KEY` and `API_ADMIN_KEY` once. Do not regenerate them on a later deployment:
