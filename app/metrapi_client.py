@@ -122,7 +122,7 @@ def cities_directory(timeout: float = 15.0) -> list[dict[str, Any]]:
     if isinstance(payload, list):
         cities = payload
     elif isinstance(payload, dict):
-        cities = payload.get("cities") or payload.get("items") or []
+        cities = payload.get("cities") or payload.get("zones") or payload.get("items") or []
     else:
         cities = []
     return [
@@ -207,8 +207,12 @@ def item_matches_filters(item: dict[str, Any], filters: dict[str, Any]) -> bool:
         return False
     if translated.get("region") and str(item.get("region") or "").casefold() != str(translated["region"]).casefold():
         return False
-    if translated.get("realty_type") and item.get("realty_type") != translated["realty_type"]:
-        return False
+    if translated.get("realty_type"):
+        wanted_types = translated["realty_type"]
+        if not isinstance(wanted_types, list):
+            wanted_types = [wanted_types]
+        if item.get("realty_type") not in wanted_types:
+            return False
     if translated.get("deal_type") and item.get("deal_type") != translated["deal_type"]:
         return False
     # Metrapi itself excludes unit/year-based offers from total-price bounds.
