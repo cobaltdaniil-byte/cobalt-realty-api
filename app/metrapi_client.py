@@ -270,6 +270,8 @@ def item_matches_filters(item: dict[str, Any], filters: dict[str, Any]) -> bool:
         return False
     if translated.get("commercial_type"):
         item_types = item.get("commercial_types") or []
+        if isinstance(item_types, str):
+            item_types = [item_types]
         wanted_types = translated["commercial_type"]
         if isinstance(wanted_types, str):
             wanted_types = [wanted_types]
@@ -297,7 +299,10 @@ def item_matches_filters(item: dict[str, Any], filters: dict[str, Any]) -> bool:
             value = item.get(field)
             if value is None:
                 return False
-            if not compare(value, translated[bound]):
+            try:
+                if not compare(value, translated[bound]):
+                    return False
+            except (TypeError, ValueError, OverflowError):
                 return False
     if translated.get("district") and str(item.get("district") or "").casefold() != str(translated["district"]).casefold():
         return False
