@@ -95,6 +95,14 @@ def _admin_html() -> str:
 .admin-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.admin-status{font-size:13px;margin-top:10px;min-height:20px}.admin-status.ok{color:#12805c}.admin-status.bad{color:#b42318}
 .admin-list{display:grid;gap:10px}.admin-user{border:1px solid #e6e9ef;padding:12px;border-radius:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}
 .admin-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}.admin-muted{font-size:13px;color:#667085}
+.admin-wrap{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:#101828;line-height:1.5}
+.admin-wrap a{color:#2563eb;text-decoration:none}.admin-wrap a:hover{text-decoration:underline}
+.admin-wrap .btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:9px 15px;border:1px solid #101828;border-radius:10px;background:#101828;color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer;text-decoration:none}
+.admin-wrap .btn:hover{filter:brightness(.94)}.admin-wrap .btn:disabled{opacity:.45;cursor:not-allowed}
+.admin-wrap .btn.ghost{background:#fff;color:#344054;border-color:#d0d5dd}
+.admin-wrap .btn.text-btn{background:transparent;color:#667085;border-color:transparent}
+.admin-wrap .admin-field input:focus{outline:2px solid #84adff;border-color:#528bff}
+@media(max-width:600px){.admin-wrap{margin:22px auto;padding:0 14px}.admin-header{align-items:flex-start;flex-direction:column}.admin-user{align-items:flex-start;flex-direction:column}}
 </style></head><body><main class="admin-wrap"><div class="admin-header"><div><h1>Администрирование</h1><p class="admin-muted">Metrapi · Telegram · пользователи</p></div><a href="/dashboard">Личный кабинет</a></div>
 <div id="adminRoot"><section class="admin-panel">Загрузка настроек…</section></div></main><script src="/static/admin.js?v=1"></script></body></html>"""
 
