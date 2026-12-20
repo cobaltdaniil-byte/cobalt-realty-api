@@ -1,0 +1,67 @@
+name: deploy-vds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cobalt-realty-vds-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy tested feature branch to VDS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Validate deployment secrets
+        env:
+          VDS_HOST: ${{ secrets.VDS_HOST }}
+          VDS_USER: ${{ secrets.VDS_USER }}
+          VDS_SSH_PRIVATE_KEY: ${{ secrets.VDS_SSH_PRIVATE_KEY }}
+          VDS_SSH_KNOWN_HOSTS: ${{ secrets.VDS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          for name in VDS_HOST VDS_USER VDS_SSH_PRIVATE_KEY VDS_SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing repository secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Configure pinned SSH host key
+        env:
+          VDS_HOST: ${{ secrets.VDS_HOST }}
+          VDS_USER: ${{ secrets.VDS_USER }}
+          VDS_SSH_PORT: ${{ secrets.VDS_SSH_PORT }}
+          VDS_SSH_PRIVATE_KEY: ${{ secrets.VDS_SSH_PRIVATE_KEY }}
+          VDS_SSH_KNOWN_HOSTS: ${{ secrets.VDS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$HOME/.ssh"
+          chmod 0700 "$HOME/.ssh"
+          printf '%s\n' "$VDS_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_ed25519"
+          chmod 0600 "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$VDS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 0600 "$HOME/.ssh/known_hosts"
+          port="${VDS_SSH_PORT:-22}"
+          ssh-keygen -y -f "$HOME/.ssh/id_ed25519" >/dev/null
+          ssh -p "$port" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
+            "$VDS_USER@$VDS_HOST" \
+            'sudo -n /usr/bin/bash -c "test -x /opt/cobalt-realty-api/deploy/update-vds.sh"'
+
+      - name: Deploy
+        env:
+          VDS_HOST: ${{ secrets.VDS_HOST }}
+          VDS_USER: ${{ secrets.VDS_USER }}
+          VDS_SSH_PORT: ${{ secrets.VDS_SSH_PORT }}
+        run: |
+          set -Eeuo pipefail
+          port="${VDS_SSH_PORT:-22}"
+          ssh -p "$port" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
+            "$VDS_USER@$VDS_HOST" \
+            'sudo -n /usr/bin/bash /opt/cobalt-realty-api/deploy/update-vds.sh'
