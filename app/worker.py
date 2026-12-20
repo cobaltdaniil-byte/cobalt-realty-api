@@ -644,14 +644,15 @@ def main() -> None:
                     for feed_scope in db.query(MetrapiFeedScope).all():
                         feed_scope.cursor = None
                         feed_scope.last_polled_at = None
-                        feed_scope.last_error = "Курсор Metrapi истёк; лента переинициализируется."
+                        feed_scope.last_error = None
                         db.add(feed_scope)
                     for cursor in db.query(MetrapiSearchCursor).all():
                         cursor.items_cursor = None
                         cursor.items_started = False
                         cursor.seeded = False
-                        cursor.last_error = "Курсор Metrapi истёк; начальная загрузка повторяется."
+                        cursor.last_error = None
                         db.add(cursor)
+                    state.last_error = None
                     logger.warning("METRAPI_CURSOR_EXPIRED recovery=full_resync")
                 db.add(state)
                 db.commit()
