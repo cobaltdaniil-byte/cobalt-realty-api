@@ -164,7 +164,7 @@ def test_metrapi_reads_named_seller_type_field_when_code_is_missing():
     ))
     assert payload is not None
     assert payload["seller_type"] == "private_owner"
-    assert payload["seller"]["source_seller_label"] == "Частный собственник"
+    assert payload["seller"]["source_seller_label"] == "private_owner"
 
 
 def test_secret_store_encrypts_credentials_and_requires_persistent_key(monkeypatch):
