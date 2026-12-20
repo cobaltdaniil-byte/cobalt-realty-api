@@ -806,13 +806,14 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert "Показать ещё" in browser_bundle.text
     assert "Сохранённые поиски" in browser_bundle.text
     assert "detailMainPhoto" in browser_bundle.text
-    luxury_css = client.get("/static/luxury.css?v=1")
+    luxury_css = client.get("/static/luxury.css?v=2")
     assert luxury_css.status_code == 200
     assert "floatLuxury" in luxury_css.text
     assert "prefers-reduced-motion" in luxury_css.text
     assert "seller-card" in browser_bundle.text
     assert "История цены" in browser_bundle.text
-    assert "Подтверждённый собственник" in browser_bundle.text
+    assert "Частник" in browser_bundle.text
+    assert "seller-confirmed" in browser_bundle.text
     assert "photo-count-badge" in browser_bundle.text
     assert "function locationMap(property)" in browser_bundle.text
     assert "openstreetmap.org/export/embed.html" in browser_bundle.text
@@ -1270,7 +1271,7 @@ def test_public_catalog_ui_has_registration_but_no_admin_login_link():
     assert 'href="/admin/login"' not in page.text
     bundle = client.get("/static/product.js?v=0.3.26")
     assert bundle.status_code == 200
-    assert 'href="/register">' in bundle.text
+    assert 'href="/register?next=' in bundle.text
     assert 'href="/admin/login">Вход администратора' not in bundle.text
 
 
