@@ -28,6 +28,7 @@
       await api("/api/v1/account/me");
       const data = await api("/api/v1/admin/integrations/status");
       const users = await api("/api/v1/admin/users");
+      const activeUsers = users.items.filter((user) => user.is_active).length;
       root.innerHTML =
         '<div class="admin-grid">' +
           '<section class="admin-panel"><h2>Metrapi API</h2>' +
@@ -51,13 +52,13 @@
             (data.telegram_proxy.configured ? '<button class="btn text-btn" type="button" id="clearTelegramProxy">Отключить SOCKS5</button>' : '') + '</div></form>' +
             '<div id="telegramStatus" class="admin-status" aria-live="polite"></div></section>' +
         '</div>' +
-        '<section class="admin-panel" style="margin-top:18px"><h2>Пользователи</h2><p>Лимит проекта — два аккаунта. У каждого отдельные поиски, уведомления и Telegram-привязка.</p>' +
+        '<section class="admin-panel" style="margin-top:18px"><h2>Пользователи</h2><p>Лимит проекта — два активных аккаунта. У каждого отдельные поиски, уведомления и Telegram-привязка.</p>' +
           '<div id="userList" class="admin-list">' + renderUsers(users.items) + '</div>' +
-          (users.items.length < 2 ? '<form id="createUserForm" class="admin-grid" style="margin-top:16px">' +
+          (activeUsers < 2 ? '<form id="createUserForm" class="admin-grid" style="margin-top:16px">' +
             '<label class="admin-field">Имя<input name="display_name" maxlength="100" required></label>' +
             '<label class="admin-field">E-mail<input name="email" type="email" maxlength="320" required></label>' +
             '<label class="admin-field">Пароль (не менее 10 символов)<input name="password" type="password" minlength="10" maxlength="200" required></label>' +
-            '<div class="admin-actions" style="align-self:end"><button class="btn" type="submit">Создать аккаунт</button></div></form>' : '<p class="admin-muted">Оба пользовательских места заняты. Для замены можно отключить старый аккаунт.</p>') +
+            '<div class="admin-actions" style="align-self:end"><button class="btn" type="submit">Создать аккаунт</button></div></form>' : '<p class="admin-muted">Оба активных пользовательских места заняты. Для замены отключите старый аккаунт.</p>') +
           '<div id="usersStatus" class="admin-status" aria-live="polite"></div></section>' +
         '<section class="admin-panel" style="margin-top:18px"><h2>Синхронизация</h2>' +
           '<div class="admin-grid">' +
