@@ -775,7 +775,7 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert "prefers-reduced-motion" in luxury_css.text
     assert "seller-card" in browser_bundle.text
     assert "История цены" in browser_bundle.text
-    assert "Собственник подтверждён" in browser_bundle.text
+    assert "Подтверждённый собственник" in browser_bundle.text
     assert "photo-count-badge" in browser_bundle.text
     assert "function locationMap(property)" in browser_bundle.text
     assert "openstreetmap.org/export/embed.html" in browser_bundle.text
