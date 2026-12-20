@@ -104,7 +104,7 @@ def _admin_html() -> str:
 .admin-wrap .admin-field input:focus{outline:2px solid #84adff;border-color:#528bff}
 @media(max-width:600px){.admin-wrap{margin:22px auto;padding:0 14px}.admin-header{align-items:flex-start;flex-direction:column}.admin-user{align-items:flex-start;flex-direction:column}}
 </style></head><body><main class="admin-wrap"><div class="admin-header"><div><h1>Администрирование</h1><p class="admin-muted">Metrapi · Telegram · пользователи</p></div><a href="/dashboard">Личный кабинет</a></div>
-<div id="adminRoot"><section class="admin-panel">Загрузка настроек…</section></div></main><script src="/static/admin.js?v=1"></script></body></html>"""
+<div id="adminRoot"><section class="admin-panel">Загрузка настроек…</section></div></main><script src="/static/admin.js?v=2"></script></body></html>"""
 
 
 def register_integration_routes(app: FastAPI) -> None:
