@@ -202,6 +202,7 @@ class RegisterPayload(BaseModel):
     email: str = Field(min_length=5, max_length=320)
     password: str = Field(min_length=10, max_length=200)
     display_name: str = Field(min_length=2, max_length=100)
+    bootstrap_token: str | None = Field(default=None, max_length=200)
 
 
 class LoginPayload(BaseModel):
@@ -598,13 +599,24 @@ def register_web_routes(app: FastAPI) -> None:
         if db.query(WebUser).filter(func.lower(WebUser.email) == email).first():
             raise HTTPException(status_code=409, detail="An account with this email already exists.")
         account_count = db.query(func.count(WebUser.id)).scalar() or 0
-        if account_count >= 2:
-            raise HTTPException(status_code=403, detail="Регистрация ограничена двумя аккаунтами. Попросите администратора создать или освободить место.")
+        if account_count > 0:
+            raise HTTPException(
+                status_code=403,
+                detail="Открытая регистрация закрыта. Второй аккаунт создаёт администратор на странице /admin.",
+            )
+        bootstrap_token = os.getenv("SITE_BOOTSTRAP_TOKEN", "").strip()
+        if not bootstrap_token or not payload.bootstrap_token or not secrets.compare_digest(
+            payload.bootstrap_token, bootstrap_token
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Для первичной настройки администратора нужен одноразовый код с VDS.",
+            )
         user = WebUser(
             email=email,
             display_name=payload.display_name.strip(),
             password_hash=_password_hash(payload.password),
-            is_admin=(account_count == 0),
+            is_admin=True,
         )
         db.add(user)
         db.flush()
