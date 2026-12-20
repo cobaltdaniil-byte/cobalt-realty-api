@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import String, cast, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -208,6 +208,8 @@ class LoginPayload(BaseModel):
 
 
 class RegistrationPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: str = Field(min_length=5, max_length=320)
     display_name: str = Field(min_length=2, max_length=100)
     password: str = Field(min_length=10, max_length=200)
