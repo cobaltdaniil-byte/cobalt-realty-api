@@ -140,3 +140,55 @@ sudo bash /opt/cobalt-realty-api/deploy/update-vds.sh
 ```
 
 If API readiness fails, the worker stays stopped and the script prints the API status and recent journal. Do not start a second worker while diagnosing.
+
+## Exact site hostname: avito.cobaltinc.ru
+
+The VDS reverse-proxy template for the requested hostname is `deploy/nginx/avito.cobaltinc.ru.conf.example`. It proxies to the API bound on loopback at `127.0.0.1:8010`; it does not expose Uvicorn directly to the Internet.
+
+Before issuing TLS, verify the existing A/AAAA records for `avito.cobaltinc.ru` at the authoritative DNS provider. Point only the website hostname to the VDS public IP. Do not replace nameservers, edit MX records, or touch unrelated subdomains. The VDS public IP must be taken from the server/provider panel; it is not guessed here.
+
+Install and enable the site after the API is healthy:
+
+```bash
+sudo install -m 0644 /opt/cobalt-realty-api/deploy/nginx/avito.cobaltinc.ru.conf.example /etc/nginx/sites-available/avito.cobaltinc.ru
+sudo ln -sfn /etc/nginx/sites-available/avito.cobaltinc.ru /etc/nginx/sites-enabled/avito.cobaltinc.ru
+sudo nginx -t
+sudo systemctl reload nginx
+sudo apt-get install -y certbot python3-certbot-nginx
+sudo certbot --nginx -d avito.cobaltinc.ru --redirect
+```
+
+The certificate command must be run only after the hostname resolves to this VDS and inbound TCP ports 80 and 443 are reachable. Certbot adds HTTPS and HTTP-to-HTTPS redirection.
+
+## Updating the VDS after the first installation
+
+The release script fetches the tested feature branch, refuses to overwrite a dirty checkout, takes a PostgreSQL backup, pauses the single worker, updates dependencies, restarts the API, waits for `/health/ready`, then starts the worker. It does not merge into `main`.
+
+```bash
+sudo bash /opt/cobalt-realty-api/deploy/update-vds.sh
+```
+
+If API readiness fails, the worker stays stopped and the script prints the API status and recent journal. Do not start a second worker while diagnosing.
+
+## Enable GitHub Actions deployment to the VDS
+
+The VDS deploy workflow is manual only. It never deploys on every push. The repository is public, but SSH access is protected by a dedicated user with password login locked and sudo rights limited to the single release script.
+
+1. After bootstrap and database configuration, run the API and worker using the commands above.
+2. On the VDS, generate a dedicated Ed25519 key pair as root (keep the private key readable only by root):
+
+   ```bash
+   sudo ssh-keygen -t ed25519 -C github-actions-cobalt-realty -f /root/cobalt-realty-deploy -N ""
+   sudo bash /opt/cobalt-realty-api/deploy/setup-deploy-user.sh
+   ```
+
+   When prompted, paste the contents of `/root/cobalt-realty-deploy.pub`. The setup script creates `cobalt-realty-deploy`, locks password login and permits that account to execute only the VDS release script as root.
+3. Add these repository secrets under **Settings → Secrets and variables → Actions → New repository secret**:
+   - `VDS_HOST`: the VDS public IPv4 address or SSH hostname.
+   - `VDS_USER`: `cobalt-realty-deploy`.
+   - `VDS_SSH_PORT`: SSH port (usually `22`).
+   - `VDS_SSH_PRIVATE_KEY`: complete contents of `/root/cobalt-realty-deploy` (private; never paste it into a chat or commit).
+   - `VDS_SSH_KNOWN_HOSTS`: verified SSH host-key line(s) for the VDS. Obtain with `ssh-keyscan -p PORT -H HOST` and compare the fingerprint with the VDS provider console before saving.
+4. Open **Actions → Deploy tested feature branch to VDS → Run workflow** and select `feature/metrapi-catalog-telegram-2026-12-20` in the branch selector.
+
+The workflow uses strict SSH host-key checking, performs a PostgreSQL backup, updates the tested branch, waits for `/health/ready` and starts the one worker. If the VDS environment file still contains the placeholder database URL, the backup fails safely and no deployment proceeds.
