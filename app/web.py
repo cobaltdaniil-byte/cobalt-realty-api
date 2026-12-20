@@ -1403,14 +1403,26 @@ def register_web_routes(app: FastAPI) -> None:
             db.query(SourceListing), property_type, deal_type, city, district,
             min_price, max_price, min_area, max_area, rooms, private_owner_only,
         )
-        total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
         if sort_by == "price_asc":
             ordering = (SourceListing.price.asc(), SourceListing.id.asc())
         elif sort_by == "price_desc":
             ordering = (SourceListing.price.desc(), SourceListing.id.desc())
         else:
             ordering = (SourceListing.last_seen_at.desc(), SourceListing.id.desc())
-        items = query.order_by(*ordering).offset(offset).limit(limit).all()
+        # Select one representative publication per canonical property, while
+        # retaining every source publication inside its detail payload.
+        ranked = query.with_entities(
+            SourceListing.id.label("listing_id"),
+            func.row_number().over(
+                partition_by=func.coalesce(SourceListing.property_object_id, SourceListing.id),
+                order_by=ordering,
+            ).label("source_rank"),
+        ).subquery()
+        grouped_query = db.query(SourceListing).join(
+            ranked, SourceListing.id == ranked.c.listing_id
+        ).filter(ranked.c.source_rank == 1)
+        total = grouped_query.with_entities(func.count(SourceListing.id)).scalar() or 0
+        items = grouped_query.order_by(*ordering).offset(offset).limit(limit).all()
         return {
             "items": [listing_to_public_dict(db, item) for item in items],
             "total": total, "limit": limit, "offset": offset,
