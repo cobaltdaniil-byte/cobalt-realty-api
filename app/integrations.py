@@ -289,9 +289,9 @@ def register_integration_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail="Укажите корректный e-mail.")
         if db.query(func.lower(WebUser.email)).filter(func.lower(WebUser.email) == email).first():
             raise HTTPException(status_code=409, detail="Пользователь с таким e-mail уже существует.")
-        count = db.query(func.count(WebUser.id)).scalar() or 0
+        count = db.query(func.count(WebUser.id)).filter(WebUser.is_active.is_(True)).scalar() or 0
         if count >= 2:
-            raise HTTPException(status_code=409, detail="Лимит проекта — два аккаунта. Сначала отключите или удалите лишний аккаунт.")
+            raise HTTPException(status_code=409, detail="Лимит проекта — два активных аккаунта. Сначала отключите или удалите лишний аккаунт.")
         user = WebUser(
             email=email,
             display_name=payload.display_name.strip(),
