@@ -1575,6 +1575,7 @@ def register_web_routes(app: FastAPI) -> None:
         deal_type: str | None = None,
         city: str | None = Query(default=None, max_length=120),
         district: str | None = Query(default=None, max_length=120),
+        region: str | None = Query(default=None, max_length=160),
         min_price: float | None = Query(default=None, gt=0),
         max_price: float | None = Query(default=None, gt=0),
         min_area: float | None = Query(default=None, gt=0),
@@ -1624,6 +1625,7 @@ def register_web_routes(app: FastAPI) -> None:
             published_days=published_days, source=source, seller_type=seller_type,
             with_photo=with_photo, land_status=land_status,
             commercial_type=commercial_type, rent_period=rent_period,
+            region=region,
         )
         total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
         items = query.order_by(
