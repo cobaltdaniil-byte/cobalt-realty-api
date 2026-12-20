@@ -41,7 +41,13 @@ else
 fi
 
 bash "$APP_DIR/deploy/bootstrap-ubuntu.sh"
-bash "$APP_DIR/deploy/provision-postgres.sh"
+
+# Re-runs must preserve an already provisioned database and all existing secrets.
+if grep -q '^DATABASE_URL=postgresql+psycopg://DB_USER:URL_ENCODED_PASSWORD@' /etc/cobalt-realty-api.env; then
+  bash "$APP_DIR/deploy/provision-postgres.sh"
+else
+  echo "Preserving the existing configured DATABASE_URL and PostgreSQL data."
+fi
 
 install -o root -g root -m 0644 \
   "$APP_DIR/deploy/nginx/avito.cobaltinc.ru.conf.example" \
