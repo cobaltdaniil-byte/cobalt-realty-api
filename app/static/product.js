@@ -139,7 +139,7 @@
       '<label class="filter-field">Район<input name="district" list="districtOptions" maxlength="120" placeholder="Например, Центр"><datalist id="districtOptions"></datalist></label>' +
       '<label class="filter-field">Метро / МЦД<input name="metro" list="metroOptions" maxlength="120" placeholder="Станция метро"><datalist id="metroOptions"></datalist></label>' +
       '<label class="filter-field">Микрорайон<input name="microdistrict" list="microdistrictOptions" maxlength="120" placeholder="Микрорайон"><datalist id="microdistrictOptions"></datalist></label>' +
-      '<label class="filter-field">Комнаты<select name="rooms"><option value="">Любое количество</option><option value="1">1 комната</option><option value="2">2 комнаты</option><option value="3">3 комнаты</option><option value="4">4 комнаты</option><option value="5">5 и более</option></select></label>' +
+      '<label class="filter-field">Комнаты<select name="rooms"><option value="">Любое количество</option><option value="1">1 комната</option><option value="2">2 комнаты</option><option value="3">3 комнаты</option><option value="4">4 комнаты</option><option value="5">5 комнат</option></select></label>' +
       '<label class="filter-field">Площадь от, м²<input name="min_area" type="number" min="1" step="0.1" inputmode="decimal" placeholder="От"></label>' +
       '<label class="filter-field">Площадь до, м²<input name="max_area" type="number" min="1" step="0.1" inputmode="decimal" placeholder="До"></label>' +
       '<label class="filter-field">Этаж от<input name="floor_min" type="number" min="0" max="300" step="1"></label>' +
