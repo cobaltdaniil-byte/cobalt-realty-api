@@ -109,7 +109,7 @@ class TelegramLinkToken(Base):
 class TelegramDelivery(Base):
     __tablename__ = "telegram_deliveries"
     __table_args__ = (
-        UniqueConstraint("user_id", "saved_search_id", "event_seq", name="uq_telegram_delivery_event"),
+        UniqueConstraint("user_id", "event_seq", name="uq_telegram_delivery_event"),
         Index("telegram_deliveries_sent_idx", "sent_at"),
         Index("telegram_deliveries_due_idx", "status", "next_attempt_at"),
     )
