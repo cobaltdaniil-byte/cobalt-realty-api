@@ -117,10 +117,10 @@
   async function catalog() {
     shell(
       '<section class="hero"><div class="wrap"><h1>Недвижимость.<br>Данные без границ.</h1>' +
-      '<p>Поиск по объектам с прозрачными источниками, ценами и данными о продавцах.</p>' +
+      '<p>Единый каталог из Metrapi: квартиры, дома, участки и коммерческая недвижимость. Сохраните поиск, чтобы включить автоматическую ленту.</p>' +
       '<form class="filter-box" id="searchForm">' +
       '<div class="filter-grid">' +
-      '<label class="filter-field">Город или район<input name="city" maxlength="120" placeholder="Например, Уфа"></label>' +
+      '<label class="filter-field">Город<input name="city" list="metrapiCities" maxlength="120" placeholder="Начните вводить город"><datalist id="metrapiCities"></datalist><input type="hidden" name="city_code"></label>' +
       '<label class="filter-field">Тип недвижимости<select name="property_type"><option value="">Любой тип</option><option value="apartment">Квартиры</option><option value="house">Дома</option><option value="land">Участки</option><option value="commercial">Коммерция</option></select></label>' +
       '<label class="filter-field">Тип сделки<select name="deal_type"><option value="">Продажа и аренда</option><option value="sale">Продажа</option><option value="rent">Аренда</option></select></label>' +
       '<label class="filter-field">Сортировка<select name="sort_by"><option value="recent">Сначала новые</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select></label>' +
@@ -137,7 +137,7 @@
       '<div class="filter-actions"><button class="btn" type="submit">Найти объекты</button><button class="btn ghost" type="button" id="saveSearch">Сохранить поиск</button><button class="btn text-btn" type="button" id="resetSearch">Сбросить</button></div></div>' +
       '<div id="searchMessage" class="notice hidden" aria-live="polite"></div></form></div></section>' +
       '<section class="section"><div class="wrap"><div class="heading"><div><h2>Каталог недвижимости</h2>' +
-      '<div class="muted">Реальные объявления из подключённых источников</div></div><span class="muted" id="count">Загрузка…</span></div>' +
+      '<div class="muted">Реальные объявления из Metrapi и история наблюдений</div></div><span class="muted" id="count">Загрузка…</span></div>' +
       '<div class="grid" id="cards"><div class="empty">Загружаем каталог…</div></div>' +
       '<div class="load-more-wrap"><button class="btn ghost hidden" id="loadMore" type="button">Показать ещё</button></div></div></section>'
     );
@@ -147,8 +147,21 @@
     const count = document.getElementById("count");
     const loadMore = document.getElementById("loadMore");
     const searchMessage = document.getElementById("searchMessage");
-    const allowedKeys = ["city", "district", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "private_owner_only", "sort_by"];
+    const allowedKeys = ["city", "city_code", "district", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "private_owner_only", "sort_by"];
     let activeFilters = {};
+    let cityOptions = [];
+    const cityCodesByName = new Map();
+    try {
+      const cityDirectory = await api("/api/v1/metrapi/cities");
+      cityOptions = cityDirectory.items || [];
+      cityOptions.forEach((city) => cityCodesByName.set(String(city.name).toLocaleLowerCase("ru-RU"), city.code));
+      const dataList = document.getElementById("metrapiCities");
+      dataList.innerHTML = cityOptions.map((city) =>
+        '<option value="' + esc(city.name) + '" label="' + esc(city.count.toLocaleString("ru-RU") + " объявлений") + '"></option>'
+      ).join("");
+    } catch (error) {
+      // The catalog remains usable with manually entered locality names if the directory is offline.
+    }
     let loaded = 0;
     let total = 0;
     const pageSize = 30;
@@ -161,6 +174,13 @@
         } else if (String(value).trim() !== "") {
           result[key] = String(value).trim();
         }
+      }
+      if (result.city) {
+        const code = cityCodesByName.get(String(result.city).toLocaleLowerCase("ru-RU"));
+        if (code) result.city_code = code;
+        else delete result.city_code;
+      } else {
+        delete result.city_code;
       }
       return result;
     }
@@ -208,7 +228,7 @@
       total = data.total;
       const html = data.items.map(card).join("");
       if (append) cards.insertAdjacentHTML("beforeend", html);
-      else cards.innerHTML = html || '<div class="empty"><b>По этому запросу пока нет объявлений</b><p class="muted">Каталог показывает только реальные записи. Новые объекты появятся после подключения разрешённых источников данных.</p></div>';
+      else cards.innerHTML = html || '<div class="empty"><b>По этому запросу пока нет объявлений</b><p class="muted">Выберите город и сохраните поиск. Система загрузит подходящие объявления из Metrapi и затем будет отслеживать новые публикации и изменение цен.</p></div>';
       loaded = append ? loaded + data.items.length : data.items.length;
       count.textContent = total ? "Показано " + loaded + " из " + total : "0 объявлений";
       loadMore.classList.toggle("hidden", loaded >= total);
@@ -246,6 +266,10 @@
       if (name === null) return;
       if (name.trim().length < 2) {
         showSearchMessage("Название должно содержать хотя бы два символа.", true);
+        return;
+      }
+      if (!activeFilters.city) {
+        showSearchMessage("Выберите город, чтобы сохранить ленту и включить автоматический мониторинг.", true);
         return;
       }
       try {
@@ -413,10 +437,11 @@
       const data = await api("/api/v1/account/api-keys");
       const searches = await api("/api/v1/account/saved-searches");
       shell('<section class="page"><div class="wrap"><div class="heading"><div><h1>Личный кабинет</h1>' +
-        '<p class="muted">Здравствуйте, ' + esc(me.display_name) + '</p></div>' +
+        '<p class="muted">Здравствуйте, ' + esc(me.display_name) + '</p>' + (me.is_admin ? '<p><a href="/admin">Открыть администрирование →</a></p>' : '') + '</div>' +
         '<button class="btn" id="logout">Выйти</button></div>' +
         '<div class="panel" style="max-width:none"><div class="heading"><div><h2>Сохранённые поиски</h2><p class="muted">Ваши фильтры доступны после входа с любого устройства.</p></div></div>' +
         '<div id="savedSearchList"></div></div>' +
+        '<div class="panel" style="max-width:none"><div class="heading"><div><h2>Telegram-уведомления</h2><p class="muted">Подключите личный Telegram. Новые объявления и изменения цены будут приходить по вашим сохранённым поискам.</p></div></div><div id="telegramPanel"><p class="notice">Проверяем подключение…</p></div></div>' +
         '<div class="panel" style="max-width:none"><div class="heading"><div><h2>API-ключи</h2><p class="muted">Отдельный ключ для каждого вашего сайта или приложения.</p></div>' +
         '</div><form id="keyForm" class="search" style="grid-template-columns:1fr auto"><input name="name" placeholder="Название подключения" minlength="2" maxlength="80" required>' +
         '<button class="btn">Создать ключ</button></form><div id="keyMessage" class="success hidden"></div>' +
@@ -453,6 +478,38 @@
         });
       }
       renderSavedSearches();
+
+      async function renderTelegramPanel() {
+        const panel = document.getElementById("telegramPanel");
+        try {
+          const telegram = await api("/api/v1/account/telegram");
+          panel.innerHTML = telegram.linked
+            ? '<p class="success">Telegram подключён' + (telegram.username ? ' · @' + esc(telegram.username) : '') + '</p><button class="btn ghost" id="refreshTelegram" type="button">Обновить статус</button><button class="btn text-btn" id="unlinkTelegram" type="button">Отключить Telegram</button>'
+            : '<p class="muted">Telegram пока не подключён.</p><button class="btn" id="connectTelegram" type="button">Подключить Telegram</button><div id="telegramLinkMessage" class="notice hidden"></div>';
+          const connect = document.getElementById("connectTelegram");
+          if (connect) connect.onclick = async () => {
+            connect.disabled = true;
+            try {
+              const result = await api("/api/v1/account/telegram/link", { method: "POST" });
+              const target = document.getElementById("telegramLinkMessage");
+              target.innerHTML = '<a class="btn" href="' + esc(result.url) + '" target="_blank" rel="noopener noreferrer">Открыть Telegram и нажать Start</a><p class="notice">Ссылка действует 20 минут. После нажатия Start обновите статус на этой странице.</p>';
+              target.classList.remove("hidden");
+            } catch (error) { window.alert(error.message); }
+            finally { connect.disabled = false; }
+          };
+          const refresh = document.getElementById("refreshTelegram");
+          if (refresh) refresh.onclick = renderTelegramPanel;
+          const unlink = document.getElementById("unlinkTelegram");
+          if (unlink) unlink.onclick = async () => {
+            if (!window.confirm("Отключить Telegram для этого аккаунта?")) return;
+            await api("/api/v1/account/telegram", { method: "DELETE" });
+            await renderTelegramPanel();
+          };
+        } catch (error) {
+          panel.innerHTML = '<p class="notice">Не удалось проверить Telegram: ' + esc(error.message) + '</p>';
+        }
+      }
+      renderTelegramPanel();
 
       const list = document.getElementById("keyList");
       function renderKeys() {
