@@ -110,7 +110,7 @@ def _admin_html() -> str:
   </nav>
   <div class="cr-sidebar-spacer"></div>
   <div class="cr-server-card"><div class="cr-server-top"><span>СОСТОЯНИЕ СЕРВЕРА</span><span class="cr-server-dot"></span></div><div class="cr-server-value" id="sidebarServerStatus">ПРОВЕРКА…</div><div class="cr-server-caption">VDS · PostgreSQL · API</div></div>
-  <div class="cr-sidebar-bottom"><div class="cr-avatar" id="sidebarAvatar">C</div><div class="cr-admin-meta"><div class="cr-admin-name" id="sidebarAdminName">Администратор</div><div class="cr-admin-role">System administrator</div></div><button class="cr-btn secondary small" class="logout-action" type="button" title="Выйти">Выйти</button></div>
+  <div class="cr-sidebar-bottom"><div class="cr-avatar" id="sidebarAvatar">C</div><div class="cr-admin-meta"><div class="cr-admin-name" id="sidebarAdminName">Администратор</div><div class="cr-admin-role">System administrator</div></div><button class="cr-btn secondary small logout-action" type="button" title="Выйти">Выйти</button></div>
 </aside>
 <main class="cr-workspace">
   <header class="cr-topbar"><div><div class="cr-eyebrow">COBALT REALTY / CONTROL ROOM</div><div class="cr-top-title">Панель управления</div></div><div class="cr-top-actions"><span class="cr-pill hide-mobile" id="todayLabel">Европа / Берлин</span><span class="cr-pill hide-mobile"><span class="cr-server-dot"></span> LIVE</span><button class="cr-btn secondary" id="refreshBtn" type="button">↻ Обновить</button><button class="cr-btn secondary cr-mobile-logout logout-action" type="button">Выйти</button></div></header>
