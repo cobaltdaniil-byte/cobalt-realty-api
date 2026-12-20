@@ -287,6 +287,8 @@ class SavedSearchFilters(BaseModel):
 
     @model_validator(mode="after")
     def validate_filter_combinations(self):
+        if not any((self.city and self.city.strip(), self.city_code and self.city_code.strip(), self.region and self.region.strip())):
+            raise ValueError("Укажите зону Metrapi, населённый пункт или регион для автоматического мониторинга.")
         if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
             raise ValueError("Minimum price cannot exceed maximum price.")
         if self.min_area is not None and self.max_area is not None and self.min_area > self.max_area:
