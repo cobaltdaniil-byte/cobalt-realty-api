@@ -111,6 +111,7 @@ class TelegramDelivery(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "saved_search_id", "event_seq", name="uq_telegram_delivery_event"),
         Index("telegram_deliveries_sent_idx", "sent_at"),
+        Index("telegram_deliveries_due_idx", "status", "next_attempt_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -118,4 +119,9 @@ class TelegramDelivery(Base):
     saved_search_id: Mapped[object] = mapped_column(Uuid(as_uuid=True), ForeignKey("saved_searches.id", ondelete="CASCADE"), nullable=False)
     event_seq: Mapped[str] = mapped_column(String(100), nullable=False)
     event_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    message_text: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
