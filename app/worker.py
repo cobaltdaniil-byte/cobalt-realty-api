@@ -415,6 +415,7 @@ def tick() -> None:
         searches = _active_searches(db)
         scoped = [dict(search.filters or {}) for search in searches if _has_location(search.filters or {})]
         if not scoped:
+            _process_telegram_updates(db, TelegramBot(telegram_token, proxy) if telegram_token else None)
             return
         _ensure_search_cursors(db, searches)
         scope = union_search_filters(scoped)
