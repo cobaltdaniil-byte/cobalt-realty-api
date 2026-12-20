@@ -1,0 +1,411 @@
+"""Single-process Metrapi synchronizer and Telegram notification worker.
+
+Run as a separate systemd service: python -m app.worker
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import logging
+import os
+import time
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.database import SessionLocal, init_db
+from app.integration_models import (
+    IntegrationSettings, MetrapiSearchCursor, RealtyWorkerState,
+    TelegramDelivery, TelegramLink, TelegramLinkToken,
+)
+from app.metrapi_client import (
+    MetrapiClient, MetrapiError, item_matches_filters, item_to_listing_payload,
+    search_filters, union_search_filters,
+)
+from app.models import SavedSearch, SourceListing, WebUser
+from app.persistence import create_or_update_listing
+from app.schemas import ListingCreateRequest
+from app.secret_store import decrypt_secret
+from app.telegram_client import TelegramBot, TelegramError
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO"),
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+)
+logger = logging.getLogger("cobalt-realty-worker")
+REQUEST_INTERVAL_SECONDS = 2.2
+SEED_PAGE_LIMIT = 50
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _get_or_create_state(db: Session) -> RealtyWorkerState:
+    state = db.get(RealtyWorkerState, 1)
+    if state is None:
+        state = RealtyWorkerState(id=1, next_channel="feed")
+        db.add(state)
+        db.commit()
+        db.refresh(state)
+    return state
+
+
+def _get_credentials(db: Session) -> tuple[str | None, str | None, str | None]:
+    config = db.get(IntegrationSettings, 1)
+    if not config:
+        return None, None, None
+    return (
+        decrypt_secret(config.metrapi_key_enc),
+        decrypt_secret(config.telegram_bot_token_enc),
+        decrypt_secret(config.telegram_proxy_enc),
+    )
+
+
+def _api_get(db: Session, client: MetrapiClient, path: str, params: dict) -> dict:
+    """Reserve a shared database-backed request slot across API and worker processes."""
+    with db.begin():
+        state = db.query(RealtyWorkerState).filter(RealtyWorkerState.id == 1).with_for_update().one_or_none()
+        if state is None:
+            state = RealtyWorkerState(id=1, next_channel="feed")
+            db.add(state)
+            db.flush()
+        now = _utcnow()
+        slot = now
+        if state.last_metrapi_request_at is not None:
+            previous = state.last_metrapi_request_at
+            if previous.tzinfo is None:
+                previous = previous.replace(tzinfo=timezone.utc)
+            earliest = previous + timedelta(seconds=REQUEST_INTERVAL_SECONDS)
+            if earliest > slot:
+                slot = earliest
+        state.last_metrapi_request_at = slot
+    delay = (slot - _utcnow()).total_seconds()
+    if delay > 0:
+        time.sleep(delay)
+    return client.get(path, params)
+
+
+def _active_searches(db: Session) -> list[SavedSearch]:
+    return (
+        db.query(SavedSearch)
+        .join(WebUser, SavedSearch.user_id == WebUser.id)
+        .filter(WebUser.is_active.is_(True))
+        .order_by(SavedSearch.created_at.asc())
+        .all()
+    )
+
+
+def _has_location(filters: dict) -> bool:
+    return bool(filters.get("city_code") or filters.get("metrapi_city_code") or filters.get("city") or filters.get("locality") or filters.get("region"))
+
+
+def _ensure_search_cursors(db: Session, searches: list[SavedSearch]) -> None:
+    active_ids = {row.id for row in searches}
+    for search in searches:
+        cursor = db.get(MetrapiSearchCursor, search.id)
+        filters = dict(search.filters or {})
+        if cursor is None:
+            cursor = MetrapiSearchCursor(
+                saved_search_id=search.id,
+                filter_snapshot=filters,
+                items_started=False,
+                seeded=False,
+            )
+            db.add(cursor)
+        elif cursor.filter_snapshot != filters:
+            cursor.filter_snapshot = filters
+            cursor.items_cursor = None
+            cursor.items_started = False
+            cursor.seeded = False
+            cursor.last_error = None
+    # Saved-search deletion cascades in PostgreSQL; clean orphan rows in SQLite tests too.
+    for cursor in db.query(MetrapiSearchCursor).all():
+        if cursor.saved_search_id not in active_ids:
+            db.delete(cursor)
+    db.commit()
+
+
+def _persist_item(db: Session, item: dict) -> bool:
+    payload = item_to_listing_payload(item)
+    if payload is None:
+        return False
+    try:
+        request = ListingCreateRequest.model_validate(payload)
+        create_or_update_listing(db, request)
+        return True
+    except Exception:
+        db.rollback()
+        logger.exception("Metrapi listing could not be normalized (source=%s id=%s)", item.get("source"), item.get("source_id"))
+        return False
+
+
+def _format_notification(item: dict, event: str) -> str:
+    title = html.escape(str(item.get("title") or "Новое объявление"))
+    address = html.escape(str(item.get("address") or item.get("locality") or item.get("region") or "Адрес не указан"))
+    price = item.get("price")
+    try:
+        price_text = f"{float(price):,.0f}".replace(",", " ") + " ₽"
+    except (TypeError, ValueError):
+        price_text = "Цена не указана"
+    area = item.get("area_total")
+    rooms = item.get("rooms")
+    facts = []
+    if rooms is not None:
+        facts.append(f"{html.escape(str(rooms))} комн.")
+    if area is not None:
+        facts.append(f"{html.escape(str(area))} м²")
+    source = html.escape(str(item.get("source") or "источник"))
+    source_url = item.get("url") if isinstance(item.get("url"), str) and item.get("url", "").startswith("https://") else None
+    headline = "Новое объявление" if event == "new" else "Изменилась цена"
+    previous = item.get("price_prev")
+    previous_text = ""
+    if event == "price" and previous:
+        try:
+            previous_text = f"\nПредыдущая цена: {float(previous):,.0f} ₽".replace(",", " ")
+        except (TypeError, ValueError):
+            pass
+    link = f'\n<a href="{html.escape(source_url, quote=True)}">Открыть объявление</a>' if source_url else ""
+    return (
+        f"<b>{headline}</b>\n<b>{title}</b>\n{address}\n"
+        + (" · ".join(facts) + "\n" if facts else "")
+        + f"<b>{html.escape(price_text)}</b>{previous_text}\nИсточник: {source}{link}"
+    )[:3900]
+
+
+def _notify_matching_users(db: Session, item: dict, event: str, bot: TelegramBot | None) -> None:
+    if bot is None:
+        return
+    event_seq = item.get("event_seq")
+    if event_seq is None:
+        return
+    searches = _active_searches(db)
+    for search in searches:
+        filters = search.filters or {}
+        if not _has_location(filters) or not item_matches_filters(item, filters):
+            continue
+        link = db.get(TelegramLink, search.user_id)
+        if not link or not link.enabled:
+            continue
+        delivery = db.query(TelegramDelivery).filter(
+            TelegramDelivery.user_id == search.user_id,
+            TelegramDelivery.saved_search_id == search.id,
+            TelegramDelivery.event_seq == str(event_seq),
+        ).first()
+        if delivery:
+            continue
+        try:
+            bot.send_message(link.chat_id, _format_notification(item, event))
+        except TelegramError:
+            logger.exception("Telegram delivery failed (user_id=%s search_id=%s)", search.user_id, search.id)
+            continue
+        db.add(TelegramDelivery(
+            user_id=search.user_id,
+            saved_search_id=search.id,
+            event_seq=str(event_seq),
+            event_type=event,
+        ))
+        db.commit()
+
+
+def _process_telegram_updates(db: Session, bot: TelegramBot | None) -> None:
+    if bot is None:
+        return
+    state = _get_or_create_state(db)
+    try:
+        updates = bot.get_updates(state.telegram_update_offset)
+    except TelegramError as exc:
+        # A configured webhook prevents getUpdates. Keep the error visible but do not kill ingestion.
+        state.last_error = f"Telegram: {str(exc)[:400]}"
+        db.commit()
+        return
+    for update in updates:
+        update_id = update.get("update_id")
+        message = update.get("message") or {}
+        chat = message.get("chat") or {}
+        text = str(message.get("text") or "").strip()
+        chat_id = str(chat.get("id") or "")
+        sender = message.get("from") or {}
+        if text.startswith("/start ") and chat_id:
+            raw_token = text.split(maxsplit=1)[1][:200]
+            token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            token = db.get(TelegramLinkToken, token_hash)
+            if token and token.used_at is None and token.expires_at > _utcnow():
+                existing_chat = db.query(TelegramLink).filter(TelegramLink.chat_id == chat_id).one_or_none()
+                if existing_chat is None or existing_chat.user_id == token.user_id:
+                    link = db.get(TelegramLink, token.user_id)
+                    if link is None:
+                        link = TelegramLink(user_id=token.user_id, chat_id=chat_id)
+                    link.chat_id = chat_id
+                    link.username = sender.get("username")
+                    link.first_name = sender.get("first_name")
+                    link.enabled = True
+                    token.used_at = _utcnow()
+                    db.add(link)
+                    db.add(token)
+                    db.commit()
+                    try:
+                        bot.send_message(chat_id, "✅ Telegram подключён к вашему аккаунту Cobalt Realty. Уведомления будут приходить по сохранённым поискам.")
+                    except TelegramError:
+                        logger.exception("Could not send Telegram link confirmation")
+                else:
+                    try:
+                        bot.send_message(chat_id, "Этот Telegram-аккаунт уже связан с другим пользователем Cobalt Realty.")
+                    except TelegramError:
+                        pass
+            else:
+                try:
+                    bot.send_message(chat_id, "Ссылка подключения недействительна или уже истекла. Создайте новую в личном кабинете Cobalt Realty.")
+                except TelegramError:
+                    pass
+        if update_id is not None:
+            state.telegram_update_offset = int(update_id) + 1
+            db.add(state)
+            db.commit()
+
+
+def _initialize_feed(db: Session, client: MetrapiClient, scope: dict) -> None:
+    state = _get_or_create_state(db)
+    if state.feed_cursor:
+        return
+    response = _api_get(db, client, "/v1/feed", {**scope, "limit": 100})
+    state = _get_or_create_state(db)
+    next_cursor = response.get("next_cursor")
+    state.feed_cursor = str(next_cursor) if next_cursor is not None else "0"
+    state.last_error = None
+    db.add(state)
+    db.commit()
+    logger.info("Metrapi change-feed cursor initialized")
+
+
+def _seed_one_search(db: Session, client: MetrapiClient, searches: list[SavedSearch]) -> bool:
+    for search in searches:
+        cursor = db.get(MetrapiSearchCursor, search.id)
+        if cursor is None or cursor.seeded or not _has_location(cursor.filter_snapshot):
+            continue
+        params = search_filters(cursor.filter_snapshot)
+        params["limit"] = SEED_PAGE_LIMIT
+        params["price_history"] = 1
+        if cursor.items_cursor:
+            params["cursor"] = cursor.items_cursor
+        response = _api_get(db, client, "/v1/items", params)
+        records = response.get("items") or []
+        imported = 0
+        for item in records:
+            if isinstance(item, dict) and _persist_item(db, item):
+                imported += 1
+        next_cursor = response.get("next_cursor")
+        cursor.items_started = True
+        cursor.items_cursor = str(next_cursor) if next_cursor is not None else None
+        cursor.seeded = next_cursor is None
+        cursor.last_sync_at = _utcnow()
+        cursor.last_error = None
+        db.add(cursor)
+        db.commit()
+        logger.info("Metrapi seed search=%s page=%s imported=%s seeded=%s", search.id, len(records), imported, cursor.seeded)
+        return True
+    return False
+
+
+def _consume_feed(db: Session, client: MetrapiClient, searches: list[SavedSearch], scope: dict, bot: TelegramBot | None) -> bool:
+    state = _get_or_create_state(db)
+    if not state.feed_cursor:
+        _initialize_feed(db, client, scope)
+        return True
+    response = _api_get(db, client, "/v1/feed", {**scope, "cursor": state.feed_cursor, "limit": 100})
+    records = response.get("items") or []
+    for item in records:
+        if not isinstance(item, dict):
+            continue
+        _persist_item(db, item)
+        event = str(item.get("event") or "")
+        if event in {"new", "price"}:
+            _notify_matching_users(db, item, event, bot)
+    next_cursor = response.get("next_cursor")
+    if next_cursor is not None:
+        state.feed_cursor = str(next_cursor)
+    state.last_error = None
+    state.last_worker_at = _utcnow()
+    db.add(state)
+    db.commit()
+    logger.info("Metrapi feed events=%s cursor=%s", len(records), state.feed_cursor)
+    return True
+
+
+def _process_delisted(db: Session, client: MetrapiClient, scope: dict) -> bool:
+    """The delisted stream is national and does not support city/locality filters.
+
+    It is intentionally not called until a municipality-scoped source is selected. This
+    avoids consuming the user's shared quota on unrelated removals.
+    """
+    return False
+
+
+def tick() -> None:
+    with SessionLocal() as db:
+        try:
+            api_key, telegram_token, proxy = _get_credentials(db)
+        except Exception as exc:
+            logger.exception("Could not decrypt integration credentials: %s", exc)
+            return
+        if not api_key:
+            return
+        searches = _active_searches(db)
+        scoped = [dict(search.filters or {}) for search in searches if _has_location(search.filters or {})]
+        if not scoped:
+            return
+        _ensure_search_cursors(db, searches)
+        scope = union_search_filters(scoped)
+        if not scope:
+            logger.warning("Saved searches do not contain a Metrapi-supported city/locality/region scope.")
+            return
+        client = MetrapiClient(api_key)
+        bot = TelegramBot(telegram_token, proxy) if telegram_token else None
+        _process_telegram_updates(db, bot)
+        state = _get_or_create_state(db)
+        if not state.feed_cursor:
+            _initialize_feed(db, client, scope)
+            return
+        # The single worker alternates feed polling and bounded initial snapshot pages.
+        # This leaves one request budget for the shared key and all accounts combined.
+        if state.next_channel == "seed":
+            did_seed = _seed_one_search(db, client, searches)
+            state = _get_or_create_state(db)
+            state.next_channel = "feed"
+            db.add(state)
+            db.commit()
+            if did_seed:
+                return
+        _consume_feed(db, client, searches, scope, bot)
+        state = _get_or_create_state(db)
+        state.next_channel = "seed"
+        state.last_worker_at = _utcnow()
+        db.add(state)
+        db.commit()
+
+
+def main() -> None:
+    init_db()
+    logger.info("Cobalt Realty Metrapi/Telegram worker started")
+    while True:
+        started = time.monotonic()
+        try:
+            tick()
+        except MetrapiError as exc:
+            logger.warning("Metrapi request paused: %s", exc)
+            with SessionLocal() as db:
+                state = _get_or_create_state(db)
+                state.last_error = str(exc)[:500]
+                db.add(state)
+                db.commit()
+            if exc.retry_after:
+                time.sleep(min(max(exc.retry_after, 2), 300))
+        except Exception:
+            logger.exception("Worker tick failed")
+        elapsed = time.monotonic() - started
+        time.sleep(max(0.5, REQUEST_INTERVAL_SECONDS - elapsed))
+
+
+if __name__ == "__main__":
+    main()
