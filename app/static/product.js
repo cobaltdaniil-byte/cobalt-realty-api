@@ -1079,7 +1079,8 @@
     } catch (error) {}
   }
   nav();
-  if (path === "/admin/register") renderAuth(true, true);\n  else if (path === "/login") renderAuth(false);
+  if (path === "/admin/register") renderAuth(true, true);
+  else if (path === "/login") renderAuth(false);
   else if (path === "/dashboard") dashboard();
   else if (path === "/moderation") moderation();
   else if (path === "/moderation/properties") propertyModeration();
