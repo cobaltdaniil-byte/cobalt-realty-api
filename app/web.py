@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import String, cast, func, or_
+from sqlalchemy import String, cast, func, or_, text
 from sqlalchemy.orm import Session
 
 from app.schemas import ListingBatchRequest
@@ -685,6 +685,69 @@ def register_web_routes(app: FastAPI) -> None:
     @app.get("/listing/{listing_id}", response_class=HTMLResponse, include_in_schema=False)
     def product_page() -> HTMLResponse:
         return HTMLResponse(PRODUCT_HTML)
+
+    @app.get("/admin/register", response_class=HTMLResponse, include_in_schema=False)
+    def temporary_admin_registration_page(
+        db: Session = Depends(get_db),
+    ) -> HTMLResponse:
+        enabled = os.getenv("COBALT_TEMP_ADMIN_REGISTRATION", "").strip().lower() == "true"
+        account_count = db.query(func.count(WebUser.id)).scalar() or 0
+        if not enabled or account_count > 0:
+            raise HTTPException(status_code=404, detail="Страница первичной регистрации администратора закрыта.")
+        return HTMLResponse(PRODUCT_HTML)
+
+    @app.post("/api/v1/admin/bootstrap", tags=["temporary admin bootstrap"])
+    def bootstrap_first_admin(
+        payload: RegisterPayload,
+        request: Request,
+        response: Response,
+        db: Session = Depends(get_db),
+    ) -> dict:
+        if os.getenv("COBALT_TEMP_ADMIN_REGISTRATION", "").strip().lower() != "true":
+            raise HTTPException(status_code=404, detail="Первичная регистрация администратора отключена.")
+
+        email = payload.email.strip().lower()
+        attempt_key = _login_attempt_key(email, request)
+        _enforce_login_limit(db, attempt_key)
+        if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", email):
+            _record_failed_login(db, attempt_key)
+            raise HTTPException(status_code=422, detail="Укажите корректный email.")
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            # Serialize concurrent first-admin registrations. Only one request can
+            # pass the empty-account check while this transaction holds the lock.
+            db.execute(text("SELECT pg_advisory_xact_lock(73190420261220)"))
+        account_count = db.query(func.count(WebUser.id)).scalar() or 0
+        if account_count > 0:
+            _record_failed_login(db, attempt_key)
+            raise HTTPException(
+                status_code=410,
+                detail="Первый администратор уже зарегистрирован. Повторная регистрация закрыта.",
+            )
+
+        user = WebUser(
+            email=email,
+            display_name=payload.display_name.strip(),
+            password_hash=_password_hash(payload.password),
+            is_admin=True,
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+        raw = secrets.token_urlsafe(48)
+        db.add(DeveloperSession(
+            user_id=user.id,
+            token_hash=_token_hash(raw),
+            expires_at=_now() + SESSION_TTL,
+        ))
+        db.commit()
+        db.refresh(user)
+        _clear_failed_login(db, attempt_key)
+        response.set_cookie(
+            SESSION_COOKIE, raw, max_age=int(SESSION_TTL.total_seconds()),
+            httponly=True, secure=request.url.scheme == "https",
+            samesite="strict", path="/",
+        )
+        return {"user": _public_user(user), "admin": True, "one_time_registration": True}
 
     @app.post("/api/v1/account/register", tags=["accounts"])
     def register_account(
