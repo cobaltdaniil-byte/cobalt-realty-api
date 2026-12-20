@@ -302,14 +302,15 @@
       if (retry) retry.onclick = load;
     }
   }
-  const logoutBtn = document.getElementById("logoutBtn");
-  if (logoutBtn) logoutBtn.onclick = async () => {
-    logoutBtn.disabled = true;
-    try {
-      await api("/api/v1/account/logout", { method: "POST" });
-    } catch (_) {}
-    window.location.replace("/admin/login");
-  };
+  document.querySelectorAll(".logout-action").forEach((logoutBtn) => {
+    logoutBtn.onclick = async () => {
+      logoutBtn.disabled = true;
+      try {
+        await api("/api/v1/account/logout", { method: "POST" });
+      } catch (_) {}
+      window.location.replace("/admin/login");
+    };
+  });
   const refreshBtn = document.getElementById("refreshBtn");
   if (refreshBtn) refreshBtn.onclick = async () => {
     refreshBtn.disabled = true;
