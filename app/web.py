@@ -447,6 +447,22 @@ def _apply_filters(
     max_area: float | None,
     rooms: int | None,
     private_owner_only: bool,
+    *,
+    floor_min: int | None = None,
+    floor_max: int | None = None,
+    floors_min: int | None = None,
+    floors_max: int | None = None,
+    build_year_min: int | None = None,
+    build_year_max: int | None = None,
+    land_area_min: float | None = None,
+    land_area_max: float | None = None,
+    published_days: int | None = None,
+    source: str | None = None,
+    seller_type: str | None = None,
+    with_photo: bool = False,
+    land_status: str | None = None,
+    commercial_type: str | None = None,
+    rent_period: str | None = None,
 ):
     query = query.join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
     query = query.filter(PropertyObject.merged_into_id.is_(None))
@@ -468,12 +484,47 @@ def _apply_filters(
         query = query.filter(PropertyObject.area_total_m2 <= max_area)
     if rooms is not None:
         query = query.filter(PropertyObject.rooms == rooms)
-    if private_owner_only:
+    if floor_min is not None:
+        query = query.filter(PropertyObject.floor >= floor_min)
+    if floor_max is not None:
+        query = query.filter(PropertyObject.floor <= floor_max)
+    if floors_min is not None:
+        query = query.filter(PropertyObject.floors_total >= floors_min)
+    if floors_max is not None:
+        query = query.filter(PropertyObject.floors_total <= floors_max)
+    if build_year_min is not None:
+        query = query.filter(PropertyObject.year_built >= build_year_min)
+    if build_year_max is not None:
+        query = query.filter(PropertyObject.year_built <= build_year_max)
+    if land_area_min is not None:
+        query = query.filter(PropertyObject.land_area_sotka >= land_area_min)
+    if land_area_max is not None:
+        query = query.filter(PropertyObject.land_area_sotka <= land_area_max)
+    if published_days is not None:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=published_days)
+        query = query.filter(func.coalesce(SourceListing.source_published_at, SourceListing.first_seen_at) >= cutoff)
+    if source:
+        query = query.filter(SourceListing.source == source)
+    if with_photo:
+        dialect = query.session.get_bind().dialect.name
+        photo_count = func.jsonb_array_length(SourceListing.photo_refs) if dialect == "postgresql" else func.json_array_length(SourceListing.photo_refs)
+        query = query.filter(photo_count > 0)
+    if land_status:
+        query = query.filter(PropertyObject.attributes["land_status"].as_string() == land_status)
+    if commercial_type:
+        query = query.filter(func.cast(PropertyObject.attributes["commercial_types"], String).ilike("%{}%".format(commercial_type)))
+    if rent_period:
+        query = query.filter(SourceListing.raw_attributes["rent_period"].as_string() == rent_period)
+    if private_owner_only or seller_type:
         query = query.outerjoin(SellerEntity, SourceListing.seller_entity_id == SellerEntity.id)
-        query = query.filter(
-            SellerEntity.seller_type == "private_owner",
-            SellerEntity.needs_review.is_(False),
-        )
+        if private_owner_only:
+            query = query.filter(
+                SellerEntity.seller_type == "private_owner",
+                SellerEntity.needs_review.is_(False),
+            )
+        elif seller_type:
+            mapped_seller = {"private": "private_owner", "agency": "agency", "developer": "developer"}.get(seller_type, seller_type)
+            query = query.filter(SellerEntity.seller_type == mapped_seller)
     return query
 
 
