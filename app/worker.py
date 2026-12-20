@@ -169,8 +169,10 @@ def _format_notification(item: dict, event: str) -> str:
     source = html.escape(str(item.get("source") or "источник"))
     source_url = item.get("url") if isinstance(item.get("url"), str) and item.get("url", "").startswith("https://") else None
     headline = "Новое в ленте Metrapi" if event == "new" else "Изменилась цена"
-    published = parse_iso_datetime(item.get("published_at"))
-    published_text = f"Опубликовано: {published.astimezone(timezone.utc).strftime('%d.%m.%Y')}\n" if published else ""
+    published = parse_iso_datetime(item.get("published_at") or item.get("first_seen"))
+    published_text = f"Опубликовано на площадке: {published.astimezone(timezone.utc).strftime('%d.%m.%Y')}\n" if published else ""
+    event_at = parse_iso_datetime(item.get("event_at"))
+    event_text = f"Появилось в ленте Metrapi: {event_at.astimezone(timezone.utc).strftime('%d.%m.%Y %H:%M UTC')}\n" if event_at else ""
     previous = item.get("price_prev")
     previous_text = ""
     if event == "price" and previous:
@@ -183,6 +185,7 @@ def _format_notification(item: dict, event: str) -> str:
         f"<b>{headline}</b>\n<b>{title}</b>\n{address}\n"
         + (" · ".join(facts) + "\n" if facts else "")
         + published_text
+        + event_text
         + f"<b>{html.escape(price_text)}</b>{previous_text}\nИсточник: {source}{link}"
     )[:3900]
 
