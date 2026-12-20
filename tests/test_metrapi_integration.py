@@ -217,3 +217,25 @@ def test_geographic_feed_scope_always_includes_commercial():
     assert scope["locality"] == "Стерлитамак"
     assert scope["region"] == "Республика Башкортостан"
     assert scope["realty_type"] == ["flat", "house", "land", "commercial"]
+
+
+def test_zone_code_and_event_times_survive_metrapi_normalization():
+    item = sample_metrapi_item(
+        city="bashkortostan",
+        locality="Стерлитамак",
+        first_seen="2026-12-19T10:00:00Z",
+        event_at="2026-12-20T12:30:00Z",
+        last_seen="2026-12-20T12:15:00Z",
+    )
+    payload = item_to_listing_payload(item)
+    assert payload is not None
+    assert payload["attributes"]["city"] == "bashkortostan"
+    assert payload["attributes"]["event_at"] == "2026-12-20T12:30:00Z"
+    assert payload["attributes"]["first_seen"] == "2026-12-19T10:00:00Z"
+    assert payload["attributes"]["last_seen"] == "2026-12-20T12:15:00Z"
+
+
+def test_invalid_numeric_metrapi_fields_do_not_crash_saved_search_matching():
+    item = sample_metrapi_item(area_total="not-a-number", floor="unknown")
+    assert not item_matches_filters(item, {"min_area": 40})
+    assert not item_matches_filters(item, {"floor_min": 2})
