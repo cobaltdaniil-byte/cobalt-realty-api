@@ -2,7 +2,9 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feature/metrapi-catalog-telegram-2026-12-20
   pull_request:
     branches: [main]
 
@@ -14,7 +16,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Install dependencies
         run: pip install -e ".[test]"
+      - name: Check browser JavaScript
+        run: |
+          node --check app/static/product.js
+          node --check app/static/admin.js
       - name: Run tests
         run: pytest -q
