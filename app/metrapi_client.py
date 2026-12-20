@@ -349,7 +349,7 @@ def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
     raw_phone_fields = {"phone", "phones", "phone_redirect", "phone_ads_count", "phone_checked_at"}
     private_or_transport_fields = {
         "seller_name", "seller_company", "source", "source_id", "url",
-        "event", "event_seq", "event_at", "group_id", "group_spread_m",
+        "event", "event_seq", "group_id", "group_spread_m",
         "photos", "price_history", "sources",
     }
     extra = {
