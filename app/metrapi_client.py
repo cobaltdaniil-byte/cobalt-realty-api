@@ -57,12 +57,17 @@ class MetrapiClient:
 
     def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         safe_path = "/" + path.lstrip("/")
-        with httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False) as client:
-            response = client.get(
-                BASE_URL + safe_path,
-                params=params or {},
-                headers={"X-Api-Key": self.api_key, "Accept": "application/json"},
-            )
+        try:
+            with httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False) as client:
+                response = client.get(
+                    BASE_URL + safe_path,
+                    params=params or {},
+                    headers={"X-Api-Key": self.api_key, "Accept": "application/json"},
+                )
+        except httpx.TimeoutException as exc:
+            raise MetrapiError("Metrapi не ответил вовремя.", retry_after=15) from exc
+        except httpx.HTTPError as exc:
+            raise MetrapiError("Временная ошибка соединения с Metrapi.", retry_after=15) from exc
         if response.status_code == 429:
             retry_after = None
             reason = None
@@ -74,19 +79,33 @@ class MetrapiClient:
                         retry_after = int(detail["retry_after"])
             except (TypeError, ValueError, AttributeError):
                 pass
-            if reason == "daily_limit_exceeded" or "daily limit" in response.text.casefold():
+            body_text = response.text.casefold()
+            daily_quota = (
+                reason in {"daily_limit_exceeded", "daily_quota_exceeded", "quota_exceeded"}
+                or "daily limit" in body_text
+                or "daily quota" in body_text
+                or "quota exceeded" in body_text
+            )
+            if daily_quota:
                 moscow_now = datetime.now(ZoneInfo("Europe/Moscow"))
                 reset = moscow_now.replace(hour=3, minute=0, second=0, microsecond=0)
                 if reset <= moscow_now:
                     reset += timedelta(days=1)
                 retry_after = max(60, int((reset - moscow_now).total_seconds()))
+            elif retry_after is None:
+                # A malformed or undocumented 429 must never turn into a tight retry loop.
+                retry_after = 3
             raise MetrapiError(
-                "Metrapi ограничил частоту запросов." if retry_after is not None else "Дневная квота Metrapi исчерпана.",
+                "Дневная квота Metrapi исчерпана." if daily_quota else "Metrapi ограничил частоту запросов.",
                 status_code=429,
                 retry_after=retry_after,
             )
         if response.status_code in (401, 403):
-            raise MetrapiError("Metrapi не принял API-ключ или доступ не входит в тариф.", status_code=response.status_code)
+            raise MetrapiError(
+                "Metrapi не принял API-ключ или доступ не входит в тариф.",
+                status_code=response.status_code,
+                retry_after=300,
+            )
         if response.status_code == 410:
             raise MetrapiError("Курсор Metrapi устарел. Требуется повторная начальная загрузка.", status_code=410)
         if response.status_code >= 400:
@@ -96,7 +115,12 @@ class MetrapiClient:
                 detail = str(body.get("detail", body.get("message", detail)))[:300]
             except ValueError:
                 detail = response.text[:300]
-            raise MetrapiError(f"Metrapi HTTP {response.status_code}: {detail}", status_code=response.status_code)
+            retry_after = 60 if response.status_code >= 500 else 30
+            raise MetrapiError(
+                f"Metrapi HTTP {response.status_code}: {detail}",
+                status_code=response.status_code,
+                retry_after=retry_after,
+            )
         try:
             payload = response.json()
         except ValueError as exc:
