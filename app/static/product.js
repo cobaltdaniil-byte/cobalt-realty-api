@@ -512,7 +512,7 @@
           if (!Number.isNaN(timestamp.getTime())) rendered = timestamp.toLocaleString("ru-RU");
         }
         const label = attributeNames[key] ||
-          (/^[\\u0400-\\u04FF0-9\\s-]+$/.test(key) ? key.replace(/_/g, " ") : "Дополнительная характеристика");
+          (/^[\u0400-\u04FF0-9\s-]+$/.test(key) ? key.replace(/_/g, " ") : "Дополнительная характеристика");
         facts.push([label, rendered]);
       });
       const source = safeUrl(item.source_url);

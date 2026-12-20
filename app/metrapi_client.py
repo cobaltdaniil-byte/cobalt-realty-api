@@ -377,7 +377,7 @@ def _metrapi_seller_type(item: dict[str, Any]) -> tuple[str, str | None]:
     }
     source_label = raw_values[0] if raw_values else None
     for raw in raw_values:
-        normalized = re.sub(r"\\s+", " ", raw.casefold().replace("ё", "е").replace("_", " ").replace("-", " ")).strip()
+        normalized = re.sub(r"\s+", " ", raw.casefold().replace("ё", "е").replace("_", " ").replace("-", " ")).strip()
         canonical = aliases.get(normalized)
         if canonical:
             return canonical, raw
