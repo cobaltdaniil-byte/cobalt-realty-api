@@ -18,7 +18,7 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends python3 python3-venv python3-pip postgresql-client
+apt-get install -y --no-install-recommends python3 python3-venv python3-pip postgresql-client sudo
 
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 if ! "$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
