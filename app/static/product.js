@@ -346,7 +346,8 @@
         showSearchMessage("Поиск сохранён в личном кабинете.");
       } catch (error) {
         if (error.status === 401) {
-          searchMessage.innerHTML = 'Чтобы сохранить поиск, <a href="/login">войдите в аккаунт</a>. После входа вернитесь к этому запросу.';
+          const returnUrl = currentUrl(activeFilters);
+          searchMessage.innerHTML = 'Чтобы сохранить поиск, <a href="/login?next=' + encodeURIComponent(returnUrl) + '">войдите в аккаунт</a>. После входа вы вернётесь к этому запросу.';
           searchMessage.classList.remove("hidden");
           searchMessage.classList.add("notice");
         } else {
@@ -539,7 +540,10 @@
         await api("/api/v1/account/" + (signup ? "register" : "login"), {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
         });
-        window.location.href = "/dashboard";
+        const requestedNext = new URLSearchParams(window.location.search).get("next") || "";
+        const safeNext = requestedNext.startsWith("/") && !requestedNext.startsWith("//")
+          ? requestedNext : "/dashboard";
+        window.location.href = safeNext;
       } catch (error) { showError(error); }
     };
   }
