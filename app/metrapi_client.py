@@ -1,0 +1,260 @@
+"""Small, server-side Metrapi REST client. Never exposes the API key to browsers."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+BASE_URL = "https://api.metrapi.ru"
+
+
+class MetrapiError(RuntimeError):
+    def __init__(self, message: str, *, status_code: int | None = None, retry_after: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after = retry_after
+
+
+class MetrapiClient:
+    def __init__(self, api_key: str, timeout: float = 25.0):
+        self.api_key = api_key.strip()
+        if not self.api_key:
+            raise MetrapiError("Metrapi API key is not configured.")
+        self.timeout = timeout
+
+    def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        safe_path = "/" + path.lstrip("/")
+        with httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False) as client:
+            response = client.get(
+                BASE_URL + safe_path,
+                params=params or {},
+                headers={"X-Api-Key": self.api_key, "Accept": "application/json"},
+            )
+        if response.status_code == 429:
+            retry_after = None
+            try:
+                retry_after = int(response.json().get("detail", {}).get("retry_after"))
+            except (TypeError, ValueError, AttributeError):
+                pass
+            raise MetrapiError("Metrapi ограничил частоту запросов.", status_code=429, retry_after=retry_after)
+        if response.status_code in (401, 403):
+            raise MetrapiError("Metrapi не принял API-ключ или доступ не входит в тариф.", status_code=response.status_code)
+        if response.status_code == 410:
+            raise MetrapiError("Курсор Metrapi устарел. Требуется повторная начальная загрузка.", status_code=410)
+        if response.status_code >= 400:
+            detail = "ошибка API"
+            try:
+                body = response.json()
+                detail = str(body.get("detail", body.get("message", detail)))[:300]
+            except ValueError:
+                detail = response.text[:300]
+            raise MetrapiError(f"Metrapi HTTP {response.status_code}: {detail}", status_code=response.status_code)
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise MetrapiError("Metrapi вернул некорректный JSON.") from exc
+        if not isinstance(payload, dict):
+            raise MetrapiError("Metrapi вернул неожиданный формат ответа.")
+        return payload
+
+    def test_key(self) -> dict[str, Any]:
+        payload = self.get("/v1/items", {"limit": 1})
+        items = payload.get("items")
+        if not isinstance(items, list):
+            raise MetrapiError("Ключ принят, но ответ /v1/items имеет неожиданный формат.")
+        return {"ok": True, "sample_count": len(items), "reported_count": payload.get("count")}
+
+
+def cities_directory(timeout: float = 15.0) -> list[dict[str, Any]]:
+    """The city directory is public per Metrapi docs and does not consume keyed read quota."""
+    with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+        response = client.get(BASE_URL + "/v1/cities", headers={"Accept": "application/json"})
+    response.raise_for_status()
+    payload = response.json()
+    cities = payload.get("cities", []) if isinstance(payload, dict) else []
+    return [
+        {"code": str(row.get("code")), "name": str(row.get("name")), "count": int(row.get("count") or 0)}
+        for row in cities
+        if isinstance(row, dict) and row.get("code") and row.get("name")
+    ]
+
+
+def search_filters(filters: dict[str, Any]) -> dict[str, Any]:
+    """Translate Cobalt saved-search filters to Metrapi's parameter names."""
+    result: dict[str, Any] = {}
+    city_code = filters.get("city_code") or filters.get("metrapi_city_code")
+    city_name = filters.get("city") or filters.get("locality")
+    if city_code:
+        result["city"] = city_code
+    if city_name:
+        result["locality"] = city_name
+    if filters.get("region"):
+        result["region"] = filters["region"]
+    type_map = {"apartment": "flat", "house": "house", "land": "land", "commercial": "commercial"}
+    property_type = filters.get("property_type")
+    if property_type in type_map:
+        result["realty_type"] = type_map[property_type]
+    if filters.get("deal_type") in {"sale", "rent"}:
+        result["deal_type"] = filters["deal_type"]
+    for source, target in (
+        ("min_price", "price_min"), ("max_price", "price_max"),
+        ("min_area", "area_min"), ("max_area", "area_max"),
+        ("rooms", "rooms"), ("district", "district"),
+        ("published_days", "published_days"), ("source", "source"),
+    ):
+        value = filters.get(source)
+        if value not in (None, ""):
+            result[target] = value
+    if filters.get("with_photo") in (True, "true", "1", 1):
+        result["with_photo"] = 1
+    # Keep a bounded first page for trial keys; cursor pagination is handled by the worker.
+    return result
+
+
+def union_search_filters(searches: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build the smallest supported shared feed scope for all currently saved searches."""
+    result: dict[str, Any] = {}
+    for key in ("city", "realty_type", "deal_type", "source"):
+        values: set[str] = set()
+        for filters in searches:
+            translated = search_filters(filters)
+            value = translated.get(key)
+            if value:
+                values.update(str(x) for x in value) if isinstance(value, list) else values.add(str(value))
+        if values:
+            result[key] = sorted(values)
+    # A national unfiltered feed is intentionally disabled: every saved search must have a city or region.
+    return result
+
+
+def parse_iso_datetime(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed
+    except (TypeError, ValueError):
+        return None
+
+
+def item_matches_filters(item: dict[str, Any], filters: dict[str, Any]) -> bool:
+    translated = search_filters(filters)
+    if translated.get("city") and item.get("city") not in ([translated["city"]] if not isinstance(translated["city"], list) else translated["city"]):
+        return False
+    if translated.get("locality") and str(item.get("locality") or "").casefold() != str(translated["locality"]).casefold():
+        return False
+    if translated.get("region") and str(item.get("region") or "").casefold() != str(translated["region"]).casefold():
+        return False
+    if translated.get("realty_type") and item.get("realty_type") != translated["realty_type"]:
+        return False
+    if translated.get("deal_type") and item.get("deal_type") != translated["deal_type"]:
+        return False
+    checks = (
+        ("price", "price_min", lambda v, b: float(v) >= float(b)),
+        ("price", "price_max", lambda v, b: float(v) <= float(b)),
+        ("area_total", "area_min", lambda v, b: float(v) >= float(b)),
+        ("area_total", "area_max", lambda v, b: float(v) <= float(b)),
+        ("rooms", "rooms", lambda v, b: int(v) == int(b)),
+    )
+    for field, bound, compare in checks:
+        if bound in translated:
+            value = item.get(field)
+            if value is None:
+                return False
+            if not compare(value, translated[bound]):
+                return False
+    if translated.get("district") and str(item.get("district") or "").casefold() != str(translated["district"]).casefold():
+        return False
+    if translated.get("source") and item.get("source") not in ([translated["source"]] if not isinstance(translated["source"], list) else translated["source"]):
+        return False
+    return True
+
+
+def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
+    """Map one Metrapi source publication to Cobalt's normalized ingestion schema."""
+    from app.schemas import ListingCreateRequest
+
+    source = str(item.get("source") or "").strip().lower()
+    source_id = str(item.get("source_id") or "").strip()
+    realty_type = str(item.get("realty_type") or "").lower()
+    deal_type = str(item.get("deal_type") or "").lower()
+    types = {"flat": "apartment", "house": "house", "land": "land", "commercial": "commercial"}
+    if not source or not source_id or realty_type not in types or deal_type not in {"sale", "rent"}:
+        return None
+    if types[realty_type] == "land" and deal_type == "rent":
+        return None
+    price = item.get("price")
+    try:
+        price_value = float(price)
+    except (TypeError, ValueError):
+        return None
+    if price_value <= 0:
+        return None
+
+    seller_raw = str(item.get("seller_type") or "").lower()
+    seller_map = {"private": "private_owner", "owner": "private_owner", "agency": "agency", "agent": "agent", "developer": "developer"}
+    seller_type = seller_map.get(seller_raw, "unknown")
+    photos = [p for p in (item.get("photos") or []) if isinstance(p, str) and p.startswith(("https://", "http://"))]
+    photos = photos[:50]
+    published_at = parse_iso_datetime(item.get("published_at"))
+    location = item.get("address") or None
+    raw_phone_fields = {"phone", "phones", "phone_redirect", "phone_ads_count", "phone_checked_at"}
+    extra = {k: v for k, v in item.items() if k not in raw_phone_fields and k not in {"photos", "price_history", "sources"}}
+    payload = {
+        "property_type": types[realty_type],
+        "deal_type": deal_type,
+        "price": price_value,
+        "currency": "RUB",
+        "region": item.get("region"),
+        "city": item.get("locality") or item.get("city_name") or None,
+        "district": item.get("district"),
+        "address_raw": location,
+        "latitude": item.get("lat"),
+        "longitude": item.get("lon"),
+        "area_total_m2": item.get("area_total"),
+        "area_living_m2": item.get("area_living"),
+        "area_kitchen_m2": item.get("area_kitchen"),
+        "land_area_sotka": item.get("land_area"),
+        "rooms": item.get("rooms"),
+        "floor": item.get("floor"),
+        "floors_total": item.get("floors_total"),
+        "year_built": item.get("build_year"),
+        "photos": photos,
+        "description": item.get("description"),
+        "title": item.get("title"),
+        "source": source,
+        "source_listing_id": source_id,
+        "source_url": item.get("url"),
+        "source_published_at": published_at,
+        "seller_type": seller_type,
+        "status": "withdrawn" if item.get("delisted_at") else "active",
+        "seller": {
+            "source_seller_label": seller_raw or None,
+            "profile_name": item.get("seller_name"),
+            "legal_entity_name": item.get("seller_company"),
+        },
+        "attributes": {**extra, "metrapi_group_id": item.get("group_id"), "group_spread_m": item.get("group_spread_m")},
+    }
+    # Validate in the same schema as manual and partner ingestion.
+    try:
+        validated = ListingCreateRequest.model_validate(payload)
+    except Exception:
+        return None
+    return validated.model_dump(mode="json")
+
+
+def item_to_search_params(item: dict[str, Any]) -> dict[str, Any]:
+    """Presentation-safe canonical record returned to the local catalogue."""
+    return {
+        "source": item.get("source"),
+        "source_id": item.get("source_id"),
+        "group_id": item.get("group_id"),
+        "title": item.get("title"),
+        "url": item.get("url"),
+        "price": item.get("price"),
+        "price_prev": item.get("price_prev"),
+        "deal_type": item.get("deal_type"),
+        "realty_type": item.get("realty_type"),
+    }
