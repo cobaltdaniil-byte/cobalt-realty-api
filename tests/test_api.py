@@ -41,6 +41,7 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def reset_database(monkeypatch):
     monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "test-initial-admin-code")
+    client.cookies.clear()
     Base.metadata.drop_all(bind=TEST_ENGINE)
     Base.metadata.create_all(bind=TEST_ENGINE)
     yield
@@ -732,8 +733,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.20" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.20")
+    assert "/static/product.js?v=0.3.21" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.21")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -754,17 +755,42 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert "Модерация продавцов" in browser_bundle.text
     assert "/api/v1/moderation/session" in browser_bundle.text
 
-    registered = client.post(
-        "/api/v1/account/register",
+    with TestingSessionLocal() as db:
+        admin = models.WebUser(
+            email="admin@cobaltinc.example",
+            display_name="Администратор",
+            password_hash=web_module._password_hash("secure-admin-password"),
+            is_active=True,
+            is_admin=True,
+        )
+        db.add(admin)
+        db.commit()
+
+    admin_login = client.post(
+        "/api/v1/admin/login",
+        json={"email": "admin@cobaltinc.example", "password": "secure-admin-password"},
+    )
+    assert admin_login.status_code == 200, admin_login.text
+    user_created = client.post(
+        "/api/v1/admin/users",
         json={
             "email": "Buyer@example.test",
             "display_name": "Покупатель",
             "password": "secure-test-password",
-            "bootstrap_token": "test-initial-admin-code",
         },
     )
-    assert registered.status_code == 200, registered.text
-    assert registered.json()["user"]["email"] == "buyer@example.test"
+    assert user_created.status_code == 200, user_created.text
+    assert user_created.json()["item"]["email"] == "buyer@example.test"
+    assert user_created.json()["item"]["is_admin"] is False
+
+    client.post("/api/v1/account/logout")
+    user_login = client.post(
+        "/api/v1/account/login",
+        json={"email": "Buyer@example.test", "password": "secure-test-password"},
+    )
+    assert user_login.status_code == 200, user_login.text
+    assert user_login.json()["user"]["email"] == "buyer@example.test"
+    assert user_login.json()["user"]["is_admin"] is False
     assert "cobalt_session" in client.cookies
 
     me = client.get("/api/v1/account/me")
@@ -828,56 +854,86 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
 
 
 
-def test_temporary_admin_registration_is_single_use(monkeypatch):
+def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
     monkeypatch.setenv("COBALT_TEMP_ADMIN_REGISTRATION", "true")
+    assert client.get("/admin/register").status_code == 404
 
-    registration_page = client.get("/admin/register")
-    assert registration_page.status_code == 200
-    assert "product.js?v=0.3.20" in registration_page.text
-
-    created = client.post(
+    bootstrap = client.post(
         "/api/v1/admin/bootstrap",
         json={
-            "email": "owner@cobaltinc.example",
-            "display_name": "Владелец Cobalt",
+            "email": "not-used@cobaltinc.example",
+            "display_name": "Not used",
             "password": "temporary-admin-password",
+        },
+    )
+    assert bootstrap.status_code == 404
+    assert client.post(
+        "/api/v1/account/register",
+        json={
+            "email": "not-used@cobaltinc.example",
+            "display_name": "Not used",
+            "password": "temporary-admin-password",
+            "bootstrap_token": "test-initial-admin-code",
+        },
+    ).status_code == 404
+
+
+def test_admin_and_user_authentication_are_separate():
+    assert client.get("/admin/login").status_code == 200
+    assert client.get("/login").status_code == 200
+    browser_bundle = client.get("/static/product.js?v=0.3.21")
+    assert browser_bundle.status_code == 200
+    assert "Вход администратора" in browser_bundle.text
+    assert "Вход пользователя" in browser_bundle.text
+
+    with TestingSessionLocal() as db:
+        admin = models.WebUser(
+            email="admin@cobaltinc.example",
+            display_name="Администратор",
+            password_hash=web_module._password_hash("secure-admin-password"),
+            is_active=True,
+            is_admin=True,
+        )
+        db.add(admin)
+        db.commit()
+
+    admin_login = client.post(
+        "/api/v1/admin/login",
+        json={"email": "admin@cobaltinc.example", "password": "secure-admin-password"},
+    )
+    assert admin_login.status_code == 200, admin_login.text
+    assert admin_login.json()["user"]["is_admin"] is True
+
+    created = client.post(
+        "/api/v1/admin/users",
+        json={
+            "email": "buyer@example.test",
+            "display_name": "Покупатель",
+            "password": "secure-user-password",
         },
     )
     assert created.status_code == 200, created.text
-    assert created.json()["user"]["is_admin"] is True
-    assert created.json()["one_time_registration"] is True
+    assert created.json()["item"]["is_admin"] is False
+    client.post("/api/v1/account/logout")
 
-    identity = client.get("/api/v1/account/me")
-    assert identity.status_code == 200
-    assert identity.json()["is_admin"] is True
-    assert identity.json()["email"] == "owner@cobaltinc.example"
-
-    closed_page = client.get("/admin/register")
-    assert closed_page.status_code == 404
-
-    second_attempt = client.post(
-        "/api/v1/admin/bootstrap",
-        json={
-            "email": "another@cobaltinc.example",
-            "display_name": "Второй",
-            "password": "another-temporary-password",
-        },
+    user_login = client.post(
+        "/api/v1/account/login",
+        json={"email": "buyer@example.test", "password": "secure-user-password"},
     )
-    assert second_attempt.status_code == 410
+    assert user_login.status_code == 200, user_login.text
+    assert user_login.json()["user"]["is_admin"] is False
+    assert client.get("/api/v1/admin/users").status_code == 403
+    assert client.post(
+        "/api/v1/admin/login",
+        json={"email": "buyer@example.test", "password": "secure-user-password"},
+    ).status_code == 401
 
-
-def test_temporary_admin_registration_is_disabled_without_flag(monkeypatch):
-    monkeypatch.delenv("COBALT_TEMP_ADMIN_REGISTRATION", raising=False)
-    assert client.get("/admin/register").status_code == 404
-    response = client.post(
-        "/api/v1/admin/bootstrap",
-        json={
-            "email": "not-allowed@cobaltinc.example",
-            "display_name": "Не допущен",
-            "password": "temporary-admin-password",
-        },
-    )
-    assert response.status_code == 404
+    client.post("/api/v1/account/logout")
+    assert client.post(
+        "/api/v1/account/login",
+        json={"email": "admin@cobaltinc.example", "password": "secure-admin-password"},
+    ).status_code == 403
+    assert client.get("/api/v1/admin/integrations/status").status_code == 401
 
 
 def test_listing_detail_api_exposes_photo_gallery_seller_review_and_price_history(monkeypatch):
@@ -1301,9 +1357,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.20" in page.text
+    assert "product.js?v=0.3.21" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.20")
+    bundle = client.get("/static/product.js?v=0.3.21")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1439,9 +1495,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.20" in page.text
+    assert "product.js?v=0.3.21" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.20")
+    bundle = client.get("/static/product.js?v=0.3.21")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -1586,9 +1642,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.20" in page.text
+    assert "product.js?v=0.3.21" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.20")
+    bundle = client.get("/static/product.js?v=0.3.21")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -1707,9 +1763,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.20" in page.text
+    assert "product.js?v=0.3.21" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.20")
+    bundle = client.get("/static/product.js?v=0.3.21")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text
