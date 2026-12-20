@@ -151,6 +151,8 @@ def _upsert_property(
     # Data arriving through a merged alias may conflict with the surviving object.
     # Preserve the survivor's property attributes; source listing metadata still updates.
     if not redirected_alias:
+        merged_attributes = dict(property_obj.attributes or {})
+        merged_attributes.update(payload.attributes.model_dump(exclude_none=True))
         for field in (
             "region", "city", "district", "street", "house_number", "unit_number", "cadastral_number", "address_raw",
             "latitude", "longitude", "area_total_m2", "area_living_m2", "area_kitchen_m2",
@@ -160,7 +162,7 @@ def _upsert_property(
             if value is not None:
                 setattr(property_obj, field, value)
         property_obj.country_code = payload.country_code.upper()
-        property_obj.attributes = payload.attributes.model_dump(exclude_none=True)
+        property_obj.attributes = merged_attributes
     property_obj.updated_at = datetime.now(timezone.utc)
     db.flush()
     return property_obj
