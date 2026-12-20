@@ -467,7 +467,7 @@
       const p = item.property || {};
       const govSuitable = isGovSuitable(item);
       const govSuitabilityHtml = govSuitable
-        ? '<span class="gov-eligibility-detail">Подходит под гос</span>'
+        ? '<span class="gov-eligibility-detail">Подходит под ГОС</span>'
         : "";
       const photos = (item.photos || []).map(safeUrl).filter(Boolean);
       const seller = item.seller || null;
