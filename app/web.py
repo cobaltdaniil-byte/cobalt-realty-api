@@ -17,13 +17,17 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import String, cast, func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.schemas import ListingBatchRequest
+from app.integration_models import IntegrationSettings
+from app.metrapi_client import MetrapiClient, MetrapiError, item_to_listing_payload, reserve_request_slot, search_filters
+from app.secret_store import decrypt_secret
+from app.schemas import ListingBatchRequest, ListingCreateRequest
 from app.sources.yrl import YRLFeedError, parse_yrl_feed
 
 from app.database import get_db
-from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
+from app.models import DeveloperAPIKey, DeveloperSession, ListingPriceHistory, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
@@ -201,6 +205,12 @@ def require_developer_api_key(
 class LoginPayload(BaseModel):
     email: str = Field(min_length=5, max_length=320)
     password: str = Field(min_length=1, max_length=200)
+
+
+class RegistrationPayload(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    display_name: str = Field(min_length=2, max_length=100)
+    password: str = Field(min_length=10, max_length=200)
 
 
 class APIKeyCreatePayload(BaseModel):
@@ -549,7 +559,7 @@ def _apply_filters(
 
 PRODUCT_HTML = """<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cobalt Realty — недвижимость и API</title>
+<title>Cobalt Realty — недвижимость нового уровня</title>
 <style>
 :root{--ink:#17243d;--muted:#718096;--blue:#2763e8;--line:#e6ebf2;--paper:#f5f7fb}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
@@ -655,12 +665,80 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 @media(max-width:580px){.review-form{grid-template-columns:1fr}.review-form .review-note{grid-column:auto}.review-card-head{flex-direction:column}}
 @media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.search{grid-template-columns:1fr 1fr}.filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.detailgrid{grid-template-columns:1fr}}
 @media(max-width:580px){.nav{padding:14px 16px}.links{gap:10px;font-size:12px}.wrap{padding:0 16px}.hero{padding:42px 0}.search,.grid,.filter-grid{grid-template-columns:1fr}.cover{height:220px}.filter-bottom{align-items:flex-start;flex-direction:column}.filter-actions{width:100%}.filter-actions .btn{flex:1}.saved-search{align-items:flex-start;flex-direction:column;width:100%}}
-</style></head>
+</style><link rel="stylesheet" href="/static/luxury.css?v=1"></head>
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
-<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
+<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a><a id="registerNav" class="nav-cta" href="/register">Регистрация</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.21"></script></body></html>"""
+<script src="/static/product.js?v=0.3.22"></script></body></html>"""
 
+
+
+
+def _load_metrapi_preview(db: Session, filters: dict, limit: int) -> dict:
+    """Load one bounded Metrapi page when a geographic catalog search has no local rows."""
+    if not any(filters.get(key) for key in ("city", "city_code", "region")):
+        return {"status": "location_required"}
+    settings = db.get(IntegrationSettings, 1)
+    if settings is None or not settings.metrapi_key_enc:
+        return {"status": "not_configured", "message": "Ключ Metrapi ещё не настроен администратором."}
+    try:
+        api_key = decrypt_secret(settings.metrapi_key_enc)
+        params = search_filters(filters)
+        params["limit"] = min(max(int(limit), 1), 50)
+        params["price_history"] = 1
+        reserve_request_slot(db)
+        response = MetrapiClient(api_key).get("/v1/items", params)
+        records = response.get("items")
+        if not isinstance(records, list):
+            raise MetrapiError("Metrapi вернул неожиданный формат списка объявлений.")
+        imported = 0
+        for item in records:
+            if not isinstance(item, dict):
+                continue
+            try:
+                payload = item_to_listing_payload(item)
+                if payload is None:
+                    continue
+                listing = create_or_update_listing(db, ListingCreateRequest.model_validate(payload))
+                for point in (item.get("price_history") or []):
+                    if not isinstance(point, dict) or point.get("new") is None:
+                        continue
+                    try:
+                        parsed = datetime.fromisoformat(str(point.get("at")).replace("Z", "+00:00"))
+                        if parsed.tzinfo is None:
+                            parsed = parsed.replace(tzinfo=timezone.utc)
+                        price_value = float(point["new"])
+                    except (TypeError, ValueError):
+                        continue
+                    exists = db.query(ListingPriceHistory.id).filter(
+                        ListingPriceHistory.source_listing_id == listing.id,
+                        ListingPriceHistory.observed_at == parsed,
+                        ListingPriceHistory.price == price_value,
+                    ).first()
+                    if not exists:
+                        db.add(ListingPriceHistory(
+                            source_listing_id=listing.id, price=price_value, currency="RUB",
+                            observed_at=parsed, change_kind="metrapi_history",
+                        ))
+                db.commit()
+                imported += 1
+            except Exception:
+                db.rollback()
+        return {
+            "status": "loaded",
+            "imported": imported,
+            "reported_count": response.get("count"),
+            "message": (
+                f"Metrapi: импортировано объявлений — {imported}."
+                if imported else "Metrapi ответил, но по этим параметрам нет подходящих объявлений."
+            ),
+        }
+    except MetrapiError as exc:
+        db.rollback()
+        return {"status": "error", "message": str(exc)}
+    except Exception:
+        db.rollback()
+        return {"status": "error", "message": "Не удалось загрузить каталог из Metrapi. Проверьте ключ и статус интеграции в админ-панели."}
 
 def register_web_routes(app: FastAPI) -> None:
     app.mount(
@@ -671,6 +749,7 @@ def register_web_routes(app: FastAPI) -> None:
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/register", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/admin/login", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/moderation", response_class=HTMLResponse, include_in_schema=False)
@@ -679,6 +758,50 @@ def register_web_routes(app: FastAPI) -> None:
     @app.get("/listing/{listing_id}", response_class=HTMLResponse, include_in_schema=False)
     def product_page() -> HTMLResponse:
         return HTMLResponse(PRODUCT_HTML)
+
+    @app.post("/api/v1/account/register", tags=["accounts"])
+    def register_account(
+        payload: RegistrationPayload,
+        request: Request,
+        response: Response,
+        db: Session = Depends(get_db),
+    ) -> dict:
+        email = payload.email.strip().lower()
+        display_name = payload.display_name.strip()
+        if not re.fullmatch(r"[^@\\s]+@[^@\\s]+\\.[^@\\s]+", email):
+            raise HTTPException(status_code=422, detail="Укажите корректный e-mail.")
+        if len(display_name) < 2:
+            raise HTTPException(status_code=422, detail="Имя должно содержать минимум два символа.")
+        attempt_key = _login_attempt_key(email, request)
+        _enforce_login_limit(db, attempt_key)
+        if db.query(WebUser.id).filter(func.lower(WebUser.email) == email).first():
+            _record_failed_login(db, attempt_key)
+            raise HTTPException(status_code=409, detail="Аккаунт с таким e-mail уже существует. Войдите в него.")
+        user = WebUser(
+            email=email,
+            display_name=display_name,
+            password_hash=_password_hash(payload.password),
+            is_active=True,
+            is_admin=False,
+        )
+        raw = secrets.token_urlsafe(48)
+        try:
+            db.add(user)
+            db.flush()
+            db.add(DeveloperSession(
+                user_id=user.id, token_hash=_token_hash(raw), expires_at=_now() + SESSION_TTL
+            ))
+            db.commit()
+            db.refresh(user)
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Аккаунт с таким e-mail уже существует. Войдите в него.") from exc
+        response.set_cookie(
+            SESSION_COOKIE, raw, max_age=int(SESSION_TTL.total_seconds()),
+            httponly=True, secure=request.url.scheme == "https",
+            samesite="strict", path="/",
+        )
+        return {"user": _public_user(user)}
 
     @app.post("/api/v1/account/login", tags=["accounts"])
     def login_account(
@@ -1529,6 +1652,27 @@ def register_web_routes(app: FastAPI) -> None:
             region=region, metro=metro, microdistrict=microdistrict, city_code=city_code,
             exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
         )
+        metrapi_status = None
+        local_matches = query.with_entities(func.count(SourceListing.id)).scalar() or 0
+        if local_matches == 0 and offset == 0 and any((city, city_code, region)):
+            metrapi_filters = {
+                "city": city, "city_code": city_code, "region": region,
+                "district": district, "metro": metro, "microdistrict": microdistrict,
+                "property_type": property_type, "deal_type": deal_type,
+                "min_price": min_price, "max_price": max_price,
+                "min_area": min_area, "max_area": max_area, "rooms": rooms,
+                "floor_min": floor_min, "floor_max": floor_max,
+                "floors_min": floors_min, "floors_max": floors_max,
+                "build_year_min": build_year_min, "build_year_max": build_year_max,
+                "land_area_min": land_area_min, "land_area_max": land_area_max,
+                "published_days": published_days, "source": source, "seller_type": seller_type,
+                "with_photo": with_photo, "land_status": land_status,
+                "commercial_type": commercial_type, "rent_period": rent_period,
+                "private_owner_only": private_owner_only,
+            }
+            metrapi_status = _load_metrapi_preview(db, metrapi_filters, limit)
+            if metrapi_status.get("imported"):
+                db.expire_all()
         if sort_by == "price_asc":
             ordering = (SourceListing.price.asc(), SourceListing.id.asc())
         elif sort_by == "price_desc":
@@ -1553,6 +1697,7 @@ def register_web_routes(app: FastAPI) -> None:
             "items": [listing_to_public_dict(db, item) for item in items],
             "total": total, "limit": limit, "offset": offset,
             "sort_by": sort_by,
+            "metrapi": metrapi_status,
         }
 
     @app.get("/web/listings/{listing_id}", tags=["web catalog"])
