@@ -110,16 +110,23 @@ def upgrade() -> None:
         sa.Column("saved_search_id", sa.Uuid(), nullable=False),
         sa.Column("event_seq", sa.String(length=100), nullable=False),
         sa.Column("event_type", sa.String(length=20), nullable=False),
-        sa.Column("sent_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("message_text", sa.Text(), nullable=False),
+        sa.Column("status", sa.String(length=16), nullable=False, server_default="pending"),
+        sa.Column("attempts", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("next_attempt_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("last_error", sa.Text(), nullable=True),
+        sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["user_id"], ["web_users.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["saved_search_id"], ["saved_searches.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("user_id", "saved_search_id", "event_seq", name="uq_telegram_delivery_event"),
     )
     op.create_index("telegram_deliveries_sent_idx", "telegram_deliveries", ["sent_at"], unique=False)
+    op.create_index("telegram_deliveries_due_idx", "telegram_deliveries", ["status", "next_attempt_at"], unique=False)
 
 
 def downgrade() -> None:
+    op.drop_index("telegram_deliveries_due_idx", table_name="telegram_deliveries")
     op.drop_index("telegram_deliveries_sent_idx", table_name="telegram_deliveries")
     op.drop_table("telegram_deliveries")
     op.drop_index("telegram_link_tokens_user_expiry_idx", table_name="telegram_link_tokens")
