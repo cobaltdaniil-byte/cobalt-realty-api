@@ -168,6 +168,12 @@ def _format_notification(item: dict, event: str) -> str:
         facts.append(f"{html.escape(str(rooms))} комн.")
     if area is not None:
         facts.append(f"{html.escape(str(area))} м²")
+    price_unit = str(item.get("price_unit") or "").strip()
+    price_period = str(item.get("price_period") or "").strip()
+    if price_unit:
+        price_text += " " + html.escape(price_unit)
+    if price_period:
+        price_text += " " + html.escape(price_period)
     source = html.escape(str(item.get("source") or "источник"))
     source_url = item.get("url") if isinstance(item.get("url"), str) and item.get("url", "").startswith("https://") else None
     headline = "Новое в ленте Metrapi" if event == "new" else "Изменилась цена"
