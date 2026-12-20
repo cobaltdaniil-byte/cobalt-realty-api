@@ -39,8 +39,17 @@
       typeNames[p.property_type] || "Недвижимость"
     ].filter(Boolean).join(" ");
   }
+  function isGovSuitable(item) {
+    const property = item && item.property ? item.property : {};
+    const buildYear = Number(property.year_built);
+    return item && item.deal_type === "sale" &&
+      property.property_type === "apartment" &&
+      Number.isInteger(buildYear) && buildYear > 2000;
+  }
+
   function card(item) {
     const p = item.property || {};
+    const govSuitable = isGovSuitable(item);
     const image = safeUrl((item.photos || [])[0]);
     const seller = item.seller || null;
     const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
@@ -55,6 +64,7 @@
     const sellerLabel = seller ? (sellerLabels[sellerType] || "Не определён") : "";
     const photoCount = (item.photos || []).map(safeUrl).filter(Boolean).length;
     const badges = [
+      govSuitable ? '<span class="listing-badge gov-eligibility-badge">Подходит под гос</span>' : "",
       sellerLabel ? '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' +
         esc(sellerLabel) + '</span>' : "",
       photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : "",
@@ -453,6 +463,10 @@
     try {
       const item = await api("/web/listings/" + encodeURIComponent(id));
       const p = item.property || {};
+      const govSuitable = isGovSuitable(item);
+      const govSuitabilityHtml = govSuitable
+        ? '<span class="gov-eligibility-detail">Подходит под гос</span>'
+        : "";
       const photos = (item.photos || []).map(safeUrl).filter(Boolean);
       const seller = item.seller || null;
       const sellerTypeNames = {
@@ -617,6 +631,7 @@
         photoGallery +
         '<h2 style="margin-top:24px">Описание</h2><p class="description-text">' + esc(item.description || "Описание не указано в источнике.") + '</p>' +
         '</div><div><div class="muted">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") + '</div>' +
+        govSuitabilityHtml +
         '<h1>' + priceLabel(item) + '</h1><h2 class="listing-detail-title">' + esc(titleOf(item)) + '</h2>' +
         '<p class="muted">' + esc([p.city, p.district, p.street, p.house_number].filter(Boolean).join(", ")) + '</p>' +
         detailsHtml + locationHtml + sellerHtml + sourcesHtml + historyHtml +

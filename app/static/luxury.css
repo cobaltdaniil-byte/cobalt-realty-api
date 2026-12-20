@@ -44,6 +44,8 @@
 .listing-card-footer{display:flex;justify-content:space-between;gap:12px;margin-top:14px;color:#9b8a6c;font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
 .card-badges{z-index:3;top:13px;left:13px;right:13px}.listing-badge{border-radius:999px;font-size:9px;letter-spacing:.02em;backdrop-filter:blur(12px)}
 .seller-confirmed{background:rgba(235,245,232,.94);color:#45664b}.seller-neutral{background:rgba(249,247,240,.94);color:#6e6658}.photo-count-badge{background:rgba(34,35,29,.76);color:#f6f0e5}
+.gov-eligibility-badge{background:rgba(218,239,222,.97);color:#245b37;border:1px solid rgba(57,119,76,.18);font-weight:850;box-shadow:0 5px 16px rgba(13,50,27,.16)}
+.gov-eligibility-detail{display:inline-flex;align-items:center;margin:10px 0 2px;padding:7px 11px;border:1px solid rgba(57,119,76,.2);border-radius:999px;background:linear-gradient(135deg,#e7f3e7,#dcebdc);color:#285d39;font-size:11px;font-weight:850;letter-spacing:.025em}
 .empty{border:1px dashed #d7cebe;border-radius:16px;background:rgba(255,253,248,.8);color:#565248}.panel{border:1px solid #e6dfd3;border-radius:18px;background:#fffdfa;box-shadow:0 14px 48px rgba(40,37,29,.06)}
 .auth-page{background:radial-gradient(ellipse at 50% 20%,rgba(199,166,111,.12),transparent 55%)}.auth-panel{max-width:520px;padding:34px 36px}
 .auth-panel h1{margin:15px 0 8px;font-family:Georgia,serif;font-size:38px;font-weight:500;letter-spacing:-.04em}
