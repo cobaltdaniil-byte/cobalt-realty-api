@@ -62,9 +62,10 @@ jobs:
           node-version: "22"
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -e ".[test]"
-      - name: Check browser JavaScript
+      - name: Check browser JavaScript and deployment scripts
         run: |
           node --check app/static/product.js
           node --check app/static/admin.js
+          bash -n deploy/bootstrap-ubuntu.sh deploy/update-vds.sh deploy/setup-deploy-user.sh
       - name: Run Python and PostgreSQL tests
         run: pytest -q
