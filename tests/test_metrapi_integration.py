@@ -183,6 +183,7 @@ def test_metrapi_total_price_filters_do_not_match_square_meter_or_yearly_rates()
 def test_metrapi_extended_filters_match_floors_land_area_publication_and_seller():
     item = sample_metrapi_item(
         realty_type="house",
+        floors_total=2,
         land_area=8.5,
         land_status="ИЖС",
         seller_type="private",
