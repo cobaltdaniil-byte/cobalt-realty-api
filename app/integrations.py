@@ -231,11 +231,22 @@ def register_integration_routes(app: FastAPI) -> None:
         db: Session = Depends(get_db),
     ) -> dict:
         settings = _settings(db)
+        bot_token_changed = False
         try:
             if payload.clear_bot_token:
+                bot_token_changed = bool(settings.telegram_bot_token_enc)
                 settings.telegram_bot_token_enc = None
             elif payload.bot_token and payload.bot_token.strip():
                 settings.telegram_bot_token_enc = encrypt_secret(payload.bot_token.strip())
+                bot_token_changed = True
+            if bot_token_changed:
+                settings.telegram_bot_username = None
+                db.query(TelegramLink).filter(TelegramLink.enabled.is_(True)).update(
+                    {"enabled": False}, synchronize_session=False
+                )
+                db.query(TelegramLinkToken).filter(
+                    TelegramLinkToken.used_at.is_(None)
+                ).delete(synchronize_session=False)
             if payload.clear_proxy:
                 settings.telegram_proxy_enc = None
             elif payload.proxy_host and payload.proxy_port:
@@ -388,6 +399,10 @@ def register_integration_routes(app: FastAPI) -> None:
             except TelegramError as exc:
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
             settings.telegram_bot_username = bot_user.get("username")
+        db.query(TelegramLinkToken).filter(
+            TelegramLinkToken.user_id == user.id,
+            TelegramLinkToken.used_at.is_(None),
+        ).delete(synchronize_session=False)
         raw = secrets.token_urlsafe(24)
         db.add(TelegramLinkToken(
             token_hash=_token_hash(raw),
