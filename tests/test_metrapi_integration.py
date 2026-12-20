@@ -239,3 +239,17 @@ def test_invalid_numeric_metrapi_fields_do_not_crash_saved_search_matching():
     item = sample_metrapi_item(area_total="not-a-number", floor="unknown")
     assert not item_matches_filters(item, {"min_area": 40})
     assert not item_matches_filters(item, {"floor_min": 2})
+
+
+def test_telegram_notification_keeps_commercial_price_unit_and_period():
+    from app.worker import _format_notification
+
+    message = _format_notification(sample_metrapi_item(
+        realty_type="commercial",
+        price=1200,
+        price_unit="за м²",
+        price_period="в год",
+    ), "new")
+    assert "1 200 ₽" in message
+    assert "за м²" in message
+    assert "в год" in message
