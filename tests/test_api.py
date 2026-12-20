@@ -750,8 +750,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.21" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.21")
+    assert "/static/product.js?v=0.3.22" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.22")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -884,7 +884,7 @@ def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
         },
     )
     assert bootstrap.status_code == 404
-    assert client.post(
+    rejected_admin_signup = client.post(
         "/api/v1/account/register",
         json={
             "email": "not-used@cobaltinc.example",
@@ -892,13 +892,15 @@ def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
             "password": "temporary-admin-password",
             "bootstrap_token": "test-initial-admin-code",
         },
-    ).status_code == 404
+    )
+    assert rejected_admin_signup.status_code == 422
+    assert client.get("/api/v1/account/me").status_code == 401
 
 
 def test_admin_and_user_authentication_are_separate():
     assert client.get("/admin/login").status_code == 200
     assert client.get("/login").status_code == 200
-    browser_bundle = client.get("/static/product.js?v=0.3.21")
+    browser_bundle = client.get("/static/product.js?v=0.3.22")
     assert browser_bundle.status_code == 200
     assert "Вход администратора" in browser_bundle.text
     assert "Вход пользователя" in browser_bundle.text
@@ -1348,9 +1350,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.21" in page.text
+    assert "product.js?v=0.3.22" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.21")
+    bundle = client.get("/static/product.js?v=0.3.22")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1486,9 +1488,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.21" in page.text
+    assert "product.js?v=0.3.22" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.21")
+    bundle = client.get("/static/product.js?v=0.3.22")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -1633,9 +1635,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.21" in page.text
+    assert "product.js?v=0.3.22" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.21")
+    bundle = client.get("/static/product.js?v=0.3.22")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -1754,9 +1756,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.21" in page.text
+    assert "product.js?v=0.3.22" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.21")
+    bundle = client.get("/static/product.js?v=0.3.22")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text
@@ -1863,20 +1865,27 @@ def test_first_admin_requires_one_time_bootstrap_token(monkeypatch):
         "email": "owner@example.test", "display_name": "Владелец",
         "password": "secure-owner-password",
     }).status_code == 404
-    assert client.post("/api/v1/account/register", json={
+    rejected_admin_signup = client.post("/api/v1/account/register", json={
         "email": "owner@example.test", "display_name": "Владелец",
         "password": "secure-owner-password", "bootstrap_token": "one-time-test-code",
-    }).status_code == 404
+    })
+    assert rejected_admin_signup.status_code == 422
     assert client.get("/api/v1/account/me").status_code == 401
 
 
 
-def test_second_account_is_created_only_by_admin_and_can_be_disabled():
+def test_public_registration_and_admin_user_management_are_separate():
     seed_account("owner-two@example.test", "Владелец", "secure-owner-password", is_admin=True)
-    assert client.post("/api/v1/account/register", json={
+    registered = client.post("/api/v1/account/register", json={
         "email": "stranger@example.test", "display_name": "Посторонний",
         "password": "secure-stranger-password",
-    }).status_code == 404
+    })
+    assert registered.status_code == 200, registered.text
+    assert registered.json()["user"]["is_admin"] is False
+    assert client.post("/api/v1/account/logout").status_code == 200
+    assert client.post("/api/v1/admin/login", json={
+        "email": "owner-two@example.test", "password": "secure-owner-password",
+    }).status_code == 200
     created = client.post("/api/v1/admin/users", json={
         "email": "second-user@example.test", "display_name": "Второй пользователь",
         "password": "secure-second-password",
