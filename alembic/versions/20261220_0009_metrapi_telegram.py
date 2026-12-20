@@ -54,6 +54,7 @@ def upgrade() -> None:
         "realty_worker_state",
         sa.Column("id", sa.Integer(), nullable=False),
         sa.Column("feed_cursor", sa.Text(), nullable=True),
+        sa.Column("feed_scope_hash", sa.String(length=64), nullable=True),
         sa.Column("delisted_cursor", sa.Text(), nullable=True),
         sa.Column("telegram_update_offset", sa.BigInteger(), nullable=True),
         sa.Column("next_channel", sa.String(length=20), nullable=False),
