@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func
+from sqlalchemy import String, cast, func
 from sqlalchemy.orm import Session
 
 from app.schemas import ListingBatchRequest
@@ -512,7 +512,7 @@ def _apply_filters(
     if land_status:
         query = query.filter(PropertyObject.attributes["land_status"].as_string() == land_status)
     if commercial_type:
-        query = query.filter(func.cast(PropertyObject.attributes["commercial_types"], String).ilike("%{}%".format(commercial_type)))
+        query = query.filter(cast(PropertyObject.attributes["commercial_types"], String).ilike("%{}%".format(commercial_type)))
     if rent_period:
         query = query.filter(SourceListing.raw_attributes["rent_period"].as_string() == rent_period)
     if private_owner_only or seller_type:
