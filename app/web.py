@@ -16,7 +16,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import String, cast, func
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
 
 from app.schemas import ListingBatchRequest
@@ -463,6 +463,7 @@ def _apply_filters(
     land_status: str | None = None,
     commercial_type: str | None = None,
     rent_period: str | None = None,
+    exclude_unit_prices: bool = False,
 ):
     query = query.join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
     query = query.filter(PropertyObject.merged_into_id.is_(None))
@@ -478,6 +479,14 @@ def _apply_filters(
         query = query.filter(SourceListing.price >= min_price)
     if max_price is not None:
         query = query.filter(SourceListing.price <= max_price)
+    if exclude_unit_prices or min_price is not None or max_price is not None:
+        query = query.filter(SourceListing.raw_attributes["price_unit"].as_string().is_(None))
+        query = query.filter(
+            or_(
+                SourceListing.raw_attributes["price_period"].as_string().is_(None),
+                SourceListing.raw_attributes["price_period"].as_string() != "в год",
+            )
+        )
     if min_area is not None:
         query = query.filter(PropertyObject.area_total_m2 >= min_area)
     if max_area is not None:
@@ -1518,6 +1527,7 @@ def register_web_routes(app: FastAPI) -> None:
             published_days=published_days, source=source, seller_type=seller_type,
             with_photo=with_photo, land_status=land_status,
             commercial_type=commercial_type, rent_period=rent_period,
+            exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
         )
         if sort_by == "price_asc":
             ordering = (SourceListing.price.asc(), SourceListing.id.asc())
