@@ -12,7 +12,6 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, init_db
@@ -22,7 +21,7 @@ from app.integration_models import (
 )
 from app.metrapi_client import (
     MetrapiClient, MetrapiError, item_matches_filters, item_to_listing_payload,
-    search_filters, union_search_filters, reserve_request_slot, parse_iso_datetime,
+    search_filters, reserve_request_slot, parse_iso_datetime,
 )
 from app.models import ListingPriceHistory, SavedSearch, SourceListing, WebUser
 from app.persistence import create_or_update_listing
@@ -376,7 +375,6 @@ def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
 def _poll_one_feed_scope(
     db: Session,
     client: MetrapiClient,
-    searches: list[SavedSearch],
     bot: TelegramBot | None,
 ) -> bool:
     scope = (
@@ -407,9 +405,9 @@ def _poll_one_feed_scope(
     for item in records:
         if not isinstance(item, dict):
             continue
-        _persist_item(db, item)
+        persisted = _persist_item(db, item)
         event = str(item.get("event") or "")
-        if event in {"new", "price"}:
+        if persisted and event in {"new", "price"}:
             _notify_matching_users(db, item, event, bot)
 
     next_cursor = response.get("next_cursor")
@@ -455,29 +453,6 @@ def _seed_one_search(db: Session, client: MetrapiClient, searches: list[SavedSea
     return False
 
 
-def _consume_feed(db: Session, client: MetrapiClient, searches: list[SavedSearch], scope: dict, bot: TelegramBot | None) -> bool:
-    state = _get_or_create_state(db)
-    if not state.feed_cursor:
-        _initialize_feed(db, client, scope)
-        return True
-    response = _api_get(db, client, "/v1/feed", {**scope, "cursor": state.feed_cursor, "limit": 100})
-    records = response.get("items") or []
-    for item in records:
-        if not isinstance(item, dict):
-            continue
-        _persist_item(db, item)
-        event = str(item.get("event") or "")
-        if event in {"new", "price"}:
-            _notify_matching_users(db, item, event, bot)
-    next_cursor = response.get("next_cursor")
-    if next_cursor is not None:
-        state.feed_cursor = str(next_cursor)
-    state.last_error = None
-    state.last_worker_at = _utcnow()
-    db.add(state)
-    db.commit()
-    logger.info("Metrapi feed events=%s cursor=%s", len(records), state.feed_cursor)
-    return True
 
 
 def _process_delisted(db: Session, client: MetrapiClient) -> bool:
@@ -562,7 +537,7 @@ def tick() -> None:
             state = _get_or_create_state(db)
             state.next_channel = "feed"
         else:
-            _poll_one_feed_scope(db, client, scoped_searches, bot)
+            _poll_one_feed_scope(db, client, bot)
             state = _get_or_create_state(db)
             state.next_channel = "seed"
 
