@@ -489,6 +489,8 @@ def test_alembic_migrations_upgrade_legacy_schema_and_are_idempotent(tmp_path):
         "partner_feed_ingestion_runs",
         "alembic_version",
     } <= set(inspector.get_table_names())
+    metrapi_indexes = {index["name"]: index for index in inspector.get_indexes("property_objects")}
+    assert metrapi_indexes["property_objects_metrapi_group_uidx"]["unique"] == 1
     seller_columns = {column["name"] for column in inspector.get_columns("seller_entities")}
     assert {
         "manual_seller_type",
