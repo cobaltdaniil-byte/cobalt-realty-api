@@ -3,14 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from urllib.parse import urlparse
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -43,7 +43,7 @@ class TelegramConfigPayload(BaseModel):
 
 
 class SiteUserCreatePayload(BaseModel):
-    email: EmailStr
+    email: str = Field(min_length=5, max_length=320)
     display_name: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=10, max_length=200)
 
@@ -260,6 +260,8 @@ def register_integration_routes(app: FastAPI) -> None:
         db: Session = Depends(get_db),
     ) -> dict:
         email = payload.email.strip().lower()
+        if "@" not in email or "." not in email.rsplit("@", 1)[-1]:
+            raise HTTPException(status_code=422, detail="Укажите корректный e-mail.")
         if db.query(func.lower(WebUser.email)).filter(func.lower(WebUser.email) == email).first():
             raise HTTPException(status_code=409, detail="Пользователь с таким e-mail уже существует.")
         count = db.query(func.count(WebUser.id)).scalar() or 0
@@ -327,7 +329,7 @@ def register_integration_routes(app: FastAPI) -> None:
         db.add(TelegramLinkToken(
             token_hash=_token_hash(raw),
             user_id=user.id,
-            expires_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc) + timedelta(minutes=20),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=20),
         ))
         db.add(settings)
         db.commit()
