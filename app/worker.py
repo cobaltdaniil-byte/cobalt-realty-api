@@ -248,7 +248,8 @@ def _process_telegram_updates(db: Session, bot: TelegramBot | None) -> None:
             raw_token = text.split(maxsplit=1)[1][:200]
             token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
             token = db.get(TelegramLinkToken, token_hash)
-            if token and token.used_at is None and token.expires_at > _utcnow():
+            target_user = db.get(WebUser, token.user_id) if token else None
+            if token and target_user and target_user.is_active and token.used_at is None and token.expires_at > _utcnow():
                 existing_chat = db.query(TelegramLink).filter(TelegramLink.chat_id == chat_id).one_or_none()
                 if existing_chat is None or existing_chat.user_id == token.user_id:
                     link = db.get(TelegramLink, token.user_id)
