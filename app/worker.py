@@ -287,9 +287,14 @@ def _search_feed_scope(filters: dict) -> dict:
     """Return only geography parameters; personal prices/categories are matched locally."""
     translated = search_filters(filters)
     return {
-        key: translated[key]
-        for key in ("city", "locality", "region")
-        if translated.get(key) not in (None, "", [])
+        **{
+            key: translated[key]
+            for key in ("city", "locality", "region")
+            if translated.get(key) not in (None, "", [])
+        },
+        # Metrapi's default catalogue omits commercial property. Keep the
+        # shared change feed explicit about all four requested product types.
+        "realty_type": ["flat", "house", "land", "commercial"],
     }
 
 
