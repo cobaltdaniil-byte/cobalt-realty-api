@@ -1473,6 +1473,21 @@ def register_web_routes(app: FastAPI) -> None:
         min_area: float | None = Query(default=None, gt=0),
         max_area: float | None = Query(default=None, gt=0),
         rooms: int | None = Query(default=None, ge=1, le=50),
+        floor_min: int | None = Query(default=None, ge=0, le=300),
+        floor_max: int | None = Query(default=None, ge=0, le=300),
+        floors_min: int | None = Query(default=None, ge=1, le=300),
+        floors_max: int | None = Query(default=None, ge=1, le=300),
+        build_year_min: int | None = Query(default=None, ge=1600, le=2100),
+        build_year_max: int | None = Query(default=None, ge=1600, le=2100),
+        land_area_min: float | None = Query(default=None, gt=0),
+        land_area_max: float | None = Query(default=None, gt=0),
+        published_days: int | None = Query(default=None, ge=1, le=3650),
+        source: str | None = Query(default=None, max_length=40),
+        seller_type: str | None = None,
+        with_photo: bool = False,
+        land_status: str | None = Query(default=None, max_length=80),
+        commercial_type: str | None = Query(default=None, max_length=80),
+        rent_period: str | None = None,
         private_owner_only: bool = False,
         sort_by: Literal["recent", "price_asc", "price_desc"] = "recent",
         limit: int = Query(default=30, ge=1, le=100),
@@ -1485,9 +1500,24 @@ def register_web_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail="Minimum area cannot exceed maximum area.")
         if property_type == "land" and deal_type == "rent":
             raise HTTPException(status_code=422, detail="Land listings can be filtered for sale only.")
+        for lower, upper, label in (
+            (floor_min, floor_max, "floor"),
+            (floors_min, floors_max, "floors"),
+            (build_year_min, build_year_max, "build year"),
+            (land_area_min, land_area_max, "land area"),
+        ):
+            if lower is not None and upper is not None and lower > upper:
+                raise HTTPException(status_code=422, detail=f"Minimum {label} cannot exceed maximum {label}.")
         query = _apply_filters(
             db.query(SourceListing), property_type, deal_type, city, district,
             min_price, max_price, min_area, max_area, rooms, private_owner_only,
+            floor_min=floor_min, floor_max=floor_max,
+            floors_min=floors_min, floors_max=floors_max,
+            build_year_min=build_year_min, build_year_max=build_year_max,
+            land_area_min=land_area_min, land_area_max=land_area_max,
+            published_days=published_days, source=source, seller_type=seller_type,
+            with_photo=with_photo, land_status=land_status,
+            commercial_type=commercial_type, rent_period=rent_period,
         )
         if sort_by == "price_asc":
             ordering = (SourceListing.price.asc(), SourceListing.id.asc())
@@ -1534,6 +1564,21 @@ def register_web_routes(app: FastAPI) -> None:
         min_area: float | None = Query(default=None, gt=0),
         max_area: float | None = Query(default=None, gt=0),
         rooms: int | None = Query(default=None, ge=1, le=50),
+        floor_min: int | None = Query(default=None, ge=0, le=300),
+        floor_max: int | None = Query(default=None, ge=0, le=300),
+        floors_min: int | None = Query(default=None, ge=1, le=300),
+        floors_max: int | None = Query(default=None, ge=1, le=300),
+        build_year_min: int | None = Query(default=None, ge=1600, le=2100),
+        build_year_max: int | None = Query(default=None, ge=1600, le=2100),
+        land_area_min: float | None = Query(default=None, gt=0),
+        land_area_max: float | None = Query(default=None, gt=0),
+        published_days: int | None = Query(default=None, ge=1, le=3650),
+        source: str | None = Query(default=None, max_length=40),
+        seller_type: str | None = None,
+        with_photo: bool = False,
+        land_status: str | None = Query(default=None, max_length=80),
+        commercial_type: str | None = Query(default=None, max_length=80),
+        rent_period: str | None = None,
         private_owner_only: bool = False,
         limit: int = Query(default=50, ge=1, le=100),
         offset: int = Query(default=0, ge=0),
@@ -1545,9 +1590,24 @@ def register_web_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail="Minimum area cannot exceed maximum area.")
         if property_type == "land" and deal_type == "rent":
             raise HTTPException(status_code=422, detail="Land listings can be filtered for sale only.")
+        for lower, upper, label in (
+            (floor_min, floor_max, "floor"),
+            (floors_min, floors_max, "floors"),
+            (build_year_min, build_year_max, "build year"),
+            (land_area_min, land_area_max, "land area"),
+        ):
+            if lower is not None and upper is not None and lower > upper:
+                raise HTTPException(status_code=422, detail=f"Minimum {label} cannot exceed maximum {label}.")
         query = _apply_filters(
             db.query(SourceListing), property_type, deal_type, city, district,
             min_price, max_price, min_area, max_area, rooms, private_owner_only,
+            floor_min=floor_min, floor_max=floor_max,
+            floors_min=floors_min, floors_max=floors_max,
+            build_year_min=build_year_min, build_year_max=build_year_max,
+            land_area_min=land_area_min, land_area_max=land_area_max,
+            published_days=published_days, source=source, seller_type=seller_type,
+            with_photo=with_photo, land_status=land_status,
+            commercial_type=commercial_type, rent_period=rent_period,
         )
         total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
         items = query.order_by(
