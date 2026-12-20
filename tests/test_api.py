@@ -1742,7 +1742,7 @@ def test_first_admin_requires_one_time_bootstrap_token(monkeypatch):
     }
     rejected = client.post("/api/v1/account/register", json=payload)
     assert rejected.status_code == 403
-    assert client.post("/api/v1/account/me").status_code == 401
+    assert client.get("/api/v1/account/me").status_code == 401
 
     accepted = client.post(
         "/api/v1/account/register",
@@ -1879,12 +1879,29 @@ def test_admin_telegram_bot_and_socks5_are_encrypted(monkeypatch):
         db.close()
 
 
-def test_saved_search_city_code_is_preserved_for_metrapi():
+def test_saved_search_city_code_is_preserved_for_metrapi(monkeypatch):
     from app.metrapi_client import search_filters
 
-    assert client.post("/api/v1/account/register", json={
+    monkeypatch.setenv("SITE_BOOTSTRAP_TOKEN", "initial-admin-code")
+    registered = client.post("/api/v1/account/register", json={
         "email": "city-code@example.test",
         "display_name": "Пользователь",
         "password": "secure-city-code-password",
-        "bootstrap_token": "not-required-here",
-    }).status_code == 403
+        "bootstrap_token": "initial-admin-code",
+    })
+    assert registered.status_code == 200
+    created = client.post("/api/v1/account/saved-searches", json={
+        "name": "Стерлитамак — квартиры",
+        "filters": {
+            "city": "Стерлитамак",
+            "city_code": "bashkortostan",
+            "property_type": "apartment",
+            "deal_type": "sale",
+        },
+    })
+    assert created.status_code == 200, created.text
+    filters = created.json()["item"]["filters"]
+    assert filters["city_code"] == "bashkortostan"
+    translated = search_filters(filters)
+    assert translated["city"] == "bashkortostan"
+    assert translated["locality"] == "Стерлитамак"
