@@ -46,6 +46,20 @@ class MetrapiSearchCursor(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
 
 
+class MetrapiFeedScope(Base):
+    """Independent change-feed cursor for each distinct geography watched by users."""
+    __tablename__ = "metrapi_feed_scopes"
+    __table_args__ = (
+        Index("metrapi_feed_scopes_poll_idx", "last_polled_at"),
+    )
+
+    scope_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    filters: Mapped[dict] = mapped_column(_JSON_TYPE, nullable=False, default=dict)
+    cursor: Mapped[str | None] = mapped_column(Text)
+    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
 class RealtyWorkerState(Base):
     """Singleton cursors and Telegram update offset for the one worker process."""
     __tablename__ = "realty_worker_state"
