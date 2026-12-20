@@ -19,7 +19,7 @@ from app.integration_models import (
     IntegrationSettings, MetrapiSearchCursor, RealtyWorkerState,
     TelegramLink, TelegramLinkToken,
 )
-from app.metrapi_client import MetrapiClient, MetrapiError, cities_directory
+from app.metrapi_client import MetrapiClient, MetrapiError, cities_directory, reserve_request_slot
 from app.models import DeveloperSession, SavedSearch, WebUser
 from app.secret_store import SecretStoreError, decrypt_secret, encrypt_secret
 from app.telegram_client import TelegramBot, TelegramError, build_socks5_url
@@ -184,6 +184,7 @@ def register_integration_routes(app: FastAPI) -> None:
         if not key:
             raise HTTPException(status_code=409, detail="Сначала сохраните ключ Metrapi.")
         try:
+            reserve_request_slot(db)
             result = MetrapiClient(key).test_key()
         except MetrapiError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
