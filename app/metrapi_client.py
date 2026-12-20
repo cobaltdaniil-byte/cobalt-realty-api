@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 import time
 from zoneinfo import ZoneInfo
-from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy.orm import Session
@@ -148,6 +147,9 @@ def search_filters(filters: dict[str, Any]) -> dict[str, Any]:
     property_type = filters.get("property_type")
     if property_type in type_map:
         result["realty_type"] = type_map[property_type]
+    elif not property_type:
+        # Metrapi omits commercial properties from its implicit default category set.
+        result["realty_type"] = ["flat", "house", "land", "commercial"]
     if filters.get("deal_type") in {"sale", "rent"}:
         result["deal_type"] = filters["deal_type"]
     for source, target in (
@@ -155,6 +157,12 @@ def search_filters(filters: dict[str, Any]) -> dict[str, Any]:
         ("min_area", "area_min"), ("max_area", "area_max"),
         ("rooms", "rooms"), ("district", "district"),
         ("published_days", "published_days"), ("source", "source"),
+        ("floor_min", "floor_min"), ("floor_max", "floor_max"),
+        ("floors_min", "floors_min"), ("floors_max", "floors_max"),
+        ("build_year_min", "build_year_min"), ("build_year_max", "build_year_max"),
+        ("land_area_min", "land_area_min"), ("land_area_max", "land_area_max"),
+        ("land_status", "land_status"), ("commercial_type", "commercial_type"),
+        ("rent_period", "rent_period"),
     ):
         value = filters.get(source)
         if value not in (None, ""):
@@ -186,7 +194,7 @@ def parse_iso_datetime(value: Any) -> datetime | None:
         return None
     try:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        return parsed
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
         return None
 
@@ -203,12 +211,36 @@ def item_matches_filters(item: dict[str, Any], filters: dict[str, Any]) -> bool:
         return False
     if translated.get("deal_type") and item.get("deal_type") != translated["deal_type"]:
         return False
+    # Metrapi itself excludes unit/year-based offers from total-price bounds.
+    if ("price_min" in translated or "price_max" in translated) and (
+        item.get("price_unit") or item.get("price_period") == "в год"
+    ):
+        return False
+    if translated.get("land_status") and str(item.get("land_status") or "").casefold() != str(translated["land_status"]).casefold():
+        return False
+    if translated.get("commercial_type"):
+        item_types = item.get("commercial_types") or []
+        wanted_types = translated["commercial_type"]
+        if isinstance(wanted_types, str):
+            wanted_types = [wanted_types]
+        if not set(map(str.casefold, map(str, item_types))).intersection(set(map(str.casefold, map(str, wanted_types)))):
+            return False
+    if translated.get("rent_period") and str(item.get("rent_period") or "").casefold() != str(translated["rent_period"]).casefold():
+        return False
     checks = (
         ("price", "price_min", lambda v, b: float(v) >= float(b)),
         ("price", "price_max", lambda v, b: float(v) <= float(b)),
         ("area_total", "area_min", lambda v, b: float(v) >= float(b)),
         ("area_total", "area_max", lambda v, b: float(v) <= float(b)),
         ("rooms", "rooms", lambda v, b: int(v) == int(b)),
+        ("floor", "floor_min", lambda v, b: int(v) >= int(b)),
+        ("floor", "floor_max", lambda v, b: int(v) <= int(b)),
+        ("floors_total", "floors_min", lambda v, b: int(v) >= int(b)),
+        ("floors_total", "floors_max", lambda v, b: int(v) <= int(b)),
+        ("build_year", "build_year_min", lambda v, b: int(v) >= int(b)),
+        ("build_year", "build_year_max", lambda v, b: int(v) <= int(b)),
+        ("land_area", "land_area_min", lambda v, b: float(v) >= float(b)),
+        ("land_area", "land_area_max", lambda v, b: float(v) <= float(b)),
     )
     for field, bound, compare in checks:
         if bound in translated:
@@ -253,7 +285,15 @@ def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
     published_at = parse_iso_datetime(item.get("published_at"))
     location = item.get("address") or None
     raw_phone_fields = {"phone", "phones", "phone_redirect", "phone_ads_count", "phone_checked_at"}
-    extra = {k: v for k, v in item.items() if k not in raw_phone_fields and k not in {"photos", "price_history", "sources"}}
+    private_or_transport_fields = {
+        "seller_name", "seller_company", "source", "source_id", "url",
+        "event", "event_seq", "event_at", "group_id", "group_spread_m",
+        "photos", "price_history", "sources", "first_seen", "last_seen",
+    }
+    extra = {
+        k: v for k, v in item.items()
+        if k not in raw_phone_fields and k not in private_or_transport_fields
+    }
     payload = {
         "property_type": types[realty_type],
         "deal_type": deal_type,
@@ -288,6 +328,8 @@ def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
             "legal_entity_name": item.get("seller_company"),
         },
         "attributes": {**extra, "metrapi_group_id": item.get("group_id"), "group_spread_m": item.get("group_spread_m")},
+        "price_unit": item.get("price_unit"),
+        "price_period": item.get("price_period"),
     }
     # Validate in the same schema as manual and partner ingestion.
     try:
