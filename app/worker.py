@@ -467,6 +467,19 @@ def main() -> None:
             with SessionLocal() as db:
                 state = _get_or_create_state(db)
                 state.last_error = str(exc)[:500]
+                if exc.status_code == 410:
+                    # Metrapi cursors expire. Restart feed/delisted cursors and
+                    # re-seed all saved searches idempotently; initial seed never alerts.
+                    state.feed_cursor = None
+                    state.delisted_cursor = None
+                    state.next_channel = "feed"
+                    for cursor in db.query(MetrapiSearchCursor).all():
+                        cursor.items_cursor = None
+                        cursor.items_started = False
+                        cursor.seeded = False
+                        cursor.last_error = "Курсор Metrapi истёк; начальная загрузка повторяется."
+                        db.add(cursor)
+                    logger.warning("METRAPI_CURSOR_EXPIRED recovery=full_resync")
                 db.add(state)
                 db.commit()
             if exc.retry_after:
