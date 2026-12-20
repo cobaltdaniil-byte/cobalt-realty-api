@@ -152,14 +152,21 @@ def register_integration_routes(app: FastAPI) -> None:
         settings = _settings(db)
         state = db.get(RealtyWorkerState, 1)
         users = db.query(WebUser).order_by(WebUser.created_at.asc()).all()
-        searches = db.query(func.count(SavedSearch.id)).scalar() or 0
-        seeded = db.query(func.count(MetrapiSearchCursor.saved_search_id)).filter(
+        active_search_query = db.query(SavedSearch.id).join(
+            WebUser, SavedSearch.user_id == WebUser.id
+        ).filter(WebUser.is_active.is_(True))
+        active_search_ids = active_search_query.subquery()
+        searches = db.query(func.count(active_search_ids.c.id)).scalar() or 0
+        active_cursors = db.query(MetrapiSearchCursor).join(
+            SavedSearch, MetrapiSearchCursor.saved_search_id == SavedSearch.id
+        ).join(WebUser, SavedSearch.user_id == WebUser.id).filter(WebUser.is_active.is_(True))
+        seeded = active_cursors.filter(
             MetrapiSearchCursor.seeded.is_(True),
             MetrapiSearchCursor.last_error.is_(None),
-        ).scalar() or 0
-        failed_searches = db.query(func.count(MetrapiSearchCursor.saved_search_id)).filter(
+        ).count()
+        failed_searches = active_cursors.filter(
             MetrapiSearchCursor.last_error.is_not(None)
-        ).scalar() or 0
+        ).count()
         feed_scopes = db.query(func.count(MetrapiFeedScope.scope_hash)).scalar() or 0
         feed_scopes_ready = db.query(func.count(MetrapiFeedScope.scope_hash)).filter(
             MetrapiFeedScope.cursor.is_not(None),
