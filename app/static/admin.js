@@ -47,7 +47,8 @@
             '<label class="admin-field">SOCKS5 port<input name="proxy_port" type="number" min="1" max="65535" placeholder="' + esc(data.telegram_proxy.port || "1080") + '"></label>' +
             '<label class="admin-field">Логин прокси (если нужен)<input name="proxy_username" maxlength="200" autocomplete="off"></label>' +
             '<label class="admin-field">Пароль прокси<input name="proxy_password" type="password" maxlength="200" autocomplete="new-password"></label>' +
-            '<div class="admin-actions"><button class="btn" type="submit">Сохранить Telegram</button><button class="btn ghost" type="button" id="testTelegram"' + (!data.telegram_bot_configured ? " disabled" : "") + '>Проверить бота и прокси</button></div></form>' +
+            '<div class="admin-actions"><button class="btn" type="submit">Сохранить Telegram</button><button class="btn ghost" type="button" id="testTelegram"' + (!data.telegram_bot_configured ? " disabled" : "") + '>Проверить бота и прокси</button>' +
+            (data.telegram_proxy.configured ? '<button class="btn text-btn" type="button" id="clearTelegramProxy">Отключить SOCKS5</button>' : '') + '</div></form>' +
             '<div id="telegramStatus" class="admin-status" aria-live="polite"></div></section>' +
         '</div>' +
         '<section class="admin-panel" style="margin-top:18px"><h2>Пользователи</h2><p>Лимит проекта — два аккаунта. У каждого отдельные поиски, уведомления и Telegram-привязка.</p>' +
@@ -112,6 +113,17 @@
           event.target.reset();
         } catch (error) { status("telegramStatus", error.message, false); }
       };
+      const clearProxy = document.getElementById("clearTelegramProxy");
+      if (clearProxy) clearProxy.onclick = async () => {
+        if (!window.confirm("Отключить SOCKS5? Telegram будет использовать прямое соединение с VDS.")) return;
+        try {
+          await api("/api/v1/admin/integrations/telegram", {
+            method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ clear_proxy: true })
+          });
+          await load();
+        } catch (error) { status("telegramStatus", error.message, false); }
+      };
       document.getElementById("testTelegram").onclick = async () => {
         status("telegramStatus", "Проверяем Bot API через указанный прокси…", true);
         try {
@@ -136,10 +148,15 @@
       document.querySelectorAll(".toggle-user").forEach((button) => {
         button.onclick = async () => {
           try {
-            await api("/api/v1/admin/users/" + encodeURIComponent(button.dataset.id), {
-              method: "PATCH", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ is_active: button.dataset.active !== "true" })
-            });
+            if (button.dataset.action === "delete") {
+              if (!window.confirm("Удалить пользователя вместе с его сохранёнными поисками и Telegram-привязкой?")) return;
+              await api("/api/v1/admin/users/" + encodeURIComponent(button.dataset.id), { method: "DELETE" });
+            } else {
+              await api("/api/v1/admin/users/" + encodeURIComponent(button.dataset.id), {
+                method: "PATCH", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ is_active: button.dataset.active !== "true" })
+              });
+            }
             await load();
           } catch (error) { status("usersStatus", error.message, false); }
         };
@@ -155,8 +172,8 @@
       '<div class="admin-user"><div><b>' + esc(user.display_name) + '</b><div class="admin-muted">' +
       esc(user.email) + ' · ' + (user.is_admin ? "Администратор" : "Пользователь") + ' · ' +
       (user.is_active ? "Активен" : "Отключён") + '</div></div>' +
-      (!user.is_admin ? '<button class="btn ghost toggle-user" data-id="' + esc(user.id) + '" data-active="' + String(user.is_active) + '">' +
-      (user.is_active ? "Отключить" : "Включить") + '</button>' : '') + '</div>'
+      (!user.is_admin ? '<div class="admin-actions"><button class="btn ghost toggle-user" data-id="' + esc(user.id) + '" data-active="' + String(user.is_active) + '">' +
+      (user.is_active ? "Отключить" : "Включить") + '</button><button class="btn text-btn toggle-user" data-action="delete" data-id="' + esc(user.id) + '">Удалить</button></div>' : '') + '</div>'
     ).join("");
   }
 
