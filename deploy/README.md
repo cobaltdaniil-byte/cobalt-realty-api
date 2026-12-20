@@ -198,3 +198,19 @@ The VDS deploy workflow is manual only. It never deploys on every push. The repo
 4. Open **Actions → Deploy tested feature branch to VDS → Run workflow** and select `feature/metrapi-catalog-telegram-2026-12-20` in the branch selector.
 
 The workflow uses strict SSH host-key checking, performs a PostgreSQL backup, updates the tested branch, waits for `/health/ready` and starts the one worker. If the VDS environment file still contains the placeholder database URL, the backup fails safely and no deployment proceeds.
+
+## GitHub Secrets required for the first remote deploy
+
+The manual deploy workflow runs in this repository and can read only secrets made available to this repository (or organization secrets explicitly granted to it). Secrets stored in a different repository are not automatically shared.
+
+Open **Settings → Secrets and variables → Actions** for `cobalt-realty-api` and add:
+
+- `VDS_HOST`: public IPv4 address or SSH hostname of the HighServer VDS.
+- `VDS_USER`: SSH account with root access, or a sudo-enabled account that can run `sudo -n bash -s`.
+- `VDS_SSH_PRIVATE_KEY`: complete private SSH key matching the public key authorized for that VDS account.
+- `VDS_SSH_KNOWN_HOSTS`: verified host-key entry for the same host and port.
+- `VDS_SSH_PORT`: optional SSH port; defaults to 22.
+
+The workflow checks these values without printing them. It must stop before SSH if any required secret is missing. The first-install script verifies that the domain's public A record matches the VDS's outbound IPv4 address before requesting a Let's Encrypt certificate. It never changes DNS records.
+
+After adding the secrets, open **Actions → Install Cobalt Realty and HTTPS on VDS → Run workflow**. The workflow is also configured to run on a push to `main`, but manual dispatch is the safer repeat path after credentials are entered.
