@@ -69,7 +69,7 @@
     return '<a class="card" href="/listing/' + encodeURIComponent(item.id) + '">' +
       '<div class="cover">' + (image ? '<img loading="lazy" src="' + esc(image) + '" alt="">' : "") +
       (badges ? '<div class="card-badges">' + badges + '</div>' : "") + '</div>' +
-      '<div class="body"><div class="price">' + money(item.price, item.currency) + '</div>' +
+      '<div class="body"><div class="price">' + priceLabel(item) + '</div>' +
       '<div class="title">' + esc(titleOf(item)) + '</div><div class="muted">' + esc(address) + '</div>' +
       '<div class="spec">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") +
       (details ? " · " + details : "") + '</div></div></a>';
@@ -412,7 +412,7 @@
             const href = safeUrl(entry.source_url);
             const statusName = entry.status === "active" ? "Активно" : entry.status === "withdrawn" ? "Снято" : esc(entry.status || "Статус неизвестен");
             return '<div class="history-row"><span><b>' + esc(entry.source || "Источник") + '</b><small class="muted" style="display:block">' + statusName + '</small></span>' +
-              '<span><b>' + money(entry.price, entry.currency) + (entry.price_unit ? ' · ' + esc(entry.price_unit) : '') + (entry.price_period ? ' · ' + esc(entry.price_period) : '') + '</b>' +
+              '<span><b>' + priceLabel(entry) + '</b>' +
               (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer" style="display:block">Открыть объявление →</a>' : '') + '</span></div>';
           }).join("") + '</section>'
         : "";
@@ -425,9 +425,9 @@
         photoGallery +
         '<h2 style="margin-top:24px">Описание</h2><p class="description-text">' + esc(item.description || "Описание не указано в источнике.") + '</p>' +
         '</div><div><div class="muted">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") + '</div>' +
-        '<h1>' + money(item.price, item.currency) + '</h1><h2 class="listing-detail-title">' + esc(titleOf(item)) + '</h2>' +
+        '<h1>' + priceLabel(item) + '</h1><h2 class="listing-detail-title">' + esc(titleOf(item)) + '</h2>' +
         '<p class="muted">' + esc([p.city, p.district, p.street, p.house_number].filter(Boolean).join(", ")) + '</p>' +
-        detailsHtml + locationHtml + sellerHtml + historyHtml +
+        detailsHtml + locationHtml + sellerHtml + sourcesHtml + historyHtml +
         (source ? '<p style="margin-top:20px"><a class="btn" target="_blank" rel="noopener noreferrer" href="' + esc(source) + '">Открыть источник</a></p>' : "") +
         '<p class="notice">Контактные данные находятся на исходной площадке. Источник: ' + esc(item.source) + '</p>' +
         '<p class="notice">Информация о продавце отображается по данным классификации; неподтверждённый статус не означает, что продавец является собственником.</p>' +
