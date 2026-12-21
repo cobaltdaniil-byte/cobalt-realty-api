@@ -433,9 +433,22 @@
       total = data.total;
       const html = data.items.map(card).join("");
       if (append) cards.insertAdjacentHTML("beforeend", html);
-      else cards.innerHTML = html || '<div class="empty"><b>По этому запросу пока нет объявлений</b><p class="muted">В нашей базе пока нет объектов с такими параметрами. Каталог пополняется в фоновом режиме каждые 3 минуты. Сохраните поиск, чтобы отслеживать новые публикации и изменения цен.</p></div>';
+      else {
+        const population = data.catalog_population;
+        const loadingHistory = population && population.status === "pending";
+        const errorHistory = population && population.status === "error";
+        const emptyTitle = loadingHistory
+          ? "Загружаем объявления по направлению: " + esc(population.location)
+          : "По этому запросу пока нет объявлений";
+        const emptyCopy = loadingHistory
+          ? "Запущен фоновый импорт исторических объявлений по всему городу: квартиры, дома, земля и коммерческая недвижимость, продажа и аренда. Список появится по мере загрузки страниц."
+          : errorHistory
+            ? "Первичная загрузка этой географии остановлена: " + esc(population.last_error || "ошибка фильтра Metrapi") + ". Остальные данные каталога доступны из нашей базы."
+            : "В нашей базе пока нет объектов с такими параметрами. Новые публикации и изменения поступают через фоновое обновление каждые 3 минуты.";
+        cards.innerHTML = html || '<div class="empty"><b>' + emptyTitle + '</b><p class="muted">' + emptyCopy + '</p></div>';
+      }
       loaded = append ? loaded + data.items.length : data.items.length;
-      count.textContent = total ? "Показано " + loaded + " из " + total : "0 объявлений";
+      count.textContent = total ? "Показано " + loaded + " из " + total : (data.catalog_population && data.catalog_population.status === "pending" ? "Начата загрузка истории" : "0 объявлений");
       loadMore.classList.toggle("hidden", loaded >= total);
     }
 
