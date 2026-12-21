@@ -90,7 +90,7 @@ export default function Dashboard(){
  const displayFilters=(f:Record<string,unknown>)=>Object.entries(f||{}).filter(([,v])=>String(v||"")!=="").slice(0,4).map(([k,v])=>k+": "+String(v)).join(" · ");
 
  return <section className="account-page wrap">
-  <div className="account-heading"><div><span className="eyebrow">ВАШ ПРОФИЛЬ</span><h1>Личный кабинет</h1><p>Сохранённые условия, уведомления и обращения в поддержку.</p></div><div className="account-tools"><button className="btn quiet" onClick={()=>void load()} disabled={busy}>Обновить</button><button className="btn quiet" onClick={logout}>Выйти</button></div></div>
+  <div className="account-heading"><div><span className="eyebrow">ВАШ ПРОФИЛЬ</span><h1>Личный кабинет</h1><p>Сохранённые условия, уведомления и обращения в поддержку.</p></div><div className="account-tools"><Link href="/partner/" className="btn quiet">Партнёрский кабинет</Link><button className="btn quiet" onClick={()=>void load()} disabled={busy}>Обновить</button><button className="btn quiet" onClick={logout}>Выйти</button></div></div>
   {error&&<div className="error-box">{error}</div>}{message&&<div className="success-box">{message}</div>}
   {!me?<div className="panel">Проверяем сессию…</div>:<>
    <div className="account-overview">

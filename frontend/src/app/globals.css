@@ -39,3 +39,11 @@
 .ticket-row span{font-size:9px;color:#9bb5ff}
 .ticket-row small{grid-column:1/-1;color:#8f9dbd;font-size:9px}
 @media(max-width:700px){.account-heading{align-items:flex-start;flex-direction:column}.account-heading h1{font-size:29px}.account-overview{grid-template-columns:1fr}.account-section{padding:14px}.account-section-head{align-items:flex-start}.telegram-connected,.telegram-connect{align-items:flex-start;flex-direction:column}.save-search-row{flex-direction:column}.saved-search-card{grid-template-columns:1fr auto}.saved-search-main{grid-column:1/-1}.saved-search-actions{grid-column:1/-1}.ticket-compose{grid-template-columns:1fr}.ticket-compose textarea{min-height:80px}}
+
+.referral-link{display:flex;gap:9px}
+.referral-link input,.payout-form input,.payout-form select{min-width:0;height:42px;flex:1;background:#080f20;color:#eaf0ff;border:1px solid #ffffff20;border-radius:9px;padding:0 11px;font-size:11px}
+.payout-form{display:grid;grid-template-columns:1fr 1fr;gap:11px;align-items:end}
+.payout-form label{display:grid;gap:6px;color:#b9c9e6;font-size:10px;font-weight:700}
+.payout-form .recipient-field{grid-column:1/-1}
+.payout-form button{height:42px}
+@media(max-width:700px){.referral-link{flex-direction:column}.payout-form{grid-template-columns:1fr}.payout-form .recipient-field{grid-column:auto}}
