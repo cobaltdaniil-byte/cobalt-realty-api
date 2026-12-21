@@ -172,8 +172,8 @@
       '<p class="hero-search-label">Найдите объект. Настройте свою ленту.</p>' +
       '<form class="filter-box" id="searchForm">' +
       '<div class="filter-grid">' +
-      '<label class="filter-field">Точный город / населённый пункт<input name="city" maxlength="120" placeholder="Например, Стерлитамак"></label>' +
-      '<label class="filter-field">Регион<input name="region" maxlength="120" placeholder="Например, Республика Башкортостан"></label>' +
+      '<label class="filter-field">Город / населённый пункт<select name="city" id="citySelect"><option value="">Все города</option></select></label>' +
+      '<label class="filter-field">Регион<select name="region" id="regionSelect"><option value="">Все регионы</option></select></label>' +
       '<label class="filter-field">Тип недвижимости<select name="property_type"><option value="">Любой тип</option><option value="apartment">Квартиры</option><option value="house">Дома</option><option value="land">Участки</option><option value="commercial">Коммерция</option></select></label>' +
       '<label class="filter-field">Тип сделки<select name="deal_type"><option value="">Продажа и аренда</option><option value="sale">Продажа</option><option value="rent">Аренда</option></select></label>' +
       '<label class="filter-field">Сортировка<select name="sort_by"><option value="recent">Сначала новые</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option></select></label>' +
@@ -222,6 +222,49 @@
     const loadMore = document.getElementById("loadMore");
     const searchMessage = document.getElementById("searchMessage");
     const allowedKeys = ["city", "region", "district", "metro", "microdistrict", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "floor_min", "floor_max", "floors_min", "floors_max", "build_year_min", "build_year_max", "land_area_min", "land_area_max", "published_days", "source", "seller_type", "with_photo", "land_status", "commercial_type", "rent_period", "private_owner_only", "sort_by"];
+    const regionSelect = form.elements.namedItem("region");
+    const citySelect = form.elements.namedItem("city");
+    let locationDirectory = { regions: [], cities: [] };
+    try {
+      locationDirectory = await api("/api/v1/catalog/locations");
+      locationDirectory.cities = (locationDirectory.cities || []).map((city, index) => ({
+        ...city,
+        key: String(index)
+      }));
+      locationDirectory.regions = locationDirectory.regions || [];
+    } catch (error) {
+      // The dropdowns remain usable with their default "all" options.
+    }
+
+    function locationKey(value) {
+      return String(value || "").toLocaleLowerCase("ru-RU")
+        .replace(/ё/g, "е")
+        .replace(/^\s*(республика|респ\.?)\s+/i, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function updateCityOptions() {
+      const previous = citySelect.value;
+      const selectedRegion = regionSelect.value;
+      const cities = locationDirectory.cities.filter((city) =>
+        !selectedRegion || locationKey(city.region) === locationKey(selectedRegion)
+      );
+      const groups = new Map();
+      cities.forEach((city) => {
+        if (!groups.has(city.region)) groups.set(city.region, []);
+        groups.get(city.region).push(city);
+      });
+      let options = '<option value="">Все города</option>';
+      for (const [region, entries] of groups) {
+        options += '<optgroup label="' + esc(region) + '">' + entries.map((city) =>
+          '<option value="' + esc(city.key) + '">' + esc(city.value) + '</option>'
+        ).join("") + '</optgroup>';
+      }
+      citySelect.innerHTML = options;
+      citySelect.value = cities.some((city) => city.key === previous) ? previous : "";
+    }
+
     let activeFilters = {};
     let loaded = 0;
     let total = 0;
@@ -232,6 +275,12 @@
       for (const [key, value] of new FormData(form).entries()) {
         if (key === "private_owner_only" || key === "with_photo") {
           result[key] = "true";
+        } else if (key === "city") {
+          const selected = locationDirectory.cities.find((city) => city.key === String(value));
+          if (selected) {
+            result.city = selected.value;
+            result.region = regionSelect.value || selected.region;
+          }
         } else if (String(value).trim() !== "") {
           result[key] = String(value).trim();
         }
@@ -240,15 +289,27 @@
     }
 
     function fillForm(params) {
+      const requestedRegion = params.get("region") || "";
+      const regionMatch = locationDirectory.regions.find((region) =>
+        locationKey(region.value) === locationKey(requestedRegion)
+      );
+      regionSelect.value = regionMatch ? regionMatch.value : "";
+      updateCityOptions();
       allowedKeys.forEach((key) => {
         const control = form.elements.namedItem(key);
-        if (!control) return;
+        if (!control || key === "city" || key === "region") return;
         if (key === "private_owner_only" || key === "with_photo") {
           control.checked = params.get(key) === "true";
         } else {
           control.value = params.get(key) || "";
         }
       });
+      const requestedCity = params.get("city") || "";
+      const cityMatch = locationDirectory.cities.find((city) =>
+        locationKey(city.value) === locationKey(requestedCity) &&
+        (!requestedRegion || locationKey(city.region) === locationKey(regionSelect.value))
+      );
+      citySelect.value = cityMatch ? cityMatch.key : "";
       updateDealOptions();
     }
 
@@ -266,7 +327,8 @@
     async function updateMetrapiFacets() {
       const sequence = ++facetRequestSequence;
       const params = new URLSearchParams();
-      const locality = form.elements.namedItem("city").value.trim();
+      const selectedCity = locationDirectory.cities.find((city) => city.key === citySelect.value);
+      const locality = selectedCity ? selectedCity.value : "";
       const dealType = form.elements.namedItem("deal_type").value;
       if (locality) params.set("locality", locality);
       if (dealType) params.set("deal_type", dealType);
@@ -301,10 +363,21 @@
       }
     }
 
-    ["city", "deal_type"].forEach((name) => {
-      const control = form.elements.namedItem(name);
-      if (control) control.addEventListener("change", updateMetrapiFacets);
+    regionSelect.addEventListener("change", () => {
+      updateCityOptions();
+      updateMetrapiFacets();
     });
+    citySelect.addEventListener("change", () => {
+      const selected = locationDirectory.cities.find((city) => city.key === citySelect.value);
+      if (selected) {
+        regionSelect.value = selected.region;
+        updateCityOptions();
+        citySelect.value = selected.key;
+      }
+      updateMetrapiFacets();
+    });
+    form.elements.namedItem("deal_type").addEventListener("change", updateMetrapiFacets);
+    updateCityOptions();
 
     function currentUrl(filters) {
       const query = new URLSearchParams(filters);
