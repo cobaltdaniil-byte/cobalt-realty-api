@@ -316,8 +316,14 @@ func truncate(value string,max int)string{r:=[]rune(value);if len(r)<=max{return
 func(w *Worker)enqueueDelivery(search models.SavedSearch,item map[string]any,event string)error{
  dedup:=catalog.DedupKey(item);if dedup==""{return nil}
  current:=time.Now().UTC()
+ var propertyID uint64
+ var sourceListing models.SourceListing
+ if err:=w.DB.Where("source = ? AND source_listing_id = ?",strings.ToLower(metrapi.String(item["source"])),metrapi.String(item["source_id"])).First(&sourceListing).Error;err==nil{
+  propertyID=sourceListing.PropertyObjectID
+ }
  // One delivery per user and duplicate group/source ID, even when multiple searches match.
  snapshot:=map[string]any{
+  "property_id":propertyID,
   "title":metrapi.String(item["title"]),"price":item["price"],"address":metrapi.String(item["address"]),
   "area":item["area_total"],"floor":item["floor"],"year_built":item["build_year"],
   "seller_type":catalog.NormalizeSeller(item),"seller_label":sellerLabel(item),

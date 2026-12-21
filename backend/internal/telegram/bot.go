@@ -37,10 +37,10 @@ func(b *Bot)Call(ctx context.Context,method string,payload any)(map[string]any,e
  endpoint:=strings.TrimRight(b.BaseURL,"/")+"/bot"+b.Token+"/"+method
  req,err:=http.NewRequestWithContext(ctx,http.MethodPost,endpoint,strings.NewReader(string(raw)));if err!=nil{return nil,err}
  req.Header.Set("Content-Type","application/json")
- response,err:=b.HTTP.Do(req);if err!=nil{return nil,&Error{RetryAfter:15*time.Second,Message:"Telegram connection failed"}}
+ response,err:=b.HTTP.Do(req);if err!=nil{return nil,&Error{RetryAfter:20*time.Second,Message:"Telegram connection failed"}}
  defer response.Body.Close()
  var result map[string]any
- if err:=json.NewDecoder(response.Body).Decode(&result);err!=nil{return nil,&Error{RetryAfter:15*time.Second,Message:"Telegram returned invalid JSON"}}
+ if err:=json.NewDecoder(response.Body).Decode(&result);err!=nil{return nil,&Error{RetryAfter:20*time.Second,Message:"Telegram returned invalid JSON"}}
  if response.StatusCode>=500{return nil,&Error{RetryAfter:20*time.Second,Message:fmt.Sprintf("Telegram HTTP %d",response.StatusCode)}}
  if response.StatusCode>=400||result["ok"]!=true{
   retry:=time.Duration(0);if p,ok:=result["parameters"].(map[string]any);ok{if v,ok:=p["retry_after"].(float64);ok&&v>0{retry=time.Duration(v)*time.Second}}
