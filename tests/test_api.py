@@ -1421,6 +1421,34 @@ def test_ufa_is_hidden_and_does_not_queue_new_history_import():
     assert _is_disabled_city_filter({"city": "Ишимбай"}) is False
 
 
+def test_catalogue_history_worker_prioritizes_selected_city_over_broad_region(monkeypatch):
+    from app import worker as worker_module
+
+    with TestingSessionLocal() as db:
+        db.add(MetrapiCatalogSeed(
+            scope_hash="b" * 64,
+            filters={"region": "Башкортостан", "realty_type": ["flat", "house", "land", "commercial"]},
+            seeded=False,
+        ))
+        db.add(MetrapiCatalogSeed(
+            scope_hash="z" * 64,
+            filters={"locality": "Салават", "realty_type": ["flat", "house", "land", "commercial"]},
+            seeded=False,
+        ))
+        db.commit()
+
+        calls = []
+        def fake_api_get(session, api_client, path, params):
+            calls.append(dict(params))
+            return {"items": [], "next_cursor": None}
+
+        monkeypatch.setattr(worker_module, "_api_get", fake_api_get)
+        assert worker_module._seed_one_catalog_scope(db, object()) is True
+
+    assert calls[0]["locality"] == "Салават"
+    assert "region" not in calls[0]
+
+
 def test_catalogue_history_worker_paginates_all_city_types(monkeypatch):
     from app import worker as worker_module
 
