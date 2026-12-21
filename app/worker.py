@@ -9,7 +9,6 @@ import html
 import json
 import logging
 import os
-import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -44,6 +43,7 @@ REQUEST_INTERVAL_SECONDS = 30.0
 METRAPI_FEED_POLL_INTERVAL_SECONDS = 600.0
 # Global pause after provider errors; 429 retry_after is also honored by the main loop.
 METRAPI_RETRY_GATE_SECONDS = 180.0
+METRAPI_DELISTED_POLL_INTERVAL_SECONDS = 1800.0
 SEED_PAGE_LIMIT = 50
 FEED_PAGE_LIMIT = 50
 DELISTED_PAGE_LIMIT = 50
@@ -427,7 +427,7 @@ def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
 
 
 def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
-    """Import one historical page for the oldest requested city/region catalogue scope."""
+    """Import one historical page for one of the three allowed catalogue cities."""
     retry_cutoff = _utcnow() - timedelta(seconds=METRAPI_RETRY_GATE_SECONDS)
     candidates = (
         db.query(MetrapiCatalogSeed)
@@ -444,9 +444,8 @@ def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
 
     def scope_priority(candidate: MetrapiCatalogSeed) -> tuple[int, str, str]:
         filters = candidate.filters or {}
-        # A city selected explicitly by the user must not wait behind the
-        # broad region snapshot queued by the unfiltered "all cities" view.
-        city_priority = 0 if filters.get("locality") or filters.get("city") else 1
+        # A city seed always takes priority; broad regional seeds are removed
+        # before this query and cannot consume request quota.
         synced = candidate.last_sync_at
         if synced is None:
             synced_key = ""
@@ -454,7 +453,7 @@ def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
             synced_key = synced.replace(tzinfo=timezone.utc).isoformat()
         else:
             synced_key = synced.astimezone(timezone.utc).isoformat()
-        return city_priority, synced_key, candidate.scope_hash
+        return 0, synced_key, candidate.scope_hash
 
     scope = min(candidates, key=scope_priority) if candidates else None
     if scope is None:
@@ -674,13 +673,13 @@ def _apply_delisted_events(db: Session, events: list[dict]) -> int:
 
 
 def _process_delisted(db: Session, client: MetrapiClient) -> bool:
-    """Track removal/relisting events no more than once every three minutes."""
+    """Track the global delisted feed no more than once every thirty minutes."""
     state = _get_or_create_state(db)
     last_poll = state.last_worker_at
     if last_poll is not None:
         if last_poll.tzinfo is None:
             last_poll = last_poll.replace(tzinfo=timezone.utc)
-        if _utcnow() - last_poll < timedelta(seconds=METRAPI_RETRY_GATE_SECONDS):
+        if _utcnow() - last_poll < timedelta(seconds=METRAPI_DELISTED_POLL_INTERVAL_SECONDS):
             return False
 
     # Save the attempt timestamp before the request so rate-limit errors back off.
@@ -736,8 +735,8 @@ def tick() -> None:
         if not api_key:
             return
 
-        # Clean cursor state even when no active geographic searches remain.
-        _ensure_search_cursors(db, searches)
+        # Keep only three city feeds. The one-time city snapshots are imported
+        # separately; saved-search cursors do not trigger duplicate history scans.
         _ensure_feed_scopes(db, scoped_searches)
         catalog_seed_count = db.query(MetrapiCatalogSeed).count()
         pending_catalog_count = db.query(MetrapiCatalogSeed).filter(
@@ -749,21 +748,18 @@ def tick() -> None:
         client = MetrapiClient(api_key)
         state = _get_or_create_state(db)
         # A provider error pauses every query, not just the cursor that received
-        # the 429. This prevents a burst of retries across all saved-search feeds.
+        # the 429, so the shared key cannot be hit by a burst of retries.
         if state.last_error and state.last_worker_at is not None:
             last_error_at = state.last_worker_at
             if last_error_at.tzinfo is None:
                 last_error_at = last_error_at.replace(tzinfo=timezone.utc)
-            if _utcnow() - last_error_at < timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS):
+            if _utcnow() - last_error_at < timedelta(seconds=METRAPI_RETRY_GATE_SECONDS):
                 return
             state.last_error = None
             db.add(state)
             db.commit()
 
-        # Requested catalogue history takes priority over broad live feeds:
-        # otherwise a rate-limited feed can prevent a city import from ever starting.
-        # Each successful tick imports only one page; the shared request limiter
-        # and Metrapi Retry-After cooldown still apply to every read.
+        # Finish one-time history pages first, at most one API read every 30 seconds.
         if pending_catalog_count:
             did_catalog_seed = _seed_one_catalog_scope(db, client)
             if did_catalog_seed:
@@ -773,28 +769,16 @@ def tick() -> None:
                 db.commit()
                 return
 
-        # Once the requested historical queues are empty, resume the regular
-        # saved-search, delisted and live-feed rotation.
-        if state.next_channel == "catalog_seed":
-            _seed_one_catalog_scope(db, client)
-            state = _get_or_create_state(db)
-            state.next_channel = "seed"
-        elif state.next_channel == "seed":
-            did_seed = _seed_one_search(db, client, scoped_searches)
-            state = _get_or_create_state(db)
-            state.next_channel = "delisted"
-            db.add(state)
-            db.commit()
-            if did_seed:
-                return
-        elif state.next_channel == "delisted":
+        # After the snapshot, monitor only the three city change feeds.
+        # A separate global delisted feed is checked at most every 30 minutes.
+        if state.next_channel == "delisted":
             _process_delisted(db, client)
             state = _get_or_create_state(db)
             state.next_channel = "feed"
         else:
             _poll_one_feed_scope(db, client, bot)
             state = _get_or_create_state(db)
-            state.next_channel = "catalog_seed"
+            state.next_channel = "delisted"
 
         db.add(state)
         db.commit()
