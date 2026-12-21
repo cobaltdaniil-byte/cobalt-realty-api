@@ -46,6 +46,22 @@ class MetrapiSearchCursor(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
 
 
+class MetrapiCatalogSeed(Base):
+    """Persistent initial-history import requested by a city/region catalogue filter."""
+
+    __tablename__ = "metrapi_catalog_seeds"
+    __table_args__ = (
+        Index("metrapi_catalog_seeds_pending_idx", "seeded", "last_sync_at"),
+    )
+
+    scope_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    filters: Mapped[dict] = mapped_column(_JSON_TYPE, nullable=False, default=dict)
+    items_cursor: Mapped[str | None] = mapped_column(Text)
+    seeded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
 class MetrapiFeedScope(Base):
     """Independent change-feed cursor for each distinct geography watched by users."""
     __tablename__ = "metrapi_feed_scopes"
