@@ -17,15 +17,54 @@ services:
     restart: unless-stopped
   api:
     build: ./backend
-    environment:
+    environment: &backend-env
       API_ADDR: ":8080"
       MYSQL_DSN: "cobalt:${MYSQL_PASSWORD}@tcp(mysql:3306)/cobalt_realty?charset=utf8mb4&parseTime=True&loc=UTC"
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}
       SESSION_SECURE: "true"
       SESSION_DOMAIN: ${SESSION_DOMAIN:-}
+      INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:?Set INTEGRATION_ENCRYPTION_KEY in .env}
+      METRAPI_BASE_URL: https://api.metrapi.ru
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://dom.cobaltinc.ru}
     depends_on:
       mysql:
         condition: service_healthy
+    restart: unless-stopped
+  feed-worker:
+    build: ./backend
+    entrypoint: ["/cobalt-realty-worker"]
+    environment:
+      <<: *backend-env
+      WORKER_PROCESS: feed
+    depends_on:
+      mysql:
+        condition: service_healthy
+      api:
+        condition: service_started
+    restart: unless-stopped
+  telegram-worker:
+    build: ./backend
+    entrypoint: ["/cobalt-realty-worker"]
+    environment:
+      <<: *backend-env
+      WORKER_PROCESS: telegram
+    depends_on:
+      mysql:
+        condition: service_healthy
+      api:
+        condition: service_started
+    restart: unless-stopped
+  reconcile-worker:
+    build: ./backend
+    entrypoint: ["/cobalt-realty-worker"]
+    environment:
+      <<: *backend-env
+      WORKER_PROCESS: reconcile
+    depends_on:
+      mysql:
+        condition: service_healthy
+      api:
+        condition: service_started
     restart: unless-stopped
   web:
     build:

@@ -34,6 +34,23 @@ jobs:
       - run: npm run build
   backend:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: test-root-password
+          MYSQL_DATABASE: cobalt_test
+          MYSQL_USER: cobalt
+          MYSQL_PASSWORD: test-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ptest-root-password"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=30
+    env:
+      MYSQL_TEST_DSN: "cobalt:test-password@tcp(127.0.0.1:3306)/cobalt_test?charset=utf8mb4&parseTime=True&loc=UTC"
     defaults:
       run:
         working-directory: backend
@@ -48,3 +65,4 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
       - run: go build ./cmd/api
+      - run: go build ./cmd/worker

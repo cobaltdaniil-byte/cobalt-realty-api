@@ -1,0 +1,162 @@
+package worker
+
+import (
+ "context"
+ "encoding/json"
+ "net/http"
+ "net/http/httptest"
+ "os"
+ "strings"
+ "sync/atomic"
+ "testing"
+ "time"
+
+ "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models"
+ "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/secretbox"
+ "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/metrapi"
+ "gorm.io/driver/mysql"
+ "gorm.io/gorm"
+)
+
+func testDB(t *testing.T)*gorm.DB{
+ t.Helper()
+ dsn:=os.Getenv("MYSQL_TEST_DSN")
+ if dsn==""{t.Skip("MYSQL_TEST_DSN is not configured")}
+ db,err:=gorm.Open(mysql.Open(dsn),&gorm.Config{})
+ if err!=nil{t.Fatalf("open MySQL test database: %v",err)}
+ sqlDB,err:=db.DB();if err!=nil{t.Fatal(err)}
+ t.Cleanup(func(){_ = sqlDB.Close()})
+ _,_=db.Exec("SET FOREIGN_KEY_CHECKS=0")
+ tables:=[]string{"telegram_deliveries","telegram_user_delivery_states","telegram_link_tokens","telegram_links","realty_worker_states","integration_settings","email_action_tokens","payout_requests","balance_ledger_entries","referral_events","referral_profiles","support_messages","support_tickets","favorites","saved_search_feed_states","saved_searches","listing_price_histories","source_listings","property_objects","subscriptions","user_sessions","users"}
+ for _,table:=range tables{if err:=db.Exec("DROP TABLE IF EXISTS "+table).Error;err!=nil{t.Fatalf("drop %s: %v",table,err)}}
+ if err:=models.AutoMigrate(db);err!=nil{t.Fatalf("migrate test schema: %v",err)}
+ return db
+}
+func setIntegrationSecret(t *testing.T,db *gorm.DB,name,value string){
+ t.Helper()
+ t.Setenv("INTEGRATION_ENCRYPTION_KEY",strings.Repeat("a",64))
+ key,err:=secretbox.KeyFromEnv();if err!=nil{t.Fatal(err)}
+ encrypted,err:=secretbox.Encrypt(key,[]byte(value));if err!=nil{t.Fatal(err)}
+ row:=models.IntegrationSetting{Name:name,Ciphertext:encrypted,UpdatedAt:time.Now().UTC()}
+ if err:=db.Save(&row).Error;err!=nil{t.Fatal(err)}
+}
+func addActiveUser(t *testing.T,db *gorm.DB)(models.User,models.SavedSearch){
+ t.Helper()
+ now:=time.Now().UTC().Truncate(time.Microsecond)
+ user:=models.User{Email:"worker-test@example.invalid",Name:"Worker Test",PasswordHash:"unused",IsActive:true,Theme:"system"}
+ if err:=db.Create(&user).Error;err!=nil{t.Fatal(err)}
+ expires:=now.Add(24*time.Hour)
+ if err:=db.Create(&models.Subscription{UserID:user.ID,Status:"active",ExpiresAt:&expires}).Error;err!=nil{t.Fatal(err)}
+ if err:=db.Create(&models.TelegramLink{UserID:user.ID,ChatID:"1234567",Enabled:true,NotificationsEnabled:true,LinkedAt:now}).Error;err!=nil{t.Fatal(err)}
+ enabled:=now.Add(-time.Hour)
+ filters:=json.RawMessage(`{"city":"Салават","property_type":"apartment","deal_type":"sale"}`)
+ search:=models.SavedSearch{UserID:user.ID,Name:"Однокомнатные в Салавате",Filters:filters,NotificationsEnabled:true,NotificationsEnabledAt:&enabled,CreatedAt:now.Add(-2*time.Hour),UpdatedAt:now}
+ if err:=db.Create(&search).Error;err!=nil{t.Fatal(err)}
+ return user,search
+}
+
+func TestDeliveryDeduplicatesAcrossSearchesForOneUser(t *testing.T){
+ db:=testDB(t);w:=New(db,"","")
+ filters:=json.RawMessage(`{"city":"Салават"}`)
+ a:=models.SavedSearch{UserID:17,Name:"Поиск А",Filters:filters,NotificationsEnabled:true}
+ b:=models.SavedSearch{UserID:17,Name:"Поиск Б",Filters:json.RawMessage(`{"city":"Салават","rooms":1}`),NotificationsEnabled:true}
+ _=db.Create(&a).Error;_=db.Create(&b).Error
+ item:=map[string]any{"source":"avito","source_id":"listing-42","group_id":"duplicate-group-7","title":"Квартира","price":5000000,"locality":"Салават","realty_type":"flat","deal_type":"sale"}
+ if err:=w.enqueueDelivery(a,item,"new");err!=nil{t.Fatal(err)}
+ if err:=w.enqueueDelivery(b,item,"new");err!=nil{t.Fatal(err)}
+ var count int64
+ if err:=db.Model(&models.TelegramDelivery{}).Where("user_id = ?",17).Count(&count).Error;err!=nil{t.Fatal(err)}
+ if count!=1{t.Fatalf("expected a single per-user delivery, got %d",count)}
+}
+
+func TestDeliveryIsCancelledWhenFiltersOrSubscriptionChange(t *testing.T){
+ db:=testDB(t);user,search:=addActiveUser(t,db);w:=New(db,"","")
+ row:=models.TelegramDelivery{UserID:user.ID,DedupKey:"group:delivery-check",SavedSearchID:search.ID,SearchName:search.Name,FiltersSnapshot:search.Filters,NotificationsEnabledAt:*search.NotificationsEnabledAt,ListingSnapshot:json.RawMessage(`{"title":"Test","photos":[]}`),Status:"pending",NextAttemptAt:time.Now().UTC(),LeaseOwner:w.OwnerID}
+ if err:=db.Create(&row).Error;err!=nil{t.Fatal(err)}
+ _,_,valid:=w.deliveryStillValid(row);if !valid{t.Fatal("valid pending delivery was rejected")}
+ search.Filters=json.RawMessage(`{"city":"Ишимбай","property_type":"apartment"}`)
+ if err:=db.Save(&search).Error;err!=nil{t.Fatal(err)}
+ _,_,valid=w.deliveryStillValid(row);if valid{t.Fatal("delivery with stale filter snapshot must be rejected")}
+ search.Filters=json.RawMessage(`{"city":"Салават","property_type":"apartment","deal_type":"sale"}`)
+ if err:=db.Save(&search).Error;err!=nil{t.Fatal(err)}
+ past:=time.Now().UTC().Add(-time.Minute)
+ if err:=db.Model(&models.Subscription{}).Where("user_id = ?",user.ID).Update("expires_at",past).Error;err!=nil{t.Fatal(err)}
+ _,_,valid=w.deliveryStillValid(row);if valid{t.Fatal("expired subscription must cancel delivery")}
+}
+
+func TestMetrapiFailureDoesNotAdvanceFeedCursor(t *testing.T){
+ db:=testDB(t);user,search:=addActiveUser(t,db)
+ setIntegrationSecret(t,db,"metrapi_api_key","test-metrapi-key")
+ state:=models.SavedSearchFeedState{SavedSearchID:search.ID,FilterSnapshot:search.Filters,SinceAt:searchStart(search),Cursor:"cursor-before-error",NextPollAt:time.Now().UTC().Add(-time.Second)}
+ if err:=db.Create(&state).Error;err!=nil{t.Fatal(err)}
+ _=user
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){if r.URL.Path!="/v1/feed"{t.Errorf("unexpected path %s",r.URL.Path)};http.Error(w,`{"detail":"temporary"}`,http.StatusServiceUnavailable)}))
+ defer server.Close()
+ worker:=New(db,server.URL,"")
+ err:=worker.PollNextFeed(context.Background());if err==nil{t.Fatal("expected provider error")}
+ var got models.SavedSearchFeedState
+ if err:=db.First(&got,search.ID).Error;err!=nil{t.Fatal(err)}
+ if got.Cursor!="cursor-before-error"{t.Fatalf("cursor advanced after a failed page: %q",got.Cursor)}
+ if got.LastError==""{t.Fatal("last error was not saved")}
+ if !got.NextPollAt.After(time.Now().UTC()){t.Fatal("retry time was not scheduled in the future")}
+}
+
+func TestTelegramTransientFailureIsRetriedAndThenMarkedSent(t *testing.T){
+ db:=testDB(t);user,search:=addActiveUser(t,db)
+ setIntegrationSecret(t,db,"telegram_bot_token","fake-bot-token")
+ var calls atomic.Int32
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if !strings.HasSuffix(r.URL.Path,"/sendMessage"){t.Errorf("unexpected Telegram method %s",r.URL.Path)}
+  n:=calls.Add(1)
+  w.Header().Set("Content-Type","application/json")
+  if n==1{w.WriteHeader(http.StatusInternalServerError);_,_=w.Write([]byte(`{"ok":false,"description":"temporary"}`));return}
+  _,_=w.Write([]byte(`{"ok":true,"result":{"message_id":9}}`))
+ }))
+ defer server.Close()
+ worker:=New(db,"","https://example.invalid");worker.TelegramBaseURL=server.URL
+ snapshot,_:=json.Marshal(map[string]any{"title":"Квартира","price":5400000.0,"address":"Салават","area":38.2,"floor":3,"year_built":2010,"seller_type":"private_owner","published_at":time.Now().UTC().Format(time.RFC3339),"photos":[]string{},"original_url":"https://example.invalid/source","source":"avito","property_id":12})
+ row:=models.TelegramDelivery{UserID:user.ID,DedupKey:"source:avito:42",SavedSearchID:search.ID,SearchName:search.Name,FiltersSnapshot:search.Filters,NotificationsEnabledAt:*search.NotificationsEnabledAt,ListingSnapshot:snapshot,EventType:"new",Status:"pending",NextAttemptAt:time.Now().UTC()}
+ if err:=db.Create(&row).Error;err!=nil{t.Fatal(err)}
+ if err:=worker.DispatchTelegram(context.Background(),1);err!=nil{t.Fatal(err)}
+ if err:=db.First(&row,row.ID).Error;err!=nil{t.Fatal(err)}
+ if row.Status!="pending"||row.Attempts!=1{t.Fatalf("after transient failure expected pending attempt=1, got status=%s attempts=%d",row.Status,row.Attempts)}
+ if row.NextAttemptAt.Before(time.Now().UTC().Add(19*time.Second)){t.Fatalf("retry was scheduled too early: %s",row.NextAttemptAt)}
+ if err:=db.Model(&models.TelegramDelivery{}).Where("id = ?",row.ID).Update("next_attempt_at",time.Now().UTC().Add(-time.Second)).Error;err!=nil{t.Fatal(err)}
+ if err:=db.Model(&models.TelegramUserDeliveryState{}).Where("user_id = ?",user.ID).Update("next_allowed_at",time.Now().UTC().Add(-time.Second)).Error;err!=nil{t.Fatal(err)}
+ if err:=worker.DispatchTelegram(context.Background(),1);err!=nil{t.Fatal(err)}
+ if err:=db.First(&row,row.ID).Error;err!=nil{t.Fatal(err)}
+ if row.Status!="sent"||row.SentAt==nil{t.Fatalf("successful retry was not marked sent: %+v",row)}
+ if calls.Load()!=2{t.Fatalf("expected exactly two Telegram calls, got %d",calls.Load())}
+}
+
+func TestReconciliationUsesPublicationDateAndQueuesOnlyMatchingDay(t *testing.T){
+ db:=testDB(t);user,search:=addActiveUser(t,db)
+ now:=time.Now().UTC()
+ var requests atomic.Int32
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.URL.Path!="/v1/items"{t.Errorf("unexpected endpoint %s",r.URL.Path)}
+  if r.URL.Query().Get("limit")!="100"{t.Errorf("expected 100 rows per page, got %s",r.URL.Query().Get("limit"))}
+  page:=requests.Add(1)
+  w.Header().Set("Content-Type","application/json")
+  if page==1{
+   item:=map[string]any{"source":"avito","source_id":"new-1","group_id":"g-new","realty_type":"flat","deal_type":"sale","price":5200000,"locality":"Салават","address":"ул. Ленина, 1","rooms":1,"area_total":38.5,"build_year":2012,"seller_type":"собственник","published_at":now.Add(-time.Hour).Format(time.RFC3339),"photos":[]string{},"url":"https://example.invalid/new"}
+   _=json.NewEncoder(w).Encode(map[string]any{"items":[]any{item},"next_cursor":"page-2"});return
+  }
+  item:=map[string]any{"source":"avito","source_id":"old-1","group_id":"g-old","realty_type":"flat","deal_type":"sale","price":4800000,"locality":"Салават","address":"ул. Ленина, 2","rooms":1,"area_total":37.0,"build_year":2010,"seller_type":"собственник","published_at":now.Add(-30*time.Hour).Format(time.RFC3339),"photos":[]string{},"url":"https://example.invalid/old"}
+  _=json.NewEncoder(w).Encode(map[string]any{"items":[]any{item}})
+ }))
+ defer server.Close()
+ worker:=New(db,server.URL,"")
+ state:=models.SavedSearchFeedState{SavedSearchID:search.ID,FilterSnapshot:search.Filters,SinceAt:searchStart(search),NextPollAt:now}
+ if err:=db.Create(&state).Error;err!=nil{t.Fatal(err)}
+ matched,err:=worker.ReconcileSearch(context.Background(),metrapi.New("test-key",server.URL),search)
+ if err!=nil{t.Fatal(err)}
+ if matched!=1{t.Fatalf("expected only the recent published listing to match, got %d",matched)}
+ var count int64
+ if err:=db.Model(&models.TelegramDelivery{}).Where("user_id = ?",user.ID).Count(&count).Error;err!=nil{t.Fatal(err)}
+ if count!=1{t.Fatalf("expected one queued notification, got %d",count)}
+ if requests.Load()!=2{t.Fatalf("expected two pages, got %d",requests.Load())}
+ var updated models.SavedSearchFeedState
+ if err:=db.First(&updated,search.ID).Error;err!=nil{t.Fatal(err)}
+ if updated.LastReconcileAt==nil||updated.LastReconcileCount!=1{t.Fatalf("reconciliation diagnostics not persisted: %+v",updated)}
+}
