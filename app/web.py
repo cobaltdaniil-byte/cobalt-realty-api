@@ -1706,8 +1706,12 @@ def register_web_routes(app: FastAPI) -> None:
 
         # The browser only reads PostgreSQL. History imports are queued once per selected city.
         normalized_city = canonical_catalog_city(city) if city else None
+        unsupported_city = bool(city and normalized_city is None)
         supported_region = region if not region or is_catalog_region(region) else None
-        catalog_population = _queue_catalog_backfill(db, normalized_city, supported_region)
+        unsupported_region = bool(region and supported_region is None)
+        catalog_population = None if (unsupported_city or unsupported_region) else _queue_catalog_backfill(
+            db, normalized_city, supported_region
+        )
 
         for lower, upper, label in (
             (floor_min, floor_max, "floor"),
@@ -1731,12 +1735,9 @@ def register_web_routes(app: FastAPI) -> None:
             exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
         )
         # Even the default "all cities" view is restricted to this three-city catalogue.
-        if city and normalized_city is None:
-            query = query.filter(func.lower(PropertyObject.city) == "__unsupported_city__")
-        else:
-            query = query.filter(func.lower(PropertyObject.city).in_([name.casefold() for name in CATALOG_CITIES]))
-        if region and supported_region is None:
-            query = query.filter(func.lower(PropertyObject.city) == "__unsupported_city__")
+        query = query.filter(PropertyObject.city.in_(CATALOG_CITIES))
+        if unsupported_city or unsupported_region:
+            query = query.filter(SourceListing.id.is_(None))
         if sort_by == "price_asc":
             ordering = (SourceListing.price.asc(), SourceListing.id.asc())
         elif sort_by == "price_desc":
