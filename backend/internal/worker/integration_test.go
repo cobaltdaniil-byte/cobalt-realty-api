@@ -373,8 +373,7 @@ func TestOldDeliveryIsInvalidAfterNotificationsAreDisabledAndEnabledAgain(t *tes
 func TestRecordMetrapiFailurePreservesRequestSlot(t *testing.T) {
  db:=testDB(t)
  sentAt:=time.Now().UTC().Truncate(time.Second)
- state:=models.RealtyWorkerState{ID:1,LastMetrapiRequestAt:&sentAt}
- if err:=db.Create(&state).Error;err!=nil{t.Fatal(err)}
+ if err:=db.Model(&models.RealtyWorkerState{}).Where("id = ?",1).Update("last_metrapi_request_at",sentAt).Error;err!=nil{t.Fatal(err)}
  service:=New(db,"","")
  before:=time.Now().UTC()
  providerErr:=&metrapi.Error{StatusCode:429,RetryAfter:7*time.Second,Message:"Metrapi rate limit (429)"}
