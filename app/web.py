@@ -492,7 +492,8 @@ def _apply_filters(
     if deal_type:
         query = query.filter(SourceListing.deal_type == deal_type)
     if city:
-        query = query.filter(PropertyObject.city.ilike("%{}%".format(city.strip())))
+        # A dropdown is an exact locality selector, not a free-text substring search.
+        query = query.filter(PropertyObject.city.ilike(city.strip()))
     if district:
         query = query.filter(PropertyObject.district.ilike("%{}%".format(district.strip())))
     if metro:
