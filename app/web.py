@@ -28,6 +28,7 @@ from app.sources.yrl import YRLFeedError, parse_yrl_feed
 from app.database import get_db
 from app.image_cache import ImageCacheError, get_optimized_image
 from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
+from app.integration_models import MetrapiCatalogSeed, MetrapiFeedScope
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
@@ -463,6 +464,42 @@ def _saved_search_item(item: SavedSearch) -> dict:
     }
 
 
+def _queue_catalog_backfill(db: Session, city: str | None, region: str | None) -> dict | None:
+    """Queue an all-types historical import for the selected city/region; never calls Metrapi here."""
+    locality = (city or "").strip()
+    region_name = (region or "").strip()
+    if locality:
+        filters = {"locality": locality, "realty_type": ["flat", "house", "land", "commercial"]}
+        label = locality
+    elif region_name:
+        filters = {"region": region_name, "realty_type": ["flat", "house", "land", "commercial"]}
+        label = region_name
+    else:
+        return None
+
+    scope_hash = hashlib.sha256(
+        json.dumps(filters, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    seed = db.get(MetrapiCatalogSeed, scope_hash)
+    if seed is None:
+        seed = MetrapiCatalogSeed(scope_hash=scope_hash, filters=filters, seeded=False)
+        db.add(seed)
+
+    # The same geographic scope also receives ongoing change-feed updates after
+    # its initial historical snapshot has been paginated into PostgreSQL.
+    feed = db.get(MetrapiFeedScope, scope_hash)
+    if feed is None:
+        db.add(MetrapiFeedScope(scope_hash=scope_hash, filters=filters))
+
+    db.commit()
+    db.refresh(seed)
+    return {
+        "location": label,
+        "status": "error" if seed.last_error else ("complete" if seed.seeded else "pending"),
+        "last_error": seed.last_error,
+    }
+
+
 def _apply_filters(
     query,
     property_type: str | None,
@@ -695,7 +732,7 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a><a id="registerNav" class="nav-cta" href="/register">Регистрация</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.32"></script></body></html>"""
+<script src="/static/product.js?v=0.3.33"></script></body></html>"""
 
 
 
@@ -1681,6 +1718,11 @@ def register_web_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail="Minimum area cannot exceed maximum area.")
         if property_type == "land" and deal_type == "rent":
             raise HTTPException(status_code=422, detail="Land listings can be filtered for sale only.")
+
+        # Browse filters remain local-DB-only. Selecting a geography merely queues
+        # its all-types historical snapshot for the background worker.
+        catalog_population = _queue_catalog_backfill(db, city, region)
+
         for lower, upper, label in (
             (floor_min, floor_max, "floor"),
             (floors_min, floors_max, "floors"),
@@ -1728,6 +1770,7 @@ def register_web_routes(app: FastAPI) -> None:
             "sort_by": sort_by,
             "source": "local_database",
             "refresh_interval_seconds": 180,
+            "catalog_population": catalog_population,
         }
 
     @app.get("/web/listings/{listing_id}", tags=["web catalog"], dependencies=[Depends(get_current_user)])
