@@ -301,4 +301,5 @@ def cache_stats() -> dict:
             "bytes": size,
             "max_bytes": CACHE_MAX_BYTES,
             "ttl_seconds": CACHE_TTL_SECONDS,
+            "directory": str(CACHE_DIR),
         }
