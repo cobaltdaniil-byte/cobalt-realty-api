@@ -814,7 +814,7 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert '<select name="region"' in browser_bundle.text
     assert "Сохранённые поиски" in browser_bundle.text
     assert "detailMainPhoto" in browser_bundle.text
-    luxury_css = client.get("/static/luxury.css?v=5")
+    luxury_css = client.get("/static/luxury.css?v=8")
     assert luxury_css.status_code == 200
     assert "floatLuxury" in luxury_css.text
     assert "prefers-reduced-motion" in luxury_css.text
