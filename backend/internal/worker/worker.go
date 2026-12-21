@@ -133,18 +133,25 @@ func(w *Worker)reserveRequestSlot(ctx context.Context)(time.Time,error){
  delay:=time.Until(slot);if delay>0{timer:=time.NewTimer(delay);defer timer.Stop();select{case<-ctx.Done():return slot,ctx.Err();case<-timer.C:}}
  return slot,nil
 }
+func(w *Worker)recordMetrapiFailure(providerErr *metrapi.Error)error{
+ if providerErr==nil{return nil}
+ return w.DB.Transaction(func(tx *gorm.DB)error{
+  var state models.RealtyWorkerState
+  if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).FirstOrCreate(&state,models.RealtyWorkerState{ID:1}).Error;err!=nil{return err}
+  if providerErr.RetryAfter>0{
+   until:=time.Now().UTC().Add(providerErr.RetryAfter)
+   if state.CooldownUntil==nil||until.After(*state.CooldownUntil){state.CooldownUntil=&until}
+  }
+  state.LastError=truncate(providerErr.Error(),500)
+  return tx.Save(&state).Error
+ })
+}
 func(w *Worker)request(ctx context.Context,client *metrapi.Client,path string,params url.Values)(map[string]any,error){
  if _,err:=w.reserveRequestSlot(ctx);err!=nil{return nil,err}
  response,err:=client.Get(ctx,path,params)
  if err==nil{return response,nil}
  var providerErr *metrapi.Error
- if errors.As(err,&providerErr){
-  state,_:=w.workerState()
-  if providerErr.RetryAfter>0{until:=time.Now().UTC().Add(providerErr.RetryAfter);state.CooldownUntil=&until}
-  state.LastError=truncate(providerErr.Error(),500)
-  
-  _=w.DB.Save(&state).Error
- }
+ if errors.As(err,&providerErr){_=w.recordMetrapiFailure(providerErr)}
  return nil,err
 }
 func laterOf(values ...time.Time)time.Time{var result time.Time;for _,v:=range values{if v.After(result){result=v}};return result}

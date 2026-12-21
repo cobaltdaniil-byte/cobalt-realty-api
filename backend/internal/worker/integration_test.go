@@ -369,3 +369,24 @@ func TestOldDeliveryIsInvalidAfterNotificationsAreDisabledAndEnabledAgain(t *tes
  _,_,valid=w.deliveryStillValid(row)
  if valid{t.Fatal("delivery from the previous enable period must stay invalid after re-enabling")}
 }
+
+func TestRecordMetrapiFailurePreservesRequestSlot(t *testing.T) {
+ db:=testDB(t)
+ sentAt:=time.Now().UTC().Truncate(time.Microsecond)
+ state:=models.RealtyWorkerState{ID:1,LastMetrapiRequestAt:&sentAt}
+ if err:=db.Create(&state).Error;err!=nil{t.Fatal(err)}
+ service:=New(db,"","")
+ before:=time.Now().UTC()
+ providerErr:=&metrapi.Error{StatusCode:429,RetryAfter:7*time.Second,Message:"Metrapi rate limit (429)"}
+ if err:=service.recordMetrapiFailure(providerErr);err!=nil{t.Fatal(err)}
+ var got models.RealtyWorkerState
+ if err:=db.First(&got,1).Error;err!=nil{t.Fatal(err)}
+ if got.LastMetrapiRequestAt==nil||!got.LastMetrapiRequestAt.Equal(sentAt){
+  t.Fatalf("saving cooldown overwrote the latest shared request slot: got %v want %v",got.LastMetrapiRequestAt,sentAt)
+ }
+ if got.CooldownUntil==nil||got.CooldownUntil.Before(before.Add(6*time.Second)){
+  t.Fatalf("429 cooldown was not persisted for retry_after: %v",got.CooldownUntil)
+ }
+ if got.LastError!="Metrapi rate limit (429)"{t.Fatalf("provider error was not saved: %q",got.LastError)}
+}
+
