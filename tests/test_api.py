@@ -1297,6 +1297,48 @@ def test_city_catalogue_search_queues_all_categories_without_calling_metrapi(mon
         assert feed.filters == seed.filters
 
 
+def test_all_cities_catalogue_search_queues_every_known_region(monkeypatch):
+    from app.metrapi_client import MetrapiClient
+
+    def unexpected_upstream_call(*args, **kwargs):
+        raise AssertionError("All-cities browsing must queue database imports, not call Metrapi in the web request.")
+
+    monkeypatch.setattr(MetrapiClient, "get", unexpected_upstream_call)
+    assert create_listing(listing_payload(
+        source_listing_id="all-cities-sterlitamak",
+        city="Стерлитамак",
+        region="Республика Башкортостан",
+        unit_number="ALL-STER-1",
+    )).status_code == 200
+    assert create_listing(listing_payload(
+        source_listing_id="all-cities-kazan",
+        city="Казань",
+        region="Татарстан",
+        unit_number="ALL-KAZAN-1",
+    )).status_code == 200
+    seed_account("all-cities-reader@example.test", "Покупатель", "secure-all-cities-password")
+
+    response = client.get("/web/listings", params={
+        "property_type": "apartment",
+        "deal_type": "sale",
+    })
+    assert response.status_code == 200, response.text
+    population = response.json()["catalog_population"]
+    assert population["location"] == "все города"
+    assert population["status"] == "pending"
+
+    with TestingSessionLocal() as db:
+        seeds = db.query(MetrapiCatalogSeed).all()
+        by_region = {seed.filters["region"]: seed for seed in seeds}
+        assert set(by_region) == {"Республика Башкортостан", "Татарстан"}
+        for seed in seeds:
+            assert seed.filters["realty_type"] == ["flat", "house", "land", "commercial"]
+            assert "deal_type" not in seed.filters
+            feed = db.get(MetrapiFeedScope, seed.scope_hash)
+            assert feed is not None
+            assert feed.filters == seed.filters
+
+
 def test_ufa_is_hidden_and_does_not_queue_new_history_import():
     seed_account("ufa-disabled-reader@example.test", "Покупатель", "secure-ufa-disabled-password")
     response = client.get("/web/listings", params={
