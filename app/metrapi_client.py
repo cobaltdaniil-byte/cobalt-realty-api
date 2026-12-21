@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 import time
 import re
@@ -80,6 +81,23 @@ class MetrapiClient:
                         retry_after = int(detail["retry_after"])
             except (TypeError, ValueError, AttributeError):
                 pass
+            # Metrapi may publish the cooldown only in the HTTP header.
+            # Honor both the numeric-seconds and HTTP-date forms of Retry-After.
+            if retry_after is None:
+                header_value = response.headers.get("Retry-After")
+                if header_value:
+                    try:
+                        retry_after = max(1, int(header_value.strip()))
+                    except (TypeError, ValueError):
+                        try:
+                            retry_at = parsedate_to_datetime(header_value)
+                            if retry_at.tzinfo is None:
+                                retry_at = retry_at.replace(tzinfo=timezone.utc)
+                            retry_after = max(
+                                1, int((retry_at - datetime.now(timezone.utc)).total_seconds())
+                            )
+                        except (TypeError, ValueError, OverflowError):
+                            retry_after = None
             body_text = response.text.casefold()
             daily_quota = (
                 reason in {"daily_limit_exceeded", "daily_quota_exceeded", "quota_exceeded"}
@@ -94,8 +112,8 @@ class MetrapiClient:
                     reset += timedelta(days=1)
                 retry_after = max(60, int((reset - moscow_now).total_seconds()))
             elif retry_after is None:
-                # A malformed or undocumented 429 must never turn into a tight retry loop.
-                retry_after = 3
+                # Unknown 429 responses get a conservative cooldown; never tight-loop.
+                retry_after = 60
             raise MetrapiError(
                 "Дневная квота Metrapi исчерпана." if daily_quota else "Metrapi ограничил частоту запросов.",
                 status_code=429,
