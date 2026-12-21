@@ -443,7 +443,7 @@
         const emptyCopy = loadingHistory
           ? "Запущен фоновый импорт исторических объявлений по всей выбранной географии: квартиры, дома, земля и коммерческая недвижимость, продажа и аренда. Список появится по мере загрузки страниц."
           : errorHistory
-            ? "Первичная загрузка этой географии остановлена: " + esc(population.last_error || "ошибка фильтра Metrapi") + ". Остальные данные каталога доступны из нашей базы."
+            ? "Источник временно ограничил загрузку: " + esc(population.last_error || "ошибка фильтра Metrapi") + ". Фоновая загрузка повторится автоматически после паузы."
             : "В нашей базе пока нет объектов с такими параметрами. Новые публикации и изменения поступают через фоновое обновление каждые 3 минуты.";
         cards.innerHTML = html || '<div class="empty"><b>' + emptyTitle + '</b><p class="muted">' + emptyCopy + '</p></div>';
       }
@@ -451,7 +451,7 @@
       const catalogPending = data.catalog_population && data.catalog_population.status === "pending";
       count.textContent = total
         ? "Показано " + loaded + " из " + total + (catalogPending ? " · Загружаем историю: " + data.catalog_population.location : "")
-        : (catalogPending ? "Начата загрузка истории по " + data.catalog_population.location : "0 объявлений");
+        : (errorHistory ? "Загрузка приостановлена: " + data.catalog_population.last_error : (catalogPending ? "Начата загрузка истории по " + data.catalog_population.location : "0 объявлений"));
       loadMore.classList.toggle("hidden", loaded >= total);
     }
 
