@@ -18,7 +18,9 @@ from app.database import DATABASE_URL, SessionLocal, get_db, init_db
 from app.models import LoginAttempt, PropertyObject, SellerActivitySnapshot, SellerEntity, SourceListing
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 from app.smoke_test import run_database_persistence_smoke_test, run_runtime_smoke_test
-from app.web import _clear_failed_login, _enforce_login_limit, _login_attempt_key, _record_failed_login, register_web_routes
+from app.web import _clear_failed_login, _enforce_login_limit, _login_attempt_key, _record_failed_login, get_current_user, register_web_routes
+import app.integration_models  # noqa: F401 — register integration tables before Alembic startup
+from app.integrations import register_integration_routes
 from app.schemas import (
     APIHealth,
     ListingBatchRequest,
@@ -133,7 +135,9 @@ def _run_avito_import_once() -> None:
 async def lifespan(_: FastAPI):
     global _RUNTIME_SMOKE_TEST_RESULT, _POSTGRES_SMOKE_TEST_RESULT
     init_db()
-    sitemap_probe_enabled = os.getenv("AVITO_SITEMAP_PROBE_ON_STARTUP", "").strip().lower() == "true"
+    legacy_avito_hooks = os.getenv("ENABLE_LEGACY_AVITO_STARTUP_HOOKS", "").strip().lower() == "true"
+    sitemap_probe_enabled = legacy_avito_hooks and os.getenv("AVITO_SITEMAP_PROBE_ON_STARTUP", "").strip().lower() == "true"
+    print("LEGACY_AVITO_STARTUP_HOOKS enabled={}".format(legacy_avito_hooks), flush=True)
     print("AVITO_SITEMAP_PROBE_FLAG enabled={}".format(sitemap_probe_enabled), flush=True)
     if sitemap_probe_enabled:
         threading.Thread(
@@ -141,7 +145,7 @@ async def lifespan(_: FastAPI):
             name="avito-sitemap-probe",
             daemon=True,
         ).start()
-    avito_import_enabled = os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true"
+    avito_import_enabled = legacy_avito_hooks and os.getenv("AVITO_IMPORT_ON_STARTUP", "").strip().lower() == "true"
     logger.warning("AVITO_IMPORT_STARTUP_FLAG enabled=%s", avito_import_enabled)
     print("AVITO_IMPORT_STARTUP_FLAG enabled={}".format(avito_import_enabled), flush=True)
     if avito_import_enabled:
@@ -365,6 +369,7 @@ def batch_upsert_listings(
     "/api/v1/listings",
     response_model=ListingSearchResponse,
     tags=["listings"],
+    dependencies=[Depends(get_current_user)],
 )
 def search_listings(
     db: Session = Depends(get_db),
@@ -484,6 +489,7 @@ def review_seller(
     "/api/v1/listings/{listing_id}",
     response_model=ListingResponse,
     tags=["listings"],
+    dependencies=[Depends(get_current_user)],
 )
 def get_listing(listing_id: UUID, db: Session = Depends(get_db)) -> dict:
     listing = db.get(SourceListing, listing_id)
@@ -493,3 +499,4 @@ def get_listing(listing_id: UUID, db: Session = Depends(get_db)) -> dict:
 
 
 register_web_routes(app)
+register_integration_routes(app)

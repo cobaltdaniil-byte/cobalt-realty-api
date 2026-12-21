@@ -4,6 +4,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
+import time
 import os
 import re
 import secrets
@@ -15,15 +17,19 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import String, cast, func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.schemas import ListingBatchRequest
+from app.schemas import ListingBatchRequest, ListingCreateRequest
 from app.sources.yrl import YRLFeedError, parse_yrl_feed
 
 from app.database import get_db
+from app.image_cache import ImageCacheError, get_optimized_image
 from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
+from app.integration_models import MetrapiCatalogSeed, MetrapiFeedScope, RealtyWorkerState
+from app.catalog_config import CATALOG_CITIES, CATALOG_REGION, canonical_catalog_city, is_catalog_region
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
@@ -163,6 +169,9 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> WebUser
     ).one_or_none()
     if session is None or session.revoked_at is not None:
         raise HTTPException(status_code=401, detail="Session is not valid.")
+    account = db.get(WebUser, session.user_id)
+    if account is None or not account.is_active:
+        raise HTTPException(status_code=401, detail="Account is disabled.")
     expires = session.expires_at
     if expires.tzinfo is None:
         expires = expires.replace(tzinfo=timezone.utc)
@@ -195,15 +204,31 @@ def require_developer_api_key(
     return key
 
 
-class RegisterPayload(BaseModel):
-    email: str = Field(min_length=5, max_length=320)
-    password: str = Field(min_length=10, max_length=200)
-    display_name: str = Field(min_length=2, max_length=100)
-
-
 class LoginPayload(BaseModel):
     email: str = Field(min_length=5, max_length=320)
     password: str = Field(min_length=1, max_length=200)
+
+
+class AdminLoginPayload(BaseModel):
+    # "login" supports accounts created with a username/display name.
+    # "email" remains accepted for existing administrator accounts.
+    login: str | None = Field(default=None, max_length=320)
+    email: str | None = Field(default=None, max_length=320)
+    password: str = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def require_login_identifier(self):
+        if not any(value and value.strip() for value in (self.login, self.email)):
+            raise ValueError("Укажите логин администратора.")
+        return self
+
+
+class RegistrationPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=5, max_length=320)
+    display_name: str = Field(min_length=2, max_length=100)
+    password: str = Field(min_length=10, max_length=200)
 
 
 class APIKeyCreatePayload(BaseModel):
@@ -251,7 +276,10 @@ class PartnerYRLImportPayload(BaseModel):
 
 class SavedSearchFilters(BaseModel):
     city: str | None = Field(default=None, max_length=120)
+    region: str | None = Field(default=None, max_length=160)
     district: str | None = Field(default=None, max_length=120)
+    metro: str | None = Field(default=None, max_length=120)
+    microdistrict: str | None = Field(default=None, max_length=120)
     property_type: Literal["apartment", "house", "land", "commercial"] | None = None
     deal_type: Literal["sale", "rent"] | None = None
     min_price: float | None = Field(default=None, gt=0)
@@ -259,15 +287,40 @@ class SavedSearchFilters(BaseModel):
     min_area: float | None = Field(default=None, gt=0)
     max_area: float | None = Field(default=None, gt=0)
     rooms: int | None = Field(default=None, ge=1, le=50)
+    floor_min: int | None = Field(default=None, ge=0, le=300)
+    floor_max: int | None = Field(default=None, ge=0, le=300)
+    floors_min: int | None = Field(default=None, ge=1, le=300)
+    floors_max: int | None = Field(default=None, ge=1, le=300)
+    build_year_min: int | None = Field(default=None, ge=1600, le=2100)
+    build_year_max: int | None = Field(default=None, ge=1600, le=2100)
+    land_area_min: float | None = Field(default=None, gt=0)
+    land_area_max: float | None = Field(default=None, gt=0)
+    published_days: int | None = Field(default=None, ge=1, le=3650)
+    source: str | None = Field(default=None, max_length=40)
+    seller_type: Literal["private", "agency", "developer"] | None = None
+    with_photo: bool = False
+    land_status: str | None = Field(default=None, max_length=80)
+    commercial_type: str | None = Field(default=None, max_length=80)
+    rent_period: Literal["long"] | None = None
     private_owner_only: bool = False
     sort_by: Literal["recent", "price_asc", "price_desc"] = "recent"
 
     @model_validator(mode="after")
     def validate_filter_combinations(self):
+        if not any((self.city and self.city.strip(), self.region and self.region.strip())):
+            raise ValueError("Укажите населённый пункт или регион для автоматического мониторинга.")
         if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
             raise ValueError("Minimum price cannot exceed maximum price.")
         if self.min_area is not None and self.max_area is not None and self.min_area > self.max_area:
             raise ValueError("Minimum area cannot exceed maximum area.")
+        for lower, upper, label in (
+            (self.floor_min, self.floor_max, "floor"),
+            (self.floors_min, self.floors_max, "floors"),
+            (self.build_year_min, self.build_year_max, "build year"),
+            (self.land_area_min, self.land_area_max, "land area"),
+        ):
+            if lower is not None and upper is not None and lower > upper:
+                raise ValueError(f"Minimum {label} cannot exceed maximum {label}.")
         if self.property_type == "land" and self.deal_type == "rent":
             raise ValueError("Land listings can be filtered for sale only.")
         return self
@@ -283,6 +336,7 @@ def _public_user(user: WebUser) -> dict:
         "id": str(user.id),
         "email": user.email,
         "display_name": user.display_name,
+        "is_admin": bool(user.is_admin),
         "created_at": user.created_at,
     }
 
@@ -398,11 +452,74 @@ def _partner_feed_run_item(run: PartnerFeedIngestionRun) -> dict:
 
 
 def _saved_search_item(item: SavedSearch) -> dict:
+    # Old saved searches may still contain a Metrapi zone code. Drop it on read:
+    # zone selection is no longer part of the product and searches span all zones.
+    filters = dict(item.filters or {})
+    filters.pop("city_code", None)
+    filters.pop("metrapi_city_code", None)
     return {
         "id": str(item.id),
         "name": item.name,
-        "filters": item.filters or {},
+        "filters": filters,
         "created_at": item.created_at,
+    }
+
+
+def _queue_catalog_backfill(db: Session, city: str | None, region: str | None) -> dict | None:
+    """Queue a one-time city snapshot for only the three configured Bashkortostan cities."""
+    locality = canonical_catalog_city(city) if city else None
+    region_name = (region or "").strip()
+    if city and locality is None:
+        return None
+    if region_name and not is_catalog_region(region_name):
+        return None
+
+    all_cities = locality is None
+    selected_cities = [locality] if locality else list(CATALOG_CITIES)
+    worker_state = db.get(RealtyWorkerState, 1)
+    worker_error = worker_state.last_error if worker_state else None
+    results = []
+    for city_name in selected_cities:
+        filters = {"locality": city_name, "realty_type": ["flat", "house", "land", "commercial"]}
+        scope_hash = hashlib.sha256(
+            json.dumps(filters, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        seed = db.get(MetrapiCatalogSeed, scope_hash)
+        if seed is None:
+            seed = MetrapiCatalogSeed(scope_hash=scope_hash, filters=filters, seeded=False)
+            db.add(seed)
+        elif seed.filters != filters:
+            seed.filters = filters
+            seed.items_cursor = None
+            seed.seeded = False
+            seed.last_error = None
+
+        # Every city gets its own change-feed cursor; no broad regional scan is queued.
+        feed = db.get(MetrapiFeedScope, scope_hash)
+        if feed is None:
+            db.add(MetrapiFeedScope(scope_hash=scope_hash, filters=filters))
+        elif feed.filters != filters:
+            feed.filters = filters
+            feed.cursor = None
+            feed.last_polled_at = None
+            feed.last_error = None
+
+        visible_error = seed.last_error or (worker_error if not seed.seeded else None)
+        results.append({
+            "location": city_name,
+            "status": "error" if visible_error else ("complete" if seed.seeded else "pending"),
+            "last_error": visible_error,
+        })
+
+    db.commit()
+    if not all_cities:
+        return results[0]
+    pending = any(item["status"] == "pending" for item in results)
+    errors = [item["last_error"] for item in results if item["last_error"]]
+    return {
+        "location": "все города",
+        "status": "error" if errors else ("pending" if pending else "complete"),
+        "last_error": errors[0] if errors else None,
     }
 
 
@@ -418,6 +535,26 @@ def _apply_filters(
     max_area: float | None,
     rooms: int | None,
     private_owner_only: bool,
+    *,
+    floor_min: int | None = None,
+    floor_max: int | None = None,
+    floors_min: int | None = None,
+    floors_max: int | None = None,
+    build_year_min: int | None = None,
+    build_year_max: int | None = None,
+    land_area_min: float | None = None,
+    land_area_max: float | None = None,
+    published_days: int | None = None,
+    source: str | None = None,
+    region: str | None = None,
+    seller_type: str | None = None,
+    with_photo: bool = False,
+    land_status: str | None = None,
+    commercial_type: str | None = None,
+    rent_period: str | None = None,
+    metro: str | None = None,
+    microdistrict: str | None = None,
+    exclude_unit_prices: bool = False,
 ):
     query = query.join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
     query = query.filter(PropertyObject.merged_into_id.is_(None))
@@ -426,31 +563,89 @@ def _apply_filters(
     if deal_type:
         query = query.filter(SourceListing.deal_type == deal_type)
     if city:
-        query = query.filter(PropertyObject.city.ilike("%{}%".format(city.strip())))
+        # A dropdown is an exact locality selector, not a free-text substring search.
+        query = query.filter(PropertyObject.city.ilike(city.strip()))
     if district:
         query = query.filter(PropertyObject.district.ilike("%{}%".format(district.strip())))
+    if metro:
+        query = query.filter(PropertyObject.attributes["metro"].as_string() == metro)
+    if microdistrict:
+        query = query.filter(PropertyObject.attributes["microdistrict"].as_string() == microdistrict)
+    if region:
+        # Some feeds omit the administrative prefix (e.g. "Башкортостан" vs
+        # "Республика Башкортостан"). Match both the entered form and its base name.
+        region_text = region.strip()
+        region_base = re.sub(r"^(?:республика|респ\.?)\s+", "", region_text, flags=re.IGNORECASE).strip()
+        region_terms = {term for term in (region_text, region_base) if term}
+        query = query.filter(or_(*[
+            PropertyObject.region.ilike("%{}%".format(term))
+            for term in region_terms
+        ]))
     if min_price is not None:
         query = query.filter(SourceListing.price >= min_price)
     if max_price is not None:
         query = query.filter(SourceListing.price <= max_price)
+    if exclude_unit_prices or min_price is not None or max_price is not None:
+        query = query.filter(SourceListing.raw_attributes["price_unit"].as_string().is_(None))
+        query = query.filter(
+            or_(
+                SourceListing.raw_attributes["price_period"].as_string().is_(None),
+                SourceListing.raw_attributes["price_period"].as_string() != "в год",
+            )
+        )
     if min_area is not None:
         query = query.filter(PropertyObject.area_total_m2 >= min_area)
     if max_area is not None:
         query = query.filter(PropertyObject.area_total_m2 <= max_area)
     if rooms is not None:
         query = query.filter(PropertyObject.rooms == rooms)
-    if private_owner_only:
+    if floor_min is not None:
+        query = query.filter(PropertyObject.floor >= floor_min)
+    if floor_max is not None:
+        query = query.filter(PropertyObject.floor <= floor_max)
+    if floors_min is not None:
+        query = query.filter(PropertyObject.floors_total >= floors_min)
+    if floors_max is not None:
+        query = query.filter(PropertyObject.floors_total <= floors_max)
+    if build_year_min is not None:
+        query = query.filter(PropertyObject.year_built >= build_year_min)
+    if build_year_max is not None:
+        query = query.filter(PropertyObject.year_built <= build_year_max)
+    if land_area_min is not None:
+        query = query.filter(PropertyObject.land_area_sotka >= land_area_min)
+    if land_area_max is not None:
+        query = query.filter(PropertyObject.land_area_sotka <= land_area_max)
+    if published_days is not None:
+        cutoff = datetime.now(timezone.utc) - timedelta(days=published_days)
+        query = query.filter(func.coalesce(SourceListing.source_published_at, SourceListing.first_seen_at) >= cutoff)
+    if source:
+        query = query.filter(SourceListing.source == source)
+    if with_photo:
+        dialect = query.session.get_bind().dialect.name
+        photo_count = func.jsonb_array_length(SourceListing.photo_refs) if dialect == "postgresql" else func.json_array_length(SourceListing.photo_refs)
+        query = query.filter(photo_count > 0)
+    if land_status:
+        query = query.filter(PropertyObject.attributes["land_status"].as_string() == land_status)
+    if commercial_type:
+        query = query.filter(cast(PropertyObject.attributes["commercial_types"], String).ilike("%{}%".format(commercial_type)))
+    if rent_period:
+        query = query.filter(SourceListing.raw_attributes["rent_period"].as_string() == rent_period)
+    if private_owner_only or seller_type:
         query = query.outerjoin(SellerEntity, SourceListing.seller_entity_id == SellerEntity.id)
-        query = query.filter(
-            SellerEntity.seller_type == "private_owner",
-            SellerEntity.needs_review.is_(False),
-        )
+        if private_owner_only:
+            query = query.filter(
+                SellerEntity.seller_type == "private_owner",
+                SellerEntity.needs_review.is_(False),
+            )
+        elif seller_type:
+            mapped_seller = {"private": "private_owner", "agency": "agency", "developer": "developer"}.get(seller_type, seller_type)
+            query = query.filter(SellerEntity.seller_type == mapped_seller)
     return query
 
 
 PRODUCT_HTML = """<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cobalt Realty — недвижимость и API</title>
+<title>Cobalt Realty — недвижимость нового уровня</title>
 <style>
 :root{--ink:#17243d;--muted:#718096;--blue:#2763e8;--line:#e6ebf2;--paper:#f5f7fb}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
@@ -556,11 +751,18 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 @media(max-width:580px){.review-form{grid-template-columns:1fr}.review-form .review-note{grid-column:auto}.review-card-head{flex-direction:column}}
 @media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.search{grid-template-columns:1fr 1fr}.filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.detailgrid{grid-template-columns:1fr}}
 @media(max-width:580px){.nav{padding:14px 16px}.links{gap:10px;font-size:12px}.wrap{padding:0 16px}.hero{padding:42px 0}.search,.grid,.filter-grid{grid-template-columns:1fr}.cover{height:220px}.filter-bottom{align-items:flex-start;flex-direction:column}.filter-actions{width:100%}.filter-actions .btn{flex:1}.saved-search{align-items:flex-start;flex-direction:column;width:100%}}
-</style></head>
+</style><link rel="stylesheet" href="/static/luxury.css?v=8"></head>
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
-<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a></div></nav></header>
+<div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a><a id="registerNav" class="nav-cta" href="/register">Регистрация</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.19"></script></body></html>"""
+<script src="/static/product.js?v=0.3.39"></script></body></html>"""
+
+
+
+
+def _location_key(value: str | None) -> str:
+    normalized = re.sub(r"\s+", " ", (value or "").casefold().replace("ё", "е")).strip()
+    return re.sub(r"^(?:республика|респ\.?)\s+", "", normalized).strip()
 
 
 def register_web_routes(app: FastAPI) -> None:
@@ -572,6 +774,8 @@ def register_web_routes(app: FastAPI) -> None:
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/login", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/register", response_class=HTMLResponse, include_in_schema=False)
+    @app.get("/admin/login", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/moderation", response_class=HTMLResponse, include_in_schema=False)
     @app.get("/moderation/properties", response_class=HTMLResponse, include_in_schema=False)
@@ -582,31 +786,41 @@ def register_web_routes(app: FastAPI) -> None:
 
     @app.post("/api/v1/account/register", tags=["accounts"])
     def register_account(
-        payload: RegisterPayload,
+        payload: RegistrationPayload,
         request: Request,
         response: Response,
         db: Session = Depends(get_db),
     ) -> dict:
         email = payload.email.strip().lower()
+        display_name = payload.display_name.strip()
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-            raise HTTPException(status_code=422, detail="Enter a valid email address.")
-        if db.query(WebUser).filter(func.lower(WebUser.email) == email).first():
-            raise HTTPException(status_code=409, detail="An account with this email already exists.")
+            raise HTTPException(status_code=422, detail="Укажите корректный e-mail.")
+        if len(display_name) < 2:
+            raise HTTPException(status_code=422, detail="Имя должно содержать минимум два символа.")
+        attempt_key = _login_attempt_key(email, request)
+        _enforce_login_limit(db, attempt_key)
+        if db.query(WebUser.id).filter(func.lower(WebUser.email) == email).first():
+            _record_failed_login(db, attempt_key)
+            raise HTTPException(status_code=409, detail="Аккаунт с таким e-mail уже существует. Войдите в него.")
         user = WebUser(
             email=email,
-            display_name=payload.display_name.strip(),
+            display_name=display_name,
             password_hash=_password_hash(payload.password),
+            is_active=True,
+            is_admin=False,
         )
-        db.add(user)
-        db.flush()
         raw = secrets.token_urlsafe(48)
-        db.add(DeveloperSession(
-            user_id=user.id,
-            token_hash=_token_hash(raw),
-            expires_at=_now() + SESSION_TTL,
-        ))
-        db.commit()
-        db.refresh(user)
+        try:
+            db.add(user)
+            db.flush()
+            db.add(DeveloperSession(
+                user_id=user.id, token_hash=_token_hash(raw), expires_at=_now() + SESSION_TTL
+            ))
+            db.commit()
+            db.refresh(user)
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="Аккаунт с таким e-mail уже существует. Войдите в него.") from exc
         response.set_cookie(
             SESSION_COOKIE, raw, max_age=int(SESSION_TTL.total_seconds()),
             httponly=True, secure=request.url.scheme == "https",
@@ -627,7 +841,10 @@ def register_web_routes(app: FastAPI) -> None:
         user = db.query(WebUser).filter(func.lower(WebUser.email) == email).one_or_none()
         if user is None or not user.is_active or not _verify_password(payload.password, user.password_hash):
             _record_failed_login(db, attempt_key)
-            raise HTTPException(status_code=401, detail="Invalid email or password.")
+            raise HTTPException(status_code=401, detail="Неверный e-mail или пароль.")
+        if user.is_admin:
+            _record_failed_login(db, attempt_key)
+            raise HTTPException(status_code=403, detail="Это аккаунт администратора. Войдите через отдельную страницу администратора.")
         # A successful sign-in clears this client's previous failures for this account.
         db.query(LoginAttempt).filter(
             LoginAttempt.key_hash == attempt_key
@@ -643,6 +860,54 @@ def register_web_routes(app: FastAPI) -> None:
             samesite="strict", path="/",
         )
         return {"user": _public_user(user)}
+
+
+    @app.post("/api/v1/admin/login", tags=["admin authentication"])
+    def login_admin(
+        payload: AdminLoginPayload,
+        request: Request,
+        response: Response,
+        db: Session = Depends(get_db),
+    ) -> dict:
+        identifier = (payload.login or "").strip() or (payload.email or "").strip()
+        normalized_identifier = identifier.casefold()
+        attempt_key = _login_attempt_key(normalized_identifier, request)
+        _enforce_login_limit(db, attempt_key)
+
+        # Keep older email-based accounts working. Older registration flows may
+        # have stored the chosen login in the email's local part instead.
+        user = db.query(WebUser).filter(
+            func.lower(WebUser.email) == normalized_identifier
+        ).one_or_none()
+        if user is None:
+            active_admins = db.query(WebUser).filter(
+                WebUser.is_admin.is_(True),
+                WebUser.is_active.is_(True),
+            ).all()
+            matching_admins = [
+                candidate for candidate in active_admins
+                if candidate.display_name.strip().casefold() == normalized_identifier
+                or candidate.email.partition("@")[0].strip().casefold() == normalized_identifier
+            ]
+            user = matching_admins[0] if len(matching_admins) == 1 else None
+
+        if user is None or not user.is_active or not user.is_admin or not _verify_password(payload.password, user.password_hash):
+            _record_failed_login(db, attempt_key)
+            raise HTTPException(status_code=401, detail="Неверный логин или пароль администратора.")
+        db.query(LoginAttempt).filter(LoginAttempt.key_hash == attempt_key).delete(synchronize_session=False)
+        raw = secrets.token_urlsafe(48)
+        db.add(DeveloperSession(
+            user_id=user.id,
+            token_hash=_token_hash(raw),
+            expires_at=_now() + SESSION_TTL,
+        ))
+        db.commit()
+        response.set_cookie(
+            SESSION_COOKIE, raw, max_age=int(SESSION_TTL.total_seconds()),
+            httponly=True, secure=request.url.scheme == "https",
+            samesite="strict", path="/",
+        )
+        return {"user": _public_user(user), "admin": True}
 
     @app.post("/api/v1/account/logout", tags=["accounts"])
     def logout_account(
@@ -1367,17 +1632,65 @@ def register_web_routes(app: FastAPI) -> None:
             db.commit()
         return {"status": "revoked", "id": str(record.id)}
 
-    @app.get("/web/listings", tags=["web catalog"])
+    @app.get("/api/v1/catalog/locations", tags=["web catalog"])
+    def catalog_locations(db: Session = Depends(get_db)) -> dict:
+        """Expose only the three selected cities; counts remain local PostgreSQL data."""
+        city_rows = (
+            db.query(PropertyObject.city, PropertyObject.region, func.count(PropertyObject.id))
+            .filter(
+                PropertyObject.merged_into_id.is_(None),
+                PropertyObject.country_code == "RU",
+                PropertyObject.city.isnot(None),
+                PropertyObject.city != "",
+                PropertyObject.region.isnot(None),
+                PropertyObject.region != "",
+            )
+            .group_by(PropertyObject.city, PropertyObject.region)
+            .all()
+        )
+        city_counts = {city: 0 for city in CATALOG_CITIES}
+        for city_name, region_name, count in city_rows:
+            canonical = canonical_catalog_city(city_name)
+            if canonical and is_catalog_region(region_name):
+                city_counts[canonical] += int(count or 0)
+        cities = [
+            {"value": city_name, "region": CATALOG_REGION, "count": city_counts[city_name]}
+            for city_name in CATALOG_CITIES
+        ]
+        return {
+            "regions": [{"value": CATALOG_REGION, "count": sum(city_counts.values())}],
+            "cities": cities,
+        }
+
+    @app.get("/web/listings", tags=["web catalog"], dependencies=[Depends(get_current_user)])
     def web_search(
         property_type: str | None = None,
         deal_type: str | None = None,
         city: str | None = Query(default=None, max_length=120),
         district: str | None = Query(default=None, max_length=120),
+        metro: str | None = Query(default=None, max_length=120),
+        microdistrict: str | None = Query(default=None, max_length=120),
+        region: str | None = Query(default=None, max_length=160),
         min_price: float | None = Query(default=None, gt=0),
         max_price: float | None = Query(default=None, gt=0),
         min_area: float | None = Query(default=None, gt=0),
         max_area: float | None = Query(default=None, gt=0),
         rooms: int | None = Query(default=None, ge=1, le=50),
+        floor_min: int | None = Query(default=None, ge=0, le=300),
+        floor_max: int | None = Query(default=None, ge=0, le=300),
+        floors_min: int | None = Query(default=None, ge=1, le=300),
+        floors_max: int | None = Query(default=None, ge=1, le=300),
+        build_year_min: int | None = Query(default=None, ge=1600, le=2100),
+        build_year_max: int | None = Query(default=None, ge=1600, le=2100),
+        land_area_min: float | None = Query(default=None, gt=0),
+        land_area_max: float | None = Query(default=None, gt=0),
+        published_days: int | None = Query(default=None, ge=1, le=3650),
+        source: str | None = Query(default=None, max_length=40),
+        seller_type: str | None = None,
+        with_photo: bool = False,
+        land_status: str | None = Query(default=None, max_length=80),
+        commercial_type: str | None = Query(default=None, max_length=80),
+        rent_period: str | None = None,
         private_owner_only: bool = False,
         sort_by: Literal["recent", "price_asc", "price_desc"] = "recent",
         limit: int = Query(default=30, ge=1, le=100),
@@ -1390,30 +1703,110 @@ def register_web_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail="Minimum area cannot exceed maximum area.")
         if property_type == "land" and deal_type == "rent":
             raise HTTPException(status_code=422, detail="Land listings can be filtered for sale only.")
-        query = _apply_filters(
-            db.query(SourceListing), property_type, deal_type, city, district,
-            min_price, max_price, min_area, max_area, rooms, private_owner_only,
+
+        # The browser only reads PostgreSQL. History imports are queued once per selected city.
+        normalized_city = canonical_catalog_city(city) if city else None
+        unsupported_city = bool(city and normalized_city is None)
+        supported_region = region if not region or is_catalog_region(region) else None
+        unsupported_region = bool(region and supported_region is None)
+        catalog_population = None if (unsupported_city or unsupported_region) else _queue_catalog_backfill(
+            db, normalized_city, supported_region
         )
-        total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
+
+        for lower, upper, label in (
+            (floor_min, floor_max, "floor"),
+            (floors_min, floors_max, "floors"),
+            (build_year_min, build_year_max, "build year"),
+            (land_area_min, land_area_max, "land area"),
+        ):
+            if lower is not None and upper is not None and lower > upper:
+                raise HTTPException(status_code=422, detail=f"Minimum {label} cannot exceed maximum {label}.")
+        query = _apply_filters(
+            db.query(SourceListing), property_type, deal_type, normalized_city or city, district,
+            min_price, max_price, min_area, max_area, rooms, private_owner_only,
+            floor_min=floor_min, floor_max=floor_max,
+            floors_min=floors_min, floors_max=floors_max,
+            build_year_min=build_year_min, build_year_max=build_year_max,
+            land_area_min=land_area_min, land_area_max=land_area_max,
+            published_days=published_days, source=source, seller_type=seller_type,
+            with_photo=with_photo, land_status=land_status,
+            commercial_type=commercial_type, rent_period=rent_period,
+            region=supported_region, metro=metro, microdistrict=microdistrict,
+            exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
+        )
+        # Even the default "all cities" view is restricted to this three-city catalogue.
+        query = query.filter(PropertyObject.city.in_(CATALOG_CITIES))
+        if unsupported_city or unsupported_region:
+            query = query.filter(SourceListing.id.is_(None))
         if sort_by == "price_asc":
             ordering = (SourceListing.price.asc(), SourceListing.id.asc())
         elif sort_by == "price_desc":
             ordering = (SourceListing.price.desc(), SourceListing.id.desc())
         else:
             ordering = (SourceListing.last_seen_at.desc(), SourceListing.id.desc())
-        items = query.order_by(*ordering).offset(offset).limit(limit).all()
+        # Select one representative publication per canonical property, while
+        # retaining every source publication inside its detail payload.
+        ranked = query.with_entities(
+            SourceListing.id.label("listing_id"),
+            func.row_number().over(
+                partition_by=func.coalesce(SourceListing.property_object_id, SourceListing.id),
+                order_by=ordering,
+            ).label("source_rank"),
+        ).subquery()
+        grouped_query = db.query(SourceListing).join(
+            ranked, SourceListing.id == ranked.c.listing_id
+        ).filter(ranked.c.source_rank == 1)
+        total = grouped_query.with_entities(func.count(SourceListing.id)).scalar() or 0
+        items = grouped_query.order_by(*ordering).offset(offset).limit(limit).all()
         return {
             "items": [listing_to_public_dict(db, item) for item in items],
             "total": total, "limit": limit, "offset": offset,
             "sort_by": sort_by,
+            "source": "local_database",
+            "refresh_interval_seconds": 180,
+            "catalog_population": catalog_population,
         }
 
-    @app.get("/web/listings/{listing_id}", tags=["web catalog"])
+    @app.get("/web/listings/{listing_id}", tags=["web catalog"], dependencies=[Depends(get_current_user)])
     def web_listing(listing_id: UUID, db: Session = Depends(get_db)) -> dict:
         item = db.get(SourceListing, listing_id)
         if item is None:
             raise HTTPException(status_code=404, detail="Listing not found.")
         return listing_to_public_dict(db, item)
+
+    @app.get("/media/listings/{listing_id}/{photo_index}", include_in_schema=False)
+    def optimized_listing_photo(
+        listing_id: UUID,
+        photo_index: int,
+        request: Request,
+        _: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> Response:
+        """Serve a bounded WebP derivative; source URL stays in PostgreSQL, bytes do not."""
+        listing = db.get(SourceListing, listing_id)
+        if listing is None:
+            raise HTTPException(status_code=404, detail="Listing not found.")
+        photos = listing.photo_refs if isinstance(listing.photo_refs, list) else []
+        if photo_index < 0 or photo_index >= len(photos):
+            raise HTTPException(status_code=404, detail="Photo not found.")
+        source_url = photos[photo_index]
+        if not isinstance(source_url, str) or not source_url.startswith("https://"):
+            raise HTTPException(status_code=404, detail="Photo source is unavailable.")
+        try:
+            cached = get_optimized_image(source_url)
+        except ImageCacheError as exc:
+            raise HTTPException(status_code=502, detail="Не удалось обработать фотографию источника.") from exc
+        etag = '"' + cached.etag + '"'
+        headers = {
+            "ETag": etag,
+            "Cache-Control": "private, max-age=86400, stale-while-revalidate=3600",
+            "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Vary": "Cookie",
+        }
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        return Response(content=cached.content, media_type="image/webp", headers=headers)
 
     @app.get("/api/v1/integrations/listings", tags=["customer integrations"])
     def integration_search(
@@ -1422,11 +1815,29 @@ def register_web_routes(app: FastAPI) -> None:
         deal_type: str | None = None,
         city: str | None = Query(default=None, max_length=120),
         district: str | None = Query(default=None, max_length=120),
+        metro: str | None = Query(default=None, max_length=120),
+        microdistrict: str | None = Query(default=None, max_length=120),
+        region: str | None = Query(default=None, max_length=160),
         min_price: float | None = Query(default=None, gt=0),
         max_price: float | None = Query(default=None, gt=0),
         min_area: float | None = Query(default=None, gt=0),
         max_area: float | None = Query(default=None, gt=0),
         rooms: int | None = Query(default=None, ge=1, le=50),
+        floor_min: int | None = Query(default=None, ge=0, le=300),
+        floor_max: int | None = Query(default=None, ge=0, le=300),
+        floors_min: int | None = Query(default=None, ge=1, le=300),
+        floors_max: int | None = Query(default=None, ge=1, le=300),
+        build_year_min: int | None = Query(default=None, ge=1600, le=2100),
+        build_year_max: int | None = Query(default=None, ge=1600, le=2100),
+        land_area_min: float | None = Query(default=None, gt=0),
+        land_area_max: float | None = Query(default=None, gt=0),
+        published_days: int | None = Query(default=None, ge=1, le=3650),
+        source: str | None = Query(default=None, max_length=40),
+        seller_type: str | None = None,
+        with_photo: bool = False,
+        land_status: str | None = Query(default=None, max_length=80),
+        commercial_type: str | None = Query(default=None, max_length=80),
+        rent_period: str | None = None,
         private_owner_only: bool = False,
         limit: int = Query(default=50, ge=1, le=100),
         offset: int = Query(default=0, ge=0),
@@ -1438,9 +1849,25 @@ def register_web_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=422, detail="Minimum area cannot exceed maximum area.")
         if property_type == "land" and deal_type == "rent":
             raise HTTPException(status_code=422, detail="Land listings can be filtered for sale only.")
+        for lower, upper, label in (
+            (floor_min, floor_max, "floor"),
+            (floors_min, floors_max, "floors"),
+            (build_year_min, build_year_max, "build year"),
+            (land_area_min, land_area_max, "land area"),
+        ):
+            if lower is not None and upper is not None and lower > upper:
+                raise HTTPException(status_code=422, detail=f"Minimum {label} cannot exceed maximum {label}.")
         query = _apply_filters(
             db.query(SourceListing), property_type, deal_type, city, district,
             min_price, max_price, min_area, max_area, rooms, private_owner_only,
+            floor_min=floor_min, floor_max=floor_max,
+            floors_min=floors_min, floors_max=floors_max,
+            build_year_min=build_year_min, build_year_max=build_year_max,
+            land_area_min=land_area_min, land_area_max=land_area_max,
+            published_days=published_days, source=source, seller_type=seller_type,
+            with_photo=with_photo, land_status=land_status,
+            commercial_type=commercial_type, rent_period=rent_period,
+            region=region, metro=metro, microdistrict=microdistrict,
         )
         total = query.with_entities(func.count(SourceListing.id)).scalar() or 0
         items = query.order_by(

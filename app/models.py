@@ -64,10 +64,12 @@ class PropertyObject(Base):
         UniqueConstraint("canonical_key", name="uq_property_canonical_key"),
         Index("property_objects_type_city_idx", "property_type", "city"),
         Index("property_objects_merged_into_idx", "merged_into_id"),
+        Index("property_objects_metrapi_group_uidx", "metrapi_group_id", unique=True),
     )
 
     id: Mapped[object] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     canonical_key: Mapped[str | None] = mapped_column(String(64))
+    metrapi_group_id: Mapped[str | None] = mapped_column(String(120))
     merged_into_id: Mapped[object | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("property_objects.id", ondelete="SET NULL")
     )
@@ -250,6 +252,7 @@ class WebUser(Base):
     display_name: Mapped[str] = mapped_column(String(100), nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 

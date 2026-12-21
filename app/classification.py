@@ -12,21 +12,32 @@ from app.schemas import (
     SellerType,
 )
 
-VERSION = "seller-rules-0.1.2"
+VERSION = "seller-rules-0.1.3"
 
 _LABELS: dict[SellerType, tuple[str, ...]] = {
-    SellerType.AGENCY: ("агентство недвижимости", "агентство", "компания недвижимости"),
-    SellerType.DEVELOPER: ("застройщик", "от застройщика", "девелопер", "developer"),
-    SellerType.AGENT: ("агент", "риелтор", "риэлтор", "представитель агентства", "частный маклер"),
-    SellerType.PRIVATE_OWNER: ("собственник", "частное лицо", "от собственника", "владелец"),
+    SellerType.AGENCY: (
+        "агентство недвижимости", "агентство", "компания недвижимости",
+        "agency", "real estate agency", "realty agency", "realty company", "риэлти",
+    ),
+    SellerType.DEVELOPER: ("застройщик", "от застройщика", "девелопер", "developer", "builder"),
+    SellerType.AGENT: (
+        "агент", "agent", "риелтор", "риэлтор", "realtor", "realt", "rieltor", "realty",
+        "real estate agent", "представитель агентства", "частный маклер",
+    ),
+    SellerType.PRIVATE_OWNER: (
+        "собственник", "частное лицо", "от собственника", "владелец",
+        "private", "private owner", "private_owner", "owner", "individual", "person",
+    ),
 }
 _AGENCY_PHRASES = (
     "агентство недвижимости", "агентство", "риелторское агентство", "агентская компания",
+    "real estate agency", "realty agency", "realty company", "риэлти",
 )
 _AGENT_PHRASES = (
     "услуги агента", "услуги риелтора", "услуги риэлтора", "комиссия агентства",
     "комиссия риелтора", "подбор недвижимости", "сопровождение сделки",
     "агент по недвижимости", "риелтор", "риэлтор", "частный маклер",
+    "realtor", "realt", "rieltor", "realty", "real estate agent", "риелт", "риэлт",
 )
 _DEVELOPER_PHRASES = ("от застройщика", "застройщик", "девелопер", "строительная компания")
 _PRIVATE_PHRASES = (

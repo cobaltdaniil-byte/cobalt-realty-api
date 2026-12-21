@@ -1,0 +1,28 @@
+[Unit]
+Description=Cobalt Realty Metrapi and Telegram synchronization worker
+After=network-online.target
+Wants=network-online.target
+# Run after the API service has applied database migrations.
+After=cobalt-realty-api.service
+Requires=cobalt-realty-api.service
+
+[Service]
+Type=simple
+User=cobalt-realty
+Group=cobalt-realty
+WorkingDirectory=/opt/cobalt-realty-api
+EnvironmentFile=/etc/cobalt-realty-api.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/cobalt-realty-api/.venv/bin/python -m app.worker
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/cobalt-realty
+
+[Install]
+WantedBy=multi-user.target

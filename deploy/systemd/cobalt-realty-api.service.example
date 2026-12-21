@@ -1,0 +1,29 @@
+[Unit]
+Description=Cobalt Realty FastAPI service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=cobalt-realty
+Group=cobalt-realty
+WorkingDirectory=/opt/cobalt-realty-api
+EnvironmentFile=/etc/cobalt-realty-api.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/cobalt-realty-api/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8010 --workers 1 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+LockPersonality=true
+ReadWritePaths=/var/lib/cobalt-realty
+
+[Install]
+WantedBy=multi-user.target

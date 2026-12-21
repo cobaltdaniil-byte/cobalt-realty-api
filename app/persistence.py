@@ -112,7 +112,12 @@ def _upsert_property(
     existing_listing: SourceListing | None,
 ) -> PropertyObject:
     key = _canonical_property_key(payload)
+    group_id = (payload.attributes.model_dump(exclude_none=True) or {}).get("metrapi_group_id")
     property_obj = db.query(PropertyObject).filter(PropertyObject.canonical_key == key).one_or_none() if key else None
+    if group_id:
+        group_property = db.query(PropertyObject).filter(PropertyObject.metrapi_group_id == str(group_id)).one_or_none()
+        if group_property is not None:
+            property_obj = group_property
     redirected_alias = bool(property_obj is not None and property_obj.merged_into_id is not None)
     if property_obj is not None:
         property_obj = _resolve_property_redirect(db, property_obj)
@@ -130,6 +135,7 @@ def _upsert_property(
     if property_obj is None:
         property_obj = PropertyObject(
             canonical_key=key,
+            metrapi_group_id=str(group_id) if group_id else None,
             property_type=payload.property_type.value,
             country_code=payload.country_code.upper(),
             attributes=payload.attributes.model_dump(exclude_none=True),
@@ -139,10 +145,14 @@ def _upsert_property(
 
     if key and property_obj.canonical_key is None and not redirected_alias:
         property_obj.canonical_key = key
+    if group_id and not property_obj.metrapi_group_id:
+        property_obj.metrapi_group_id = str(group_id)
 
     # Data arriving through a merged alias may conflict with the surviving object.
     # Preserve the survivor's property attributes; source listing metadata still updates.
     if not redirected_alias:
+        merged_attributes = dict(property_obj.attributes or {})
+        merged_attributes.update(payload.attributes.model_dump(exclude_none=True))
         for field in (
             "region", "city", "district", "street", "house_number", "unit_number", "cadastral_number", "address_raw",
             "latitude", "longitude", "area_total_m2", "area_living_m2", "area_kitchen_m2",
@@ -152,7 +162,7 @@ def _upsert_property(
             if value is not None:
                 setattr(property_obj, field, value)
         property_obj.country_code = payload.country_code.upper()
-        property_obj.attributes = payload.attributes.model_dump(exclude_none=True)
+        property_obj.attributes = merged_attributes
     property_obj.updated_at = datetime.now(timezone.utc)
     db.flush()
     return property_obj
@@ -329,6 +339,125 @@ def create_or_update_listing(db: Session, payload: ListingCreateRequest) -> Sour
 
 
 
+def backfill_seller_types_from_metrapi_attributes(db: Session) -> dict[str, int]:
+    """Reclassify existing sellers from saved source labels, identity text and activity.
+
+    This deliberately makes no HTTP requests. Moderator decisions are immutable.
+    Legacy rows without a source label can still be classified from names and activity.
+    """
+    from app.metrapi_client import _metrapi_seller_type
+
+    sellers = (
+        db.query(SellerEntity)
+        .filter(SellerEntity.manual_seller_type.is_(None))
+        .all()
+    )
+    seller_ids = [seller.id for seller in sellers]
+    if not seller_ids:
+        return {"examined": 0, "updated": 0, "without_source_type": 0, "manual_review_preserved": 0}
+
+    source_types: dict[object, str] = {}
+    source_rows = (
+        db.query(SourceListing.seller_entity_id, SourceListing.raw_attributes)
+        .filter(SourceListing.seller_entity_id.in_(seller_ids))
+        .order_by(SourceListing.last_seen_at.desc(), SourceListing.id.desc())
+        .all()
+    )
+    for seller_id, raw_attributes in source_rows:
+        if seller_id in source_types:
+            continue
+        seller_type, _ = _metrapi_seller_type(raw_attributes or {})
+        if seller_type != "unknown":
+            source_types[seller_id] = seller_type
+
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    activity_by_seller: dict[object, dict[str, set]] = {}
+    activity_rows = (
+        db.query(
+            SourceListing.seller_entity_id,
+            PropertyObject.id,
+            PropertyObject.address_raw,
+            PropertyObject.city,
+            PropertyObject.street,
+            PropertyObject.house_number,
+            PropertyObject.region,
+        )
+        .join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
+        .filter(
+            SourceListing.seller_entity_id.in_(seller_ids),
+            SourceListing.last_seen_at >= since,
+        )
+        .distinct()
+        .all()
+    )
+    for seller_id, property_id, address_raw, city, street, house_number, region in activity_rows:
+        activity = activity_by_seller.setdefault(
+            seller_id, {"properties": set(), "addresses": set(), "regions": set()}
+        )
+        activity["properties"].add(property_id)
+        address = _clean(address_raw or " ".join(
+            value for value in (city, street, house_number) if value
+        ))
+        if address:
+            activity["addresses"].add(address)
+        if region:
+            activity["regions"].add(region)
+
+    updated = 0
+    without_source_type = 0
+    for seller in sellers:
+        source_type = source_types.get(seller.id)
+        if not source_type:
+            without_source_type += 1
+        activity = activity_by_seller.get(
+            seller.id, {"properties": set(), "addresses": set(), "regions": set()}
+        )
+        result = classify_seller(SellerClassificationRequest(
+            source=seller.source,
+            source_seller_label=source_type,
+            profile_name=seller.display_name,
+            legal_entity_name=seller.legal_entity_name,
+            description=seller.description,
+            activity=SellerActivity(
+                unique_properties_30d=len(activity["properties"]),
+                unique_addresses_30d=len(activity["addresses"]),
+                unique_regions_30d=len(activity["regions"]),
+            ),
+        ))
+        changed = (
+            seller.seller_type != result.seller_type.value
+            or float(seller.classification_confidence) != result.confidence
+            or seller.needs_review != result.needs_review
+            or seller.classifier_version != result.classifier_version
+        )
+        if not changed:
+            continue
+        seller.seller_type = result.seller_type.value
+        seller.classification_confidence = result.confidence
+        seller.needs_review = result.needs_review
+        seller.classifier_version = result.classifier_version
+        seller.classification_reasons = result.reasons
+        for evidence in result.evidence:
+            db.add(SellerClassificationEvidence(
+                seller_entity_id=seller.id,
+                evidence_kind=evidence.kind.value,
+                detail=evidence.detail,
+                classifier_version=result.classifier_version,
+            ))
+        updated += 1
+
+    if updated:
+        db.commit()
+    return {
+        "examined": len(sellers),
+        "updated": updated,
+        "without_source_type": without_source_type,
+        "manual_review_preserved": db.query(SellerEntity).filter(
+            SellerEntity.manual_seller_type.is_not(None)
+        ).count(),
+    }
+
+
 def seller_to_dict(seller: SellerEntity) -> dict[str, Any]:
     """Serialize a seller including the immutable human-review decision."""
     return {
@@ -397,6 +526,7 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
     if property_obj:
         property_data = {
             "id": property_obj.id,
+            "metrapi_group_id": property_obj.metrapi_group_id,
             "property_type": property_obj.property_type,
             "country_code": property_obj.country_code,
             "region": property_obj.region,
@@ -421,6 +551,32 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
         }
 
     seller_data: dict[str, Any] | None = seller_to_dict(seller) if seller else None
+    sibling_rows = (
+        db.query(SourceListing)
+        .filter(SourceListing.property_object_id == property_obj.id)
+        .order_by(SourceListing.price.asc(), SourceListing.last_seen_at.desc())
+        .all()
+        if property_obj else [listing]
+    )
+    source_rows = [
+        {
+            "source": sibling.source,
+            "source_listing_id": sibling.source_listing_id,
+            "source_url": sibling.source_url,
+            "price": float(sibling.price),
+            "currency": sibling.currency,
+            "price_unit": (sibling.raw_attributes or {}).get("price_unit"),
+            "price_period": (sibling.raw_attributes or {}).get("price_period"),
+            "status": sibling.status,
+            "source_published_at": sibling.source_published_at,
+            "first_seen_at": sibling.first_seen_at,
+            "last_seen_at": sibling.last_seen_at,
+            "metrapi_event_at": (sibling.raw_attributes or {}).get("event_at"),
+            "source_last_seen": (sibling.raw_attributes or {}).get("last_seen"),
+            "removed_at": sibling.removed_at,
+        }
+        for sibling in sibling_rows
+    ]
 
     return {
         "id": listing.id,
@@ -435,6 +591,10 @@ def listing_to_dict(db: Session, listing: SourceListing) -> dict[str, Any]:
         "description": listing.description,
         "price": float(listing.price),
         "currency": listing.currency,
+        "price_unit": (listing.raw_attributes or {}).get("price_unit"),
+        "price_period": (listing.raw_attributes or {}).get("price_period"),
+        "sources": source_rows,
+        "sources_count": len(source_rows),
         "photos": listing.photo_refs or [],
         "source_published_at": listing.source_published_at,
         "first_seen_at": listing.first_seen_at,
