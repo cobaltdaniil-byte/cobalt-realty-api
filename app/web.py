@@ -1670,7 +1670,7 @@ def register_web_routes(app: FastAPI) -> None:
         # Always offer these Bashkortostan cities even before the first
         # Metrapi rows for them have been imported.
         for city_name in ("Ишимбай", "Салават"):
-            city_key = re.sub(r"\\s+", " ", city_name.casefold().replace("ё", "е")).strip()
+            city_key = re.sub(r"\s+", " ", city_name.casefold().replace("ё", "е")).strip()
             group = city_groups.setdefault(
                 (bashkortostan_key, city_key), {"labels": {}, "count": 0}
             )
