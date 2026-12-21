@@ -26,7 +26,7 @@ func testDB(t *testing.T)*gorm.DB{
  if err!=nil{t.Fatalf("open MySQL test database: %v",err)}
  sqlDB,err:=db.DB();if err!=nil{t.Fatal(err)}
  t.Cleanup(func(){_ = sqlDB.Close()})
- _,_=db.Exec("SET FOREIGN_KEY_CHECKS=0")
+ _ = db.Exec("SET FOREIGN_KEY_CHECKS=0")
  tables:=[]string{"telegram_deliveries","telegram_user_delivery_states","telegram_link_tokens","telegram_links","realty_worker_states","integration_settings","email_action_tokens","payout_requests","balance_ledger_entries","referral_events","referral_profiles","support_messages","support_tickets","favorites","saved_search_feed_states","saved_searches","listing_price_histories","source_listings","property_objects","subscriptions","user_sessions","users"}
  for _,table:=range tables{if err:=db.Exec("DROP TABLE IF EXISTS "+table).Error;err!=nil{t.Fatalf("drop %s: %v",table,err)}}
  if err:=models.AutoMigrate(db);err!=nil{t.Fatalf("migrate test schema: %v",err)}
