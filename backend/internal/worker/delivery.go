@@ -9,6 +9,7 @@ import (
  "fmt"
  "html"
  "log"
+ "strings"
  "time"
 
  "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models"
@@ -66,7 +67,7 @@ func(w *Worker)cancelDelivery(row *models.TelegramDelivery,reason string){
 }
 func telegramDelay(err error)time.Duration{var tgErr *telegram.Error;if errors.As(err,&tgErr)&&tgErr.RetryAfter>0{return tgErr.RetryAfter};return TelegramRetryDelay}
 func(w *Worker)DispatchTelegram(ctx context.Context,limit int)error{
- creds,bot,err:=w.telegramBot();if err!=nil{return err};_ = creds
+ _,bot,err:=w.telegramBot();if err!=nil{return err}
  if bot==nil{return nil}
  if limit<1{limit=1}
  for i:=0;i<limit;i++{
@@ -120,7 +121,7 @@ func formatTelegramCard(row models.TelegramDelivery,c deliveryCard)string{
 func stringsJoin(parts []string,sep string)string{result:="";for i,p:=range parts{if i>0{result+=sep};result+=p};return result}
 func(w *Worker)PollTelegramUpdates(ctx context.Context){
  if time.Since(w.lastTelegramPoll)<10*time.Second{return}
- creds,bot,err:=w.telegramBot();if err!=nil||bot==nil{return}
+ _,bot,err:=w.telegramBot();if err!=nil||bot==nil{return}
  w.lastTelegramPoll=time.Now()
  state,err:=w.workerState();if err!=nil{return}
  updates,err:=bot.GetUpdates(ctx,state.TelegramUpdateOffset);if err!=nil{state.LastError="Telegram updates: "+truncate(err.Error(),450);_=w.DB.Save(&state).Error;return}

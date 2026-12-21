@@ -5,12 +5,12 @@ import (
  "encoding/json"
  "errors"
  "fmt"
+ "log"
  "time"
 
  "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/catalog"
  "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/metrapi"
  "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models"
- "gorm.io/gorm"
 )
 
 func(w *Worker)ReconcileAll(ctx context.Context)error{

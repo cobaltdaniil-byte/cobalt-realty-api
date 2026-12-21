@@ -3,12 +3,10 @@ package worker
 import (
  "context"
  "crypto/rand"
- "crypto/sha256"
  "encoding/hex"
  "encoding/json"
  "errors"
  "fmt"
- "html"
  "log"
  "math"
  "net/url"
