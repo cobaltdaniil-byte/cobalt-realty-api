@@ -401,7 +401,7 @@ This repository, not chat memory, is the source of truth for project progress.
 This is a separate migration track. It does not replace the legacy Python/FastAPI + PostgreSQL implementation on main.
 
 - **Migration branch:** migration/next-go-mysql-static-2026-12-21
-- **Latest code commit at this checkpoint:** 1f4a6ede09c04896757ee4850e2c236f337c4963
+- **Latest code commit at this checkpoint:** b246cb8089f75a61dfe48ea3d245a920857b0cbe
 - **Observed legacy main head:** 092b6c671c37f0687e8ad603b96de74fcab69d60
 - **Production/deployment:** no deployment, DNS change, database migration or branch merge was performed.
 
@@ -417,13 +417,16 @@ This is a separate migration track. It does not replace the legacy Python/FastAP
 - Metrapi feed cadence is at least 20 seconds per saved search; the shared provider request gate is 2.2 seconds across workers. The client reads detail.retry_after from JSON 429 responses. Cooldown persistence is transactionally locked so it cannot overwrite another worker's last-request timestamp.
 - The common Metrapi worker-state row is seeded during migration; workers wait until that row exists before starting.
 - Russian labels are applied to account/admin statuses, property and deal types, saved-search filter names, seller classes, data sources and payout banks.
+- Telegram linking opens its blank tab synchronously before the API call, then redirects to the one-time link; a visible fallback link remains available when the browser blocks popups.
+- The first bootstrap administrator's email-verification exception is documented accurately; subsequent admins and users require email confirmation.
 - .env.example no longer assumes the live hostname; Compose requires an explicit PUBLIC_BASE_URL. Isolated staging deployment steps are documented in docs/DEPLOY_NEXT_GO_MYSQL.md; legacy VDS instructions are marked as legacy.
 
 ### Validation at this checkpoint
 
-- Commit 100a69aa639b54b97af286a8aae852614c227a72: frontend and backend CI completed successfully (run 50806669731).
-- The subsequent worker regression test initially failed because it compared microseconds against MySQL's second-precision DATETIME. The test timestamp was corrected to Truncate(time.Second) in commit 1f4a6ede09c04896757ee4850e2c236f337c4963.
-- CI for that latest commit was queued as run 50807340881 at the time this checkpoint was written. Do not mark the latest backend worker tests passed until that run reports success.
+- Latest code commit: b246cb8089f75a61dfe48ea3d245a920857b0cbe.
+- GitHub Actions run 50807894320 completed with **success** for both jobs: frontend `npm run typecheck` and `npm run build`; backend `go test ./...`, `go vet ./...`, `go build ./cmd/api` and `go build ./cmd/worker`, using MySQL 8.4.
+- The worker rate-limit regression now confirms cooldown writes do not overwrite the shared request timestamp. The common worker-state row is seeded during schema migration and workers wait for it before starting.
+- An earlier test failure was fixed: test timestamps now match MySQL's second-precision DATETIME, and the fixture updates the pre-seeded state row instead of trying to insert a duplicate.
 
 ### Remaining release blockers
 
@@ -436,4 +439,4 @@ This is a separate migration track. It does not replace the legacy Python/FastAP
 
 ### Exact next step
 
-Review the workflow run for the latest migration code commit, fix only concrete failures, then run one final frontend/backend CI check. Stage only on a separate hostname/database after credentials and authorised source rights are confirmed. Keep the existing live deployment unchanged until a separately approved migration plan is complete.
+The application code on this branch is CI-validated and ready for an isolated staging deployment. Before any staging test, configure the separate host, TLS, MySQL volume, integration credentials and an authorised real source. A production release still requires data migration, legal/security review, backup/restore and rollback rehearsal, plus explicit cutover approval. Keep the existing live deployment unchanged.
