@@ -1599,11 +1599,11 @@ def test_catalogue_region_filter_matches_republic_prefix_variant():
 def test_catalogue_supports_price_area_room_district_filters_and_sorting(monkeypatch):
     monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
     expensive = create_listing(listing_payload(
-        source_listing_id="catalog-price-high", price=12000000, unit_number="101",
+        source_listing_id="catalog-price-high", city="Стерлитамак", price=12000000, unit_number="101",
         district="Центр", area_total_m2=78, rooms=3,
     ))
     affordable = create_listing(listing_payload(
-        source_listing_id="catalog-price-low", price=8000000, unit_number="102",
+        source_listing_id="catalog-price-low", city="Стерлитамак", price=8000000, unit_number="102",
         district="Сипайлово", area_total_m2=42, rooms=1,
     ))
     assert expensive.status_code == 200, expensive.text
@@ -1711,7 +1711,7 @@ def test_catalog_search_reads_only_local_database(monkeypatch):
     assert data["refresh_interval_seconds"] == 180
     assert "metrapi" not in data
 
-    unsupported = client.get("/web/listings", params={"city": "Стерлитамак"})
+    unsupported = client.get("/web/listings", params={"city": "Уфа"})
     assert unsupported.status_code == 200, unsupported.text
     assert unsupported.json()["total"] == 0
     assert unsupported.json()["source"] == "local_database"
