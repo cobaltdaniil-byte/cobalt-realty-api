@@ -9,7 +9,12 @@ func(s *Server)originGuard()gin.HandlerFunc{allowed:=map[string]bool{};for _,x:=
 func(s *Server)auth()gin.HandlerFunc{return func(c *gin.Context){raw,e:=c.Cookie(cookieName);if e!=nil||raw==""{c.AbortWithStatusJSON(401,gin.H{"error":"Требуется вход в аккаунт."});return};var ss models.UserSession;if s.db.Where("token_hash = ? AND revoked_at IS NULL AND expires_at > ?",tokenHash(raw),time.Now().UTC()).First(&ss).Error!=nil{c.AbortWithStatusJSON(401,gin.H{"error":"Сессия недействительна или истекла."});return};var u models.User;if s.db.First(&u,ss.UserID).Error!=nil||!u.IsActive||u.EmailVerifiedAt==nil{c.AbortWithStatusJSON(401,gin.H{"error":"Аккаунт недоступен."});return};c.Set("user",u);c.Next()}}
 func user(c *gin.Context)models.User{x,_:=c.Get("user");return x.(models.User)}
 func(s *Server)register(c *gin.Context){
- var b struct{Name string `json:"name"`;Email string `json:"email"`;Password string `json:"password"`}
+ var b struct{
+  Name string `json:"name"`
+  Email string `json:"email"`
+  Password string `json:"password"`
+  ReferralCode string `json:"referral_code"`
+ }
  if c.ShouldBindJSON(&b)!=nil{c.JSON(400,gin.H{"error":"Проверьте форму."});return}
  b.Name=strings.TrimSpace(b.Name)
  email,err:=normalizeEmail(b.Email)
@@ -22,9 +27,22 @@ func(s *Server)register(c *gin.Context){
  encodedPassword,err:=passwordHash(b.Password)
  if err!=nil{c.JSON(500,gin.H{"error":"Не удалось создать аккаунт."});return}
  u:=models.User{Email:email,Name:b.Name,PasswordHash:encodedPassword,Theme:"system",IsActive:true}
- if err:=s.db.Create(&u).Error;err!=nil{
+ err=s.db.Transaction(func(tx *gorm.DB)error{
+  if err:=tx.Create(&u).Error;err!=nil{return err}
+  referralCode:=strings.ToUpper(strings.TrimSpace(b.ReferralCode))
+  if referralCode!=""{
+   var profile models.ReferralProfile
+   lookupErr:=tx.Where("code = ?",referralCode).First(&profile).Error
+   if lookupErr==nil&&profile.UserID!=u.ID{
+    event:=models.ReferralEvent{ReferrerID:profile.UserID,ReferredID:u.ID,Status:"registered"}
+    if err:=tx.Create(&event).Error;err!=nil{return err}
+   }else if lookupErr!=nil&&lookupErr!=gorm.ErrRecordNotFound{return lookupErr}
+  }
+  return nil
+ })
+ if err!=nil{
   s.fail(lockKey)
-  c.JSON(409,gin.H{"error":"Аккаунт с таким email уже существует."})
+  c.JSON(409,gin.H{"error":"Не удалось создать аккаунт. Проверьте email и повторите попытку."})
   return
  }
  s.clear(lockKey)

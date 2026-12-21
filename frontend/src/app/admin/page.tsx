@@ -7,7 +7,7 @@ type IntegrationItem={configured:boolean;updated_at?:string;username?:string};
 type SearchDiag={id:number;user_id:number;name:string;notifications_enabled:boolean;notifications_enabled_at?:string;since_at?:string;cursor?:string;next_poll_at?:string;last_successful_poll_at?:string;feed_lease_until?:string;reconcile_lease_until?:string;last_error?:string;last_reconcile_at?:string;last_reconcile_count:number;last_reconcile_error?:string;last_event_at?:string;last_event_count:number};
 type QueueItem={id:number;dedup_key:string;saved_search_id:number;search_name:string;listing_title?:string;source?:string;original_url?:string;photo_count:number;notifications_enabled_at?:string;lease_until?:string;status:string;attempts:number;photo_attempts:number;next_attempt_at:string;sent_at?:string;last_error?:string};
 type UserRow={id:number;email:string;name:string;is_active:boolean;balance_cents:number;subscription_status:string;subscription_expires_at?:string};
-type Payout={id:number;user_id:number;amount_cents:number;bank_code:string;status:string;created_at:string};
+type Payout={id:number;user_id:number;amount_cents:number;bank_code:string;recipient?:string;status:string;created_at:string};
 type Referral={id:number;referrer_id:number;referred_id:number;status:string;reward_cents:number;created_at:string};
 type Ticket={id:number;user_id:number;subject:string;status:string;created_at:string};
 type TicketMessage={id:number;author_id:number;body:string;created_at:string};
@@ -65,9 +65,9 @@ export default function Admin(){
    </tbody></table></div><input className="wide-mini-input" value={topupReason} onChange={e=>setTopupReason(e.target.value)} placeholder="Причина ручного пополнения"/>
   </section>
   <section className="admin-section"><div className="admin-section-head"><div><h2>Выплаты</h2><p>Отклонение заявки возвращает резервированную сумму на баланс.</p></div><button className="btn quiet" onClick={()=>void loadPayouts()}>Обновить</button></div>
-   <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Заявка</th><th>Пользователь</th><th>Сумма</th><th>Банк</th><th>Статус</th><th>Действие</th></tr></thead><tbody>
-    {payouts.map(p=><tr key={p.id}><td>#{p.id}<small>{fmt(p.created_at)}</small></td><td>#{p.user_id}</td><td>{money(p.amount_cents)}</td><td>{p.bank_code}</td><td>{p.status}</td><td>{p.status==="pending"?<div className="table-actions"><button onClick={()=>void payout(p.id,"paid")}>Выплачена</button><button onClick={()=>void payout(p.id,"rejected")}>Отклонить</button></div>:"—"}</td></tr>)}
-    {!payouts.length&&<tr><td colSpan={6}>Нажмите «Обновить» для загрузки заявок.</td></tr>}
+   <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Заявка</th><th>Пользователь</th><th>Сумма</th><th>Банк</th><th>Реквизиты</th><th>Статус</th><th>Действие</th></tr></thead><tbody>
+    {payouts.map(p=><tr key={p.id}><td>#{p.id}<small>{fmt(p.created_at)}</small></td><td>#{p.user_id}</td><td>{money(p.amount_cents)}</td><td>{p.bank_code}</td><td className="admin-payout-recipient">{p.recipient||"—"}</td><td>{p.status}</td><td>{p.status==="pending"?<div className="table-actions"><button onClick={()=>void payout(p.id,"paid")}>Выплачена</button><button onClick={()=>void payout(p.id,"rejected")}>Отклонить</button></div>:"—"}</td></tr>)}
+    {!payouts.length&&<tr><td colSpan={7}>Нажмите «Обновить» для загрузки заявок.</td></tr>}
    </tbody></table></div>
   </section>
   <section className="admin-section"><div className="admin-section-head"><div><h2>Партнёрские начисления</h2><p>Одобрение начисления с идемпотентным зачислением на баланс.</p></div><button className="btn quiet" onClick={()=>void loadReferrals()}>Обновить</button></div>

@@ -93,7 +93,34 @@ func(s *Server)adminTopup(c *gin.Context){
  if err!=nil{if strings.Contains(err.Error(),"idempotency key already used"){c.JSON(409,gin.H{"error":"Ключ операции уже использован для другой суммы."});return};c.JSON(500,gin.H{"error":"Не удалось пополнить баланс."});return}
  c.JSON(200,gin.H{"ok":true,"duplicate":duplicate,"amount_cents":body.AmountCents,"reason":body.Reason})
 }
-func(s *Server)adminPayouts(c *gin.Context){var rows []models.PayoutRequest;if err:=s.db.Order("created_at DESC").Limit(500).Find(&rows).Error;err!=nil{c.JSON(500,gin.H{"error":"Не удалось загрузить выплаты."});return};c.JSON(200,gin.H{"items":rows})}
+func(s *Server)adminPayouts(c *gin.Context){
+ var rows []models.PayoutRequest
+ if err:=s.db.Order("created_at DESC").Limit(500).Find(&rows).Error;err!=nil{
+  c.JSON(500,gin.H{"error":"Не удалось загрузить выплаты."});return
+ }
+ var key []byte
+ if len(rows)>0{
+  var err error
+  key,err=secretbox.KeyFromEnv()
+  if err!=nil{c.JSON(503,gin.H{"error":"Не настроен ключ расшифровки реквизитов выплат."});return}
+ }
+ items:=make([]gin.H,0,len(rows))
+ for _,row:=range rows{
+  recipient:=""
+  if len(row.RecipientCiphertext)>0{
+   plain,err:=secretbox.Decrypt(key,row.RecipientCiphertext)
+   if err!=nil{c.JSON(500,gin.H{"error":"Не удалось расшифровать реквизиты одной из заявок."});return}
+   recipient=string(plain)
+  }
+  items=append(items,gin.H{
+   "id":row.ID,"user_id":row.UserID,"amount_cents":row.AmountCents,
+   "bank_code":row.BankCode,"recipient":recipient,"status":row.Status,
+   "created_at":row.CreatedAt,"updated_at":row.UpdatedAt,
+  })
+ }
+ c.JSON(200,gin.H{"items":items})
+}
+
 func(s *Server)adminSetPayoutStatus(c *gin.Context){
  payoutID,err:=strconv.ParseUint(c.Param("id"),10,64);if err!=nil{c.JSON(400,gin.H{"error":"Некорректный ID выплаты."});return}
  var body struct{Status string `json:"status"`;Reason string `json:"reason"`};if c.ShouldBindJSON(&body)!=nil||(body.Status!="paid"&&body.Status!="rejected"){c.JSON(400,gin.H{"error":"Статус выплаты должен быть paid или rejected."});return}

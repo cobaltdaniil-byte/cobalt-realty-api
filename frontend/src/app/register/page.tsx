@@ -13,8 +13,9 @@ export default function Register(){
  async function submit(e:FormEvent){
   e.preventDefault();setBusy(true);setError("");setNotice("");
   try{
+   const referralCode=new URLSearchParams(window.location.search).get("ref")||"";
    const result=await api<{email_sent:boolean;message:string}>("/v1/account/register",{
-    method:"POST",body:JSON.stringify({name,email,password})
+    method:"POST",body:JSON.stringify({name,email,password,referral_code:referralCode})
    });
    setNotice(result.message||"Аккаунт создан. Проверьте почту.");
    setPassword("");
