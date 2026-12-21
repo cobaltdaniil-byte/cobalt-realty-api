@@ -1,7 +1,11 @@
 package httpapi
 
 import (
+ "net/http/httptest"
  "testing"
+
+ "github.com/gin-gonic/gin"
+ "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models"
 )
 
 func TestPasswordHash(t *testing.T){h,e:=passwordHash("test-password-with-sufficient-length");if e!=nil{t.Fatal(e)};if !passwordMatches("test-password-with-sufficient-length",h){t.Fatal("password rejected")};if passwordMatches("wrong-password",h){t.Fatal("wrong password accepted")}}
@@ -12,4 +16,25 @@ func TestNormalizeEmail(t *testing.T){
  if got!="user.name+tag@example.com"{t.Fatalf("email was not normalized: %q",got)}
  if _,err:=normalizeEmail("not-an-email");err==nil{t.Fatal("invalid email was accepted")}
  if _,err:=normalizeEmail("User <user@example.com>");err==nil{t.Fatal("display-name format should not be accepted as account identifier")}
+}
+
+
+func TestPublicListingCoordinatesAreApproximateAndCRMCoordinatesRemainExact(t *testing.T){
+ gin.SetMode(gin.TestMode)
+ latitude:=55.123456
+ longitude:=53.987654
+ object:=models.PropertyObject{Latitude:&latitude,Longitude:&longitude}
+ listing:=models.SourceListing{}
+ publicContext,_:=gin.CreateTestContext(httptest.NewRecorder())
+ publicDTO:=dtoForRequest(publicContext,object,listing)
+ if publicDTO.Latitude==nil||publicDTO.Longitude==nil{t.Fatal("public listing coordinates are missing")}
+ if *publicDTO.Latitude!=55.123||*publicDTO.Longitude!=53.988{
+  t.Fatalf("public coordinates should be rounded to 3 decimals: %v, %v",*publicDTO.Latitude,*publicDTO.Longitude)
+ }
+ crmContext,_:=gin.CreateTestContext(httptest.NewRecorder())
+ crmContext.Set("customer_api_key_id",uint64(7))
+ crmDTO:=dtoForRequest(crmContext,object,listing)
+ if crmDTO.Latitude==nil||crmDTO.Longitude==nil||*crmDTO.Latitude!=latitude||*crmDTO.Longitude!=longitude{
+  t.Fatalf("CRM coordinates should remain exact: %v, %v",crmDTO.Latitude,crmDTO.Longitude)
+ }
 }
