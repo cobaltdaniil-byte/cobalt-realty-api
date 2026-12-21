@@ -789,8 +789,8 @@ def _load_cached_metrapi_preview(db: Session, filters: dict, limit: int) -> dict
 
 
 def _location_key(value: str | None) -> str:
-    normalized = re.sub(r"\\s+", " ", (value or "").casefold().replace("ё", "е")).strip()
-    return re.sub(r"^(?:республика|респ\\.?)\\s+", "", normalized).strip()
+    normalized = re.sub(r"\s+", " ", (value or "").casefold().replace("ё", "е")).strip()
+    return re.sub(r"^(?:республика|респ\.?)\s+", "", normalized).strip()
 
 
 def register_web_routes(app: FastAPI) -> None:
@@ -1686,7 +1686,7 @@ def register_web_routes(app: FastAPI) -> None:
         city_groups: dict[tuple[str, str], dict] = {}
         for city_name, region_name, count in city_rows:
             region_key = _location_key(region_name)
-            city_key = re.sub(r"\\s+", " ", city_name.casefold().replace("ё", "е")).strip()
+            city_key = re.sub(r"\s+", " ", city_name.casefold().replace("ё", "е")).strip()
             if not region_key or not city_key or region_key not in canonical_regions:
                 continue
             group = city_groups.setdefault(
