@@ -4,6 +4,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
+import time
 import os
 import re
 import secrets
@@ -38,6 +40,7 @@ PASSWORD_ITERATIONS = 310_000
 LOGIN_ATTEMPT_WINDOW = timedelta(minutes=15)
 LOGIN_ATTEMPT_LIMIT = 8
 LOGIN_ATTEMPT_RETENTION = timedelta(days=1)
+_METRAPI_PREVIEW_CACHE: dict[str, tuple[float, dict]] = {}
 
 
 def _now() -> datetime:
@@ -686,14 +689,16 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 
 
 def _load_metrapi_preview(db: Session, filters: dict, limit: int) -> dict:
-    """Load one bounded Metrapi page when a geographic catalog search has no local rows."""
+    """Load a bounded Metrapi page when the local catalogue cannot fill its first page."""
     settings = db.get(IntegrationSettings, 1)
     if settings is None or not settings.metrapi_key_enc:
         return {"status": "not_configured", "message": "Ключ Metrapi ещё не настроен администратором."}
     try:
         api_key = decrypt_secret(settings.metrapi_key_enc)
         params = search_filters(filters)
-        params["limit"] = min(max(int(limit), 1), 50)
+        # A first-page fill should bring enough real offers to browse, even when
+        # only one local object was available. 50 is supported by trial and full keys.
+        params["limit"] = 50
         params["price_history"] = 1
         reserve_request_slot(db)
         response = MetrapiClient(api_key).get("/v1/items", params)
@@ -733,21 +738,60 @@ def _load_metrapi_preview(db: Session, filters: dict, limit: int) -> dict:
                 imported += 1
             except Exception:
                 db.rollback()
+        reported_count = response.get("count")
+        message = (
+            f"Metrapi: обработано объявлений — {imported}."
+            if imported else
+            (f"Metrapi сообщил о {reported_count} объявлениях, но ни одно не удалось добавить в каталог."
+             if reported_count else "Metrapi ответил, но по этим параметрам нет подходящих объявлений.")
+        )
         return {
             "status": "loaded",
             "imported": imported,
-            "reported_count": response.get("count"),
-            "message": (
-                f"Metrapi: импортировано объявлений — {imported}."
-                if imported else "Metrapi ответил, но по этим параметрам нет подходящих объявлений."
-            ),
+            "received": len(records),
+            "reported_count": reported_count,
+            "message": message,
         }
     except MetrapiError as exc:
         db.rollback()
-        return {"status": "error", "message": str(exc)}
+        return {"status": "error", "message": str(exc), "retry_after": exc.retry_after}
     except Exception:
         db.rollback()
         return {"status": "error", "message": "Не удалось загрузить каталог из Metrapi. Проверьте ключ и статус интеграции в админ-панели."}
+
+def _load_cached_metrapi_preview(db: Session, filters: dict, limit: int) -> dict:
+    """Avoid repeatedly spending the shared Metrapi request budget for the same search."""
+    cache_key = hashlib.sha256(
+        json.dumps(filters, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+    now = time.monotonic()
+    cached = _METRAPI_PREVIEW_CACHE.get(cache_key)
+    if cached and cached[0] > now:
+        return {**cached[1], "cached": True}
+
+    result = _load_metrapi_preview(db, filters, limit)
+    if result.get("status") == "loaded":
+        ttl = 180.0
+    elif result.get("status") == "error":
+        ttl = float(min(max(int(result.get("retry_after") or 30), 5), 300))
+    else:
+        ttl = 0.0
+    if ttl:
+        _METRAPI_PREVIEW_CACHE[cache_key] = (now + ttl, dict(result))
+    # Keep the in-process cache bounded when users search many different places.
+    if len(_METRAPI_PREVIEW_CACHE) > 500:
+        for key, (expires_at, _) in list(_METRAPI_PREVIEW_CACHE.items()):
+            if expires_at <= now:
+                _METRAPI_PREVIEW_CACHE.pop(key, None)
+        while len(_METRAPI_PREVIEW_CACHE) > 500:
+            _METRAPI_PREVIEW_CACHE.pop(next(iter(_METRAPI_PREVIEW_CACHE)))
+    return result
+
+
+def _location_key(value: str | None) -> str:
+    normalized = re.sub(r"\\s+", " ", (value or "").casefold().replace("ё", "е")).strip()
+    return re.sub(r"^(?:республика|респ\\.?)\\s+", "", normalized).strip()
+
 
 def register_web_routes(app: FastAPI) -> None:
     app.mount(
@@ -1598,6 +1642,74 @@ def register_web_routes(app: FastAPI) -> None:
             db.commit()
         return {"status": "revoked", "id": str(record.id)}
 
+    @app.get("/api/v1/catalog/locations", tags=["web catalog"])
+    def catalog_locations(db: Session = Depends(get_db)) -> dict:
+        """Return city and region dropdown options from real, already imported property objects."""
+        region_rows = (
+            db.query(PropertyObject.region, func.count(PropertyObject.id))
+            .filter(
+                PropertyObject.merged_into_id.is_(None),
+                PropertyObject.country_code == "RU",
+                PropertyObject.region.isnot(None),
+                PropertyObject.region != "",
+            )
+            .group_by(PropertyObject.region)
+            .all()
+        )
+        city_rows = (
+            db.query(PropertyObject.city, PropertyObject.region, func.count(PropertyObject.id))
+            .filter(
+                PropertyObject.merged_into_id.is_(None),
+                PropertyObject.country_code == "RU",
+                PropertyObject.city.isnot(None),
+                PropertyObject.city != "",
+                PropertyObject.region.isnot(None),
+                PropertyObject.region != "",
+            )
+            .group_by(PropertyObject.city, PropertyObject.region)
+            .all()
+        )
+
+        region_groups: dict[str, dict] = {}
+        for region_name, count in region_rows:
+            key = _location_key(region_name)
+            if not key:
+                continue
+            group = region_groups.setdefault(key, {"labels": {}, "count": 0})
+            group["labels"][region_name] = group["labels"].get(region_name, 0) + int(count or 0)
+            group["count"] += int(count or 0)
+
+        canonical_regions = {
+            key: max(group["labels"], key=group["labels"].get)
+            for key, group in region_groups.items()
+        }
+        city_groups: dict[tuple[str, str], dict] = {}
+        for city_name, region_name, count in city_rows:
+            region_key = _location_key(region_name)
+            city_key = re.sub(r"\\s+", " ", city_name.casefold().replace("ё", "е")).strip()
+            if not region_key or not city_key or region_key not in canonical_regions:
+                continue
+            group = city_groups.setdefault(
+                (region_key, city_key), {"labels": {}, "count": 0}
+            )
+            group["labels"][city_name] = group["labels"].get(city_name, 0) + int(count or 0)
+            group["count"] += int(count or 0)
+
+        regions = [
+            {"value": canonical_regions[key], "count": int(group["count"])}
+            for key, group in region_groups.items()
+        ]
+        regions.sort(key=lambda item: item["value"].casefold())
+        cities = []
+        for (region_key, _), group in city_groups.items():
+            cities.append({
+                "value": max(group["labels"], key=group["labels"].get),
+                "region": canonical_regions[region_key],
+                "count": int(group["count"]),
+            })
+        cities.sort(key=lambda item: (item["region"].casefold(), item["value"].casefold()))
+        return {"regions": regions, "cities": cities}
+
     @app.get("/web/listings", tags=["web catalog"], dependencies=[Depends(get_current_user)])
     def web_search(
         property_type: str | None = None,
@@ -1661,8 +1773,12 @@ def register_web_routes(app: FastAPI) -> None:
             exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
         )
         metrapi_status = None
-        local_matches = query.with_entities(func.count(SourceListing.id)).scalar() or 0
-        if local_matches == 0 and offset == 0:
+        # Count canonical objects rather than source publications: several portals
+        # can publish the same flat, which the UI correctly displays as one card.
+        local_matches = query.with_entities(
+            func.count(func.distinct(func.coalesce(SourceListing.property_object_id, SourceListing.id)))
+        ).scalar() or 0
+        if local_matches < limit and offset == 0:
             metrapi_filters = {
                 "city": city, "region": region,
                 "district": district, "metro": metro, "microdistrict": microdistrict,
@@ -1678,7 +1794,7 @@ def register_web_routes(app: FastAPI) -> None:
                 "commercial_type": commercial_type, "rent_period": rent_period,
                 "private_owner_only": private_owner_only,
             }
-            metrapi_status = _load_metrapi_preview(db, metrapi_filters, limit)
+            metrapi_status = _load_cached_metrapi_preview(db, metrapi_filters, limit)
             if metrapi_status.get("imported"):
                 db.expire_all()
         if sort_by == "price_asc":
