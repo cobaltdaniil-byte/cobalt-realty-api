@@ -74,7 +74,7 @@ def listing_payload(**overrides):
         "currency": "RUB",
         "country_code": "RU",
         "region": "Башкортостан",
-        "city": "Уфа",
+        "city": "Стерлитамак",
         "street": "Ленина",
         "house_number": "10",
         "unit_number": "17",
@@ -264,7 +264,7 @@ def test_listing_create_search_and_price_history(monkeypatch):
     seed_account("catalog-reader-1@example.test", "Покупатель", "secure-catalog-password")
     detail = client.get(f"/api/v1/listings/{listing_id}")
     assert detail.status_code == 200
-    assert detail.json()["property"]["city"] == "Уфа"
+    assert detail.json()["property"]["city"] == "Стерлитамак"
 
     owner_results = client.get("/api/v1/listings", params={"private_owner_only": "true"})
     assert owner_results.status_code == 200
