@@ -3,6 +3,7 @@ package httpapi
 import (
  "net/http"
  "net/http/httptest"
+ "strings"
  "testing"
 
  "github.com/gin-gonic/gin"
@@ -60,5 +61,29 @@ func TestCatalogueAndListingDetailRequireVerifiedAccountSession(t *testing.T) {
     t.Fatalf("expected unauthenticated request to return 401, got %d: %s", recorder.Code, recorder.Body.String())
    }
   })
+ }
+}
+
+
+func TestCORSAllowsCRMAuthenticationHeaders(t *testing.T) {
+ gin.SetMode(gin.TestMode)
+ router := New(nil, config.Config{AllowedOrigins: []string{"https://crm.example"}})
+ recorder := httptest.NewRecorder()
+ request := httptest.NewRequest(http.MethodOptions, "/api/v1/integrations/listings", nil)
+ request.Header.Set("Origin", "https://crm.example")
+ request.Header.Set("Access-Control-Request-Method", "GET")
+ request.Header.Set("Access-Control-Request-Headers", "authorization, x-api-key")
+ router.ServeHTTP(recorder, request)
+ if recorder.Code != http.StatusNoContent {
+  t.Fatalf("expected CORS preflight 204, got %d", recorder.Code)
+ }
+ allowed := recorder.Header().Get("Access-Control-Allow-Headers")
+ for _, header := range []string{"Authorization", "X-API-Key"} {
+  if !strings.Contains(strings.ToLower(allowed), strings.ToLower(header)) {
+   t.Fatalf("CORS does not allow %s: %q", header, allowed)
+  }
+ }
+ if recorder.Header().Get("Access-Control-Allow-Origin") != "https://crm.example" {
+  t.Fatalf("unexpected CORS origin: %q", recorder.Header().Get("Access-Control-Allow-Origin"))
  }
 }
