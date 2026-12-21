@@ -172,7 +172,6 @@
       '<p class="hero-search-label">Найдите объект. Настройте свою ленту.</p>' +
       '<form class="filter-box" id="searchForm">' +
       '<div class="filter-grid">' +
-      '<label class="filter-field">Зона сбора Metrapi<select name="city_code" id="cityCodeSelect"><option value="">Все зоны</option></select></label>' +
       '<label class="filter-field">Точный город / населённый пункт<input name="city" maxlength="120" placeholder="Например, Стерлитамак"></label>' +
       '<label class="filter-field">Регион<input name="region" maxlength="120" placeholder="Например, Республика Башкортостан"></label>' +
       '<label class="filter-field">Тип недвижимости<select name="property_type"><option value="">Любой тип</option><option value="apartment">Квартиры</option><option value="house">Дома</option><option value="land">Участки</option><option value="commercial">Коммерция</option></select></label>' +
@@ -222,17 +221,8 @@
     const count = document.getElementById("count");
     const loadMore = document.getElementById("loadMore");
     const searchMessage = document.getElementById("searchMessage");
-    const allowedKeys = ["city", "city_code", "region", "district", "metro", "microdistrict", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "floor_min", "floor_max", "floors_min", "floors_max", "build_year_min", "build_year_max", "land_area_min", "land_area_max", "published_days", "source", "seller_type", "with_photo", "land_status", "commercial_type", "rent_period", "private_owner_only", "sort_by"];
+    const allowedKeys = ["city", "region", "district", "metro", "microdistrict", "property_type", "deal_type", "min_price", "max_price", "min_area", "max_area", "rooms", "floor_min", "floor_max", "floors_min", "floors_max", "build_year_min", "build_year_max", "land_area_min", "land_area_max", "published_days", "source", "seller_type", "with_photo", "land_status", "commercial_type", "rent_period", "private_owner_only", "sort_by"];
     let activeFilters = {};
-    try {
-      const cityDirectory = await api("/api/v1/metrapi/cities");
-      const citySelect = document.getElementById("cityCodeSelect");
-      citySelect.innerHTML = '<option value="">Все зоны</option>' + (cityDirectory.items || []).map((city) =>
-        '<option value="' + esc(city.code) + '">' + esc(city.name) + ' · ' + esc(Number(city.count || 0).toLocaleString("ru-RU")) + '</option>'
-      ).join("");
-    } catch (error) {
-      // The catalog remains usable with a manually entered exact locality or region.
-    }
     let loaded = 0;
     let total = 0;
     const pageSize = 30;
@@ -276,10 +266,8 @@
     async function updateMetrapiFacets() {
       const sequence = ++facetRequestSequence;
       const params = new URLSearchParams();
-      const cityCode = form.elements.namedItem("city_code").value;
       const locality = form.elements.namedItem("city").value.trim();
       const dealType = form.elements.namedItem("deal_type").value;
-      if (cityCode) params.set("city_code", cityCode);
       if (locality) params.set("locality", locality);
       if (dealType) params.set("deal_type", dealType);
       const query = params.toString();
@@ -313,7 +301,7 @@
       }
     }
 
-    ["city_code", "city", "deal_type"].forEach((name) => {
+    ["city", "deal_type"].forEach((name) => {
       const control = form.elements.namedItem(name);
       if (control) control.addEventListener("change", updateMetrapiFacets);
     });
@@ -408,8 +396,8 @@
         showSearchMessage("Название должно содержать хотя бы два символа.", true);
         return;
       }
-      if (!activeFilters.city && !activeFilters.city_code && !activeFilters.region) {
-        showSearchMessage("Укажите населённый пункт, зону Metrapi или регион, чтобы сохранить ленту и включить автоматический мониторинг.", true);
+      if (!activeFilters.city && !activeFilters.region) {
+        showSearchMessage("Укажите населённый пункт или регион, чтобы сохранить ленту и включить автоматический мониторинг.", true);
         return;
       }
       try {
