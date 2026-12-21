@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import shutil
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from functools import lru_cache
@@ -12,10 +14,11 @@ from uuid import UUID
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.image_cache import cache_stats
 from app.integration_models import (
     IntegrationSettings, MetrapiFeedScope, MetrapiSearchCursor, RealtyWorkerState,
     TelegramLink, TelegramLinkToken,
@@ -83,6 +86,47 @@ def _safe_proxy_details(encrypted: str | None) -> dict:
     }
 
 
+def _storage_metrics(db: Session) -> dict:
+    """Live storage usage: PostgreSQL size, source URL count, file cache and VDS disk."""
+    dialect = db.get_bind().dialect.name
+    database_bytes = 0
+    source_table_bytes = 0
+    if dialect == "postgresql":
+        database_bytes = int(db.execute(text("SELECT pg_database_size(current_database())")).scalar() or 0)
+        source_table_bytes = int(db.execute(text("SELECT pg_total_relation_size('source_listings')")).scalar() or 0)
+    elif dialect == "sqlite":
+        database_path = db.execute(text("PRAGMA database_list")).first()
+        file_name = database_path[2] if database_path and len(database_path) > 2 else ""
+        if file_name and file_name != ":memory:" and Path(file_name).exists():
+            database_bytes = Path(file_name).stat().st_size
+
+    photo_length = func.jsonb_array_length(SourceListing.photo_refs) if dialect == "postgresql" else func.json_array_length(SourceListing.photo_refs)
+    photo_links = int(db.query(func.coalesce(func.sum(photo_length), 0)).scalar() or 0)
+    listings_with_photos = int(db.query(func.count(SourceListing.id)).filter(photo_length > 0).scalar() or 0)
+    try:
+        cache = cache_stats()
+    except OSError:
+        cache = {"files": 0, "bytes": 0, "max_bytes": 512 * 1024 * 1024, "ttl_seconds": 604800}
+    disk_path = "/var/lib/cobalt-realty"
+    try:
+        usage = shutil.disk_usage(disk_path if Path(disk_path).exists() else "/")
+        disk = {
+            "total_bytes": usage.total,
+            "used_bytes": usage.used,
+            "free_bytes": usage.free,
+            "used_percent": round((usage.used / usage.total) * 100, 1) if usage.total else 0,
+            "mount_path": disk_path if Path(disk_path).exists() else "/",
+        }
+    except OSError:
+        disk = {"total_bytes": 0, "used_bytes": 0, "free_bytes": 0, "used_percent": 0, "mount_path": "/"}
+    return {
+        "database": {"bytes": database_bytes, "source_listings_bytes": source_table_bytes, "engine": "PostgreSQL" if dialect == "postgresql" else dialect},
+        "photo_links": {"count": photo_links, "listings_with_photos": listings_with_photos, "stored_as": "URL only"},
+        "image_cache": cache,
+        "disk": disk,
+    }
+
+
 def _admin_html() -> str:
     return """<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -102,6 +146,7 @@ def _admin_html() -> str:
   <nav class="cr-nav">
     <a class="active" href="#overview"><span class="nav-icon">◈</span>Обзор</a>
     <a href="#catalog"><span class="nav-icon">▤</span>База объявлений</a>
+    <a href="#storage"><span class="nav-icon">▣</span>Хранилище</a>
     <a href="#users"><span class="nav-icon">♙</span>Пользователи</a>
     <a href="#integrations"><span class="nav-icon">⌘</span>Интеграции</a>
     <a href="#system"><span class="nav-icon">◉</span>Система</a>
@@ -114,7 +159,7 @@ def _admin_html() -> str:
   <header class="cr-topbar"><div><div class="cr-eyebrow">COBALT REALTY / CONTROL ROOM</div><div class="cr-top-title">Панель управления</div></div><div class="cr-top-actions"><span class="cr-pill hide-mobile" id="todayLabel">Европа / Берлин</span><span class="cr-pill hide-mobile"><span class="cr-server-dot"></span> LIVE</span><button class="cr-btn secondary" id="refreshBtn" type="button">↻ Обновить</button><button class="cr-btn secondary cr-mobile-logout logout-action" type="button">Выйти</button></div></header>
   <div class="cr-main"><div id="adminRoot"><section class="cr-loading">Загружаем данные системы…</section></div></div>
 </main></div>
-<script src="/static/admin.js?v=4"></script></body></html>"""
+<script src="/static/admin.js?v=5"></script></body></html>"""
 
 
 def register_integration_routes(app: FastAPI) -> None:
@@ -289,6 +334,7 @@ def register_integration_routes(app: FastAPI) -> None:
             "telegram_bot_configured": bool(settings.telegram_bot_token_enc),
             "telegram_bot_username": settings.telegram_bot_username,
             "telegram_proxy": _safe_proxy_details(settings.telegram_proxy_enc),
+            "storage": _storage_metrics(db),
             "worker": {
                 "feed_ready": feed_scopes > 0 and feed_scopes_ready == feed_scopes,
                 "feed_scopes": feed_scopes,
