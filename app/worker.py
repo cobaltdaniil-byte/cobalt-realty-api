@@ -39,6 +39,9 @@ logger = logging.getLogger("cobalt-realty-worker")
 # One shared read request every 30 seconds across history imports and live feeds.
 # This is intentionally much slower than Metrapi's hard minimum of two seconds.
 REQUEST_INTERVAL_SECONDS = 30.0
+# Local worker tick keeps Telegram outbox and link updates responsive; it does not
+# make a Metrapi request unless the 30-second global slot and feed schedule allow it.
+WORKER_TICK_INTERVAL_SECONDS = 5.0
 # A city's incremental feed is checked every ten minutes after its initial snapshot.
 METRAPI_FEED_POLL_INTERVAL_SECONDS = 600.0
 # Global pause after provider errors; 429 retry_after is also honored by the main loop.
@@ -556,7 +559,7 @@ def _poll_one_feed_scope(
     filters = dict(scope.filters or {})
     if not scope.cursor:
         # Metrapi's first feed call establishes the live point and intentionally returns
-        # an empty page. Older listings are loaded separately by saved-search snapshots.
+        # an empty page. The one-time city snapshot imports historical listings separately.
         try:
             response = _api_get(db, client, "/v1/feed", {**filters, "limit": FEED_PAGE_LIMIT})
         except MetrapiError as exc:
@@ -850,7 +853,7 @@ def main() -> None:
         except Exception:
             logger.exception("Worker tick failed")
         elapsed = time.monotonic() - started
-        time.sleep(max(0.5, REQUEST_INTERVAL_SECONDS - elapsed))
+        time.sleep(max(0.5, WORKER_TICK_INTERVAL_SECONDS - elapsed))
 
 
 if __name__ == "__main__":
