@@ -148,7 +148,7 @@ func(w *Worker)request(ctx context.Context,client *metrapi.Client,path string,pa
 func laterOf(values ...time.Time)time.Time{var result time.Time;for _,v:=range values{if v.After(result){result=v}};return result}
 func normalizeJSON(raw json.RawMessage)string{var v any;if json.Unmarshal(raw,&v)!=nil{return ""};b,_:=json.Marshal(v);return string(b)}
 func sameJSON(a,b json.RawMessage)bool{return normalizeJSON(a)==normalizeJSON(b)&&normalizeJSON(a)!=""}
-func sameDatabaseTime(a,b time.Time)bool{return a.UTC().UnixMilli()==b.UTC().UnixMilli()}
+func sameDatabaseTime(a,b time.Time)bool{delta:=a.UTC().Sub(b.UTC());if delta<0{delta=-delta};return delta<time.Millisecond}
 func enabledAt(search models.SavedSearch)time.Time{if search.NotificationsEnabledAt!=nil{return search.NotificationsEnabledAt.UTC()};return search.CreatedAt.UTC()}
 func searchStart(search models.SavedSearch)time.Time{return laterOf(search.CreatedAt.UTC(),enabledAt(search))}
 func eligibleSearchQuery(db *gorm.DB)*gorm.DB{

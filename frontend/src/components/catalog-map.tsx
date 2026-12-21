@@ -32,9 +32,10 @@ export default function CatalogMap(){
   let disposed=false;
   void import("leaflet").then(leaflet=>{
    if(disposed)return;
-   leafletRef.current=leaflet;
-   const map=leaflet.default.map("catalog-map",{center:[54.7,55.0],zoom:9,scrollWheelZoom:true});
-   leaflet.default.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+   const L=(leaflet as unknown as {default?:LeafletModule}).default??leaflet;
+   leafletRef.current=L;
+   const map=L.map("catalog-map",{center:[54.7,55.0],zoom:9,scrollWheelZoom:true});
+   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
    mapRef.current=map;
    setMapReady(true);
   }).catch(()=>setError("Не удалось загрузить карту."));
@@ -59,7 +60,7 @@ export default function CatalogMap(){
    const result=await api<ListingPage>("/v1/listings?"+p.toString());
    const rows=result.items as GeoListing[];
    setItems(rows);
-   const map=mapRef.current;const L=leafletRef.current?.default;if(!map||!L)return;
+   const map=mapRef.current;const L=leafletRef.current;if(!map||!L)return;
    markers.current.forEach(m=>m.remove());markers.current.clear();
    const bounds:import("leaflet").LatLngExpression[]=[];
    rows.forEach(item=>{
