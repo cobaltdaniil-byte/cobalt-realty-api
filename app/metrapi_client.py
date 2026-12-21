@@ -398,6 +398,7 @@ def _metrapi_seller_type(item: dict[str, Any]) -> tuple[str, str | None]:
 def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
     """Map one Metrapi source publication to Cobalt's normalized ingestion schema."""
     from app.schemas import ListingCreateRequest
+    from app.catalog_config import canonical_catalog_city
 
     source = str(item.get("source") or "").strip().lower()
     source_id = str(item.get("source_id") or "").strip()
@@ -437,7 +438,7 @@ def item_to_listing_payload(item: dict[str, Any]) -> dict[str, Any] | None:
         "price": price_value,
         "currency": "RUB",
         "region": item.get("region"),
-        "city": item.get("locality") or item.get("city_name") or None,
+        "city": canonical_catalog_city(item.get("locality") or item.get("city_name")) or (item.get("locality") or item.get("city_name") or None),
         "district": item.get("district"),
         "address_raw": location,
         "latitude": item.get("lat"),
