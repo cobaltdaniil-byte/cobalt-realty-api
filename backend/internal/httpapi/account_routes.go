@@ -11,6 +11,7 @@ import (
  "time"
 
  "github.com/gin-gonic/gin"
+ "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/catalog"
  "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models"
  "gorm.io/gorm"
 )
@@ -40,7 +41,7 @@ func(s *Server)toggleSavedSearchNotifications(c *gin.Context){
  if err:=s.db.Where("id = ? AND user_id = ?",id,u.ID).First(&search).Error;err!=nil{c.JSON(404,gin.H{"error":"Сохранённый поиск не найден."});return}
  if body.Enabled{
   var filters map[string]any;_=json.Unmarshal(search.Filters,&filters)
-  if !hasSearchGeography(filters){c.JSON(400,gin.H{"error":"Для Telegram-мониторинга требуется город или регион. Поиск по всей России отключён."});return}
+  if !hasSearchGeography(filters)||catalog.IsNationwideFilters(filters){c.JSON(400,gin.H{"error":"Для Telegram-мониторинга укажите конкретный город или регион. Поиск по всей России не поддерживается."});return}
   if !apiHasActiveSubscription(s.db,u.ID){c.JSON(403,gin.H{"error":"Для уведомлений требуется активная подписка."});return}
   var link models.TelegramLink
   if s.db.Where("user_id = ? AND enabled = ? AND notifications_enabled = ?",u.ID,true,true).First(&link).Error!=nil{c.JSON(403,gin.H{"error":"Сначала подключите Telegram и включите уведомления."});return}

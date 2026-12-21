@@ -51,7 +51,7 @@ func(w *Worker)deliveryStillValid(row models.TelegramDelivery)(models.SavedSearc
  if w.DB.First(&queued,row.ID).Error!=nil||queued.Status!="pending"||queued.LeaseOwner!=w.OwnerID{return models.SavedSearch{},models.TelegramLink{},false}
  var search models.SavedSearch
  if w.DB.First(&search,row.SavedSearchID).Error!=nil||search.UserID!=row.UserID{return search,models.TelegramLink{},false}
- if !search.NotificationsEnabled||search.NotificationsEnabledAt==nil||search.NotificationsEnabledAt.UTC().Unix()!=row.NotificationsEnabledAt.UTC().Unix()||!sameJSON(search.Filters,row.FiltersSnapshot){return search,models.TelegramLink{},false}
+ if !search.NotificationsEnabled||search.NotificationsEnabledAt==nil||!sameDatabaseTime(*search.NotificationsEnabledAt,row.NotificationsEnabledAt)||!sameJSON(search.Filters,row.FiltersSnapshot){return search,models.TelegramLink{},false}
  if !searchEligible(w.DB,search){return search,models.TelegramLink{},false}
  var link models.TelegramLink
  if w.DB.Where("user_id = ? AND enabled = ? AND notifications_enabled = ?",row.UserID,true,true).First(&link).Error!=nil{return search,link,false}
@@ -95,7 +95,7 @@ func(w *Worker)DispatchTelegram(ctx context.Context,limit int)error{
   text:=formatTelegramCard(row,card)
   siteURL:="";if w.PublicBaseURL!=""&&card.PropertyID>0{siteURL=fmt.Sprintf("%s/listing/?id=%d",w.PublicBaseURL,card.PropertyID)}
   if err:=bot.SendMessage(ctx,link.ChatID,text,card.OriginalURL,siteURL);err!=nil{
-   row.Attempts++;if row.Attempts>=20{row.Status="failed";row.LeaseOwner="";row.LeaseUntil=nil;row.LastError=truncate(err.Error(),500);_=w.DB.Save(&row).Error;continue}
+   row.Attempts++
    w.releaseDelivery(&row,telegramDelay(err),err);_=w.setTelegramUserNextAllowed(row.UserID,time.Now().UTC().Add(TelegramUserDelay));continue
   }
   sent:=time.Now().UTC();row.Status="sent";row.SentAt=&sent;row.LastError="";row.LeaseOwner="";row.LeaseUntil=nil

@@ -140,7 +140,7 @@ func(w *Worker)request(ctx context.Context,client *metrapi.Client,path string,pa
   state,_:=w.workerState()
   if providerErr.RetryAfter>0{until:=time.Now().UTC().Add(providerErr.RetryAfter);state.CooldownUntil=&until}
   state.LastError=truncate(providerErr.Error(),500)
-  if providerErr.StatusCode==410{state.CooldownUntil=nil;state.LastError="";_ = w.DB.Model(&models.SavedSearchFeedState{}).Updates(map[string]any{"cursor":"","next_poll_at":time.Now().UTC().Add(FeedRetryDelay),"last_error":"cursor expired; reinitializing from since"}).Error}
+  
   _=w.DB.Save(&state).Error
  }
  return nil,err
@@ -148,7 +148,7 @@ func(w *Worker)request(ctx context.Context,client *metrapi.Client,path string,pa
 func laterOf(values ...time.Time)time.Time{var result time.Time;for _,v:=range values{if v.After(result){result=v}};return result}
 func normalizeJSON(raw json.RawMessage)string{var v any;if json.Unmarshal(raw,&v)!=nil{return ""};b,_:=json.Marshal(v);return string(b)}
 func sameJSON(a,b json.RawMessage)bool{return normalizeJSON(a)==normalizeJSON(b)&&normalizeJSON(a)!=""}
-func sameDatabaseTime(a,b time.Time)bool{return a.UTC().Unix()==b.UTC().Unix()}
+func sameDatabaseTime(a,b time.Time)bool{return a.UTC().UnixMilli()==b.UTC().UnixMilli()}
 func enabledAt(search models.SavedSearch)time.Time{if search.NotificationsEnabledAt!=nil{return search.NotificationsEnabledAt.UTC()};return search.CreatedAt.UTC()}
 func searchStart(search models.SavedSearch)time.Time{return laterOf(search.CreatedAt.UTC(),enabledAt(search))}
 func eligibleSearchQuery(db *gorm.DB)*gorm.DB{
@@ -175,9 +175,9 @@ func(w *Worker)syncFeedStates()error{
  if err:=eligibleSearchQuery(w.DB).Find(&searches).Error;err!=nil{return err}
  for _,search:=range searches{
   filters:=metrapi.CleanFilters(decodeMap(search.Filters))
-  if !hasGeography(filters){continue}
-  city:=metrapi.String(filters["city"]);if city==""{city=metrapi.String(filters["locality"])};if city!=""&&catalog.CanonicalCity(city)==""{continue}
-  if _,has:=filters["city"];!has{if _,ok:=filters["locality"];!ok{continue}}
+  if !hasGeography(filters)||catalog.IsNationwideFilters(filters){continue}
+  city:=metrapi.String(filters["city"]);if city==""{city=metrapi.String(filters["locality"])}
+  if city!=""&&catalog.CanonicalCity(city)==""{continue}
   raw,err:=json.Marshal(filters);if err!=nil{return err}
   start:=searchStart(search)
   var state models.SavedSearchFeedState
@@ -186,7 +186,7 @@ func(w *Worker)syncFeedStates()error{
    state=models.SavedSearchFeedState{SavedSearchID:search.ID,FilterSnapshot:raw,SinceAt:start,NextPollAt:time.Now().UTC()}
    if err:=w.DB.Create(&state).Error;err!=nil{return err}
   }else if qerr!=nil{return qerr
-  }else if !sameJSON(state.FilterSnapshot,raw)||!state.SinceAt.Equal(start){
+  }else if !sameJSON(state.FilterSnapshot,raw)||!sameDatabaseTime(state.SinceAt,start){
    state.FilterSnapshot=raw;state.SinceAt=start;state.Cursor="";state.NextPollAt=time.Now().UTC();state.LastError="";state.LeaseOwner="";state.LeaseUntil=nil
    if err:=w.DB.Save(&state).Error;err!=nil{return err}
   }
@@ -218,14 +218,20 @@ func(w *Worker)claimFeedState()(models.SavedSearchFeedState,error){
 func(w *Worker)releaseFeedError(state models.SavedSearchFeedState,err error){
  now:=time.Now().UTC();delay:=FeedRetryDelay
  var apiErr *metrapi.Error
- if errors.As(err,&apiErr){if apiErr.RetryAfter>delay{delay=apiErr.RetryAfter};if apiErr.StatusCode==410{state.Cursor=""}}
- state.LastError=truncate(err.Error(),500);state.NextPollAt=now.Add(delay);state.LeaseOwner="";state.LeaseUntil=nil;_=w.DB.Save(&state).Error
+ cursorExpired:=false
+ if errors.As(err,&apiErr){if apiErr.RetryAfter>delay{delay=apiErr.RetryAfter};if apiErr.StatusCode==410{state.Cursor="";cursorExpired=true}}
+ state.LastError=truncate(err.Error(),500)
+ if cursorExpired{state.LastError="Metrapi cursor expired (410); only this saved search will restart from its since date"}if strings.Contains(err.Error(),"cursor expired"){state.LastError="Metrapi cursor expired (410); only this saved search will restart from its since date"};state.NextPollAt=now.Add(delay);state.LeaseOwner="";state.LeaseUntil=nil;_=w.DB.Save(&state).Error
 }
 func(w *Worker)PollNextFeed(ctx context.Context)error{
  if err:=w.syncFeedStates();err!=nil{return err}
  state,err:=w.claimFeedState();if err!=nil{return err}
  var search models.SavedSearch
  if err:=w.DB.First(&search,state.SavedSearchID).Error;err!=nil{state.LeaseOwner="";state.LeaseUntil=nil;state.NextPollAt=time.Now().UTC().Add(FeedRetryDelay);_=w.DB.Save(&state).Error;return nil}
+ savedFilters:=metrapi.CleanFilters(decodeMap(search.Filters))
+ if !hasGeography(savedFilters)||catalog.IsNationwideFilters(savedFilters){
+  state.LeaseOwner="";state.LeaseUntil=nil;state.NextPollAt=time.Now().UTC().Add(24*time.Hour);state.LastError="Telegram monitoring requires a specific city or region; nationwide searches are disabled";_=w.DB.Save(&state).Error;return nil
+ }
  if !searchEligible(w.DB,search)||!sameJSON(state.FilterSnapshot,cleanFilterJSON(search.Filters)){state.LeaseOwner="";state.LeaseUntil=nil;state.NextPollAt=time.Now().UTC().Add(FeedRetryDelay);state.LastError="search settings or eligibility changed";_=w.DB.Save(&state).Error;return nil}
  _,client,err:=w.metrapiClient();if err!=nil{w.releaseFeedError(state,err);return err}
  filters:=metrapi.TranslateFilters(decodeMap(search.Filters))
@@ -236,9 +242,7 @@ func(w *Worker)PollNextFeed(ctx context.Context)error{
  items:=metrapi.Items(response);latestEvent:=state.LastEventAt;processed:=0
  for _,item:=range items{
   if metrapi.String(item["event"])!="new"||!catalog.SupportedItem(item)||!catalog.MatchSavedSearch(search.Filters,item){continue}
-  published:=catalog.PublishedAt(item)
-  if published!=nil&&published.Before(state.SinceAt){continue}
-  
+  city:=catalog.CanonicalCity(metrapi.String(item["locality"]));if city==""{city=catalog.CanonicalCity(metrapi.String(item["city_name"]))};if city==""{continue}
   _,err:=w.persistItem(item);if err!=nil{w.releaseFeedError(state,err);return err}
   if err:=w.enqueueDelivery(search,item,"new");err!=nil{w.releaseFeedError(state,err);return err}
   processed++
@@ -248,7 +252,7 @@ func(w *Worker)PollNextFeed(ctx context.Context)error{
  var fresh models.SavedSearch
  now:=time.Now().UTC()
  if w.DB.First(&fresh,search.ID).Error!=nil||!fresh.NotificationsEnabled||fresh.NotificationsEnabledAt==nil||
-   fresh.NotificationsEnabledAt.UTC().Unix()!=search.NotificationsEnabledAt.UTC().Unix()||!sameJSON(fresh.Filters,search.Filters){
+   !sameDatabaseTime(*fresh.NotificationsEnabledAt,*search.NotificationsEnabledAt)||!sameJSON(fresh.Filters,search.Filters){
   state.Cursor="";state.FilterSnapshot=cleanFilterJSON(fresh.Filters);state.SinceAt=searchStart(fresh);state.NextPollAt=now
   state.LastError="search settings changed while the feed page was being processed";state.LeaseOwner="";state.LeaseUntil=nil
   _=w.DB.Save(&state).Error;return nil

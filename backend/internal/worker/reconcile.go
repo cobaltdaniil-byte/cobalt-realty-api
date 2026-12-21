@@ -34,6 +34,13 @@ func(w *Worker)ReconcileSearch(ctx context.Context,client *metrapi.Client,search
  started:=time.Now().UTC()
  state:=models.SavedSearchFeedState{SavedSearchID:search.ID}
  _=w.DB.First(&state,search.ID).Error
+ sourceFilters:=metrapi.CleanFilters(decodeMap(search.Filters))
+ if !hasGeography(sourceFilters)||catalog.IsNationwideFilters(sourceFilters){
+  completed:=time.Now().UTC()
+  state.LastReconcileAt=&completed;state.LastReconcileError="Telegram recovery requires a specific city or region; nationwide searches are disabled"
+  _=w.DB.Save(&state).Error
+  return 0,errors.New("nationwide or geography-free saved search is not eligible for recovery")
+ }
  filters:=metrapi.TranslateFilters(decodeMap(search.Filters))
  now:=time.Now().UTC()
  lowerBound:=laterOf(now.Add(-24*time.Hour),search.CreatedAt.UTC(),enabledAt(search))
@@ -52,6 +59,7 @@ func(w *Worker)ReconcileSearch(ctx context.Context,client *metrapi.Client,search
   items:=metrapi.Items(response)
   for _,item:=range items{
    if !catalog.SupportedItem(item)||!catalog.MatchSavedSearch(current.Filters,item){continue}
+   city:=catalog.CanonicalCity(metrapi.String(item["locality"]));if city==""{city=catalog.CanonicalCity(metrapi.String(item["city_name"]))};if city==""{continue}
    published:=catalog.PublishedAt(item)
    if published==nil||published.Before(lowerBound)||published.After(now){continue}
    matched++

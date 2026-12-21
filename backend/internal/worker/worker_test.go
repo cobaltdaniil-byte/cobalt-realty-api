@@ -26,3 +26,11 @@ func TestFilterSnapshotDetectsChangedFilters(t *testing.T){
  b:=json.RawMessage(`{"city":"Салават","rooms":1}`)
  if sameJSON(a,b){t.Fatal("filter changes must invalidate queued notification")}
 }
+
+func TestDatabaseTimeComparesMySQLMillisecondPrecision(t *testing.T) {
+ base:=time.Date(2026,12,21,10,0,0,123000000,time.UTC)
+ same:=base.Add(400*time.Microsecond)
+ different:=base.Add(2*time.Millisecond)
+ if !sameDatabaseTime(base,same) {t.Fatal("sub-millisecond MySQL representation should compare equal")}
+ if sameDatabaseTime(base,different) {t.Fatal("millisecond timestamp change must be detected")}
+}

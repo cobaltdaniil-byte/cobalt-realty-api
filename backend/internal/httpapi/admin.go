@@ -2,6 +2,7 @@ package httpapi
 
 import (
  "context"
+ "errors"
  "encoding/json"
   "net/http"
  "net/url"
@@ -74,7 +75,16 @@ func(s *Server)adminDiagnosticsMetrapi(c *gin.Context){
  if err:=s.reserveDiagnosticMetrapiSlot(ctx);err!=nil{c.JSON(429,gin.H{"ok":false,"error":"Запрос ожидает общего интервала Metrapi."});return}
  client:=metrapi.New(key,"")
  response,err:=client.Get(ctx,"/v1/feed",urlValues5())
- if err!=nil{c.JSON(502,gin.H{"ok":false,"error":err.Error()});return}
+ if err!=nil{
+  var providerErr *metrapi.Error
+  if errors.As(err,&providerErr){
+   state,_:=s.workerStateForDiagnostics()
+   if providerErr.RetryAfter>0{until:=time.Now().UTC().Add(providerErr.RetryAfter);state.CooldownUntil=&until}
+   state.LastError=providerErr.Error()
+   _=s.db.Save(&state).Error
+  }
+  c.JSON(502,gin.H{"ok":false,"error":err.Error()});return
+ }
  items:=metrapi.Items(response);var last string
  for _,item:=range items{for _,field:=range []string{"event_at","published_at","created_at"}{if value:=metrapi.String(item[field]);value!=""{if last==""||value>last{last=value};break}}}
  c.JSON(200,gin.H{"ok":true,"event_count":len(items),"last_event_at":last,"has_next_cursor":metrapi.Cursor(response)!=""})
@@ -113,3 +123,9 @@ func(s *Server)adminSetSubscription(c *gin.Context){
  c.JSON(200,gin.H{"user_id":userID,"status":row.Status,"expires_at":row.ExpiresAt})
 }
 func decodeRawJSON(raw json.RawMessage)any{var v any;if json.Unmarshal(raw,&v)!=nil{return nil};return v}
+
+func(s *Server)workerStateForDiagnostics()(models.RealtyWorkerState,error){
+ var state models.RealtyWorkerState
+ err:=s.db.FirstOrCreate(&state,models.RealtyWorkerState{ID:1}).Error
+ return state,err
+}

@@ -160,3 +160,50 @@ func TestReconciliationUsesPublicationDateAndQueuesOnlyMatchingDay(t *testing.T)
  if err:=db.First(&updated,search.ID).Error;err!=nil{t.Fatal(err)}
  if updated.LastReconcileAt==nil||updated.LastReconcileCount!=1{t.Fatalf("reconciliation diagnostics not persisted: %+v",updated)}
 }
+
+func TestLiveFeedQueuesNewEventEvenWhenOriginalPublicationIsOld(t *testing.T) {
+ db:=testDB(t);_,search:=addActiveUser(t,db)
+ setIntegrationSecret(t,db,"metrapi_api_key","test-metrapi-key")
+ state:=models.SavedSearchFeedState{SavedSearchID:search.ID,FilterSnapshot:search.Filters,SinceAt:searchStart(search),NextPollAt:time.Now().UTC().Add(-time.Second)}
+ if err:=db.Create(&state).Error;err!=nil{t.Fatal(err)}
+ published:=time.Now().UTC().Add(-60*24*time.Hour)
+ eventAt:=time.Now().UTC()
+ var gotSince string
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.URL.Path!="/v1/feed" {t.Errorf("unexpected path %s",r.URL.Path)}
+  gotSince=r.URL.Query().Get("since")
+  if r.URL.Query().Get("limit")!="5" {t.Errorf("feed limit must be 5")}
+  if r.URL.Query().Get("cursor")!="" {t.Errorf("first request must use since, not cursor")}
+  item:=map[string]any{
+   "event":"new","event_at":eventAt.Format(time.RFC3339Nano),"source":"avito","source_id":"detected-today",
+   "group_id":"detected-today-group","realty_type":"flat","deal_type":"sale","price":5300000,
+   "locality":"Салават","address":"улица Ленина, 10","rooms":1,"area_total":38.0,"build_year":2008,
+   "seller_type":"private","published_at":published.Format(time.RFC3339Nano),"photos":[]string{},
+   "url":"https://example.invalid/listing/1",
+  }
+  w.Header().Set("Content-Type","application/json")
+  _=json.NewEncoder(w).Encode(map[string]any{"items":[]any{item},"next_cursor":"feed-cursor-2"})
+ }))
+ defer server.Close()
+ service:=New(db,server.URL,"https://example.invalid")
+ if err:=service.PollNextFeed(context.Background());err!=nil{t.Fatal(err)}
+ var updated models.SavedSearchFeedState
+ if err:=db.First(&updated,search.ID).Error;err!=nil{t.Fatal(err)}
+ if updated.Cursor!="feed-cursor-2" {t.Fatalf("cursor not committed after successful item processing: %q",updated.Cursor)}
+ if gotSince=="" {t.Fatal("first feed request must include the saved search since date")}
+ var queued models.TelegramDelivery
+ if err:=db.Where("user_id = ? AND dedup_key = ? ",search.UserID,"group:detected-today-group").First(&queued).Error;err!=nil{t.Fatalf("recent feed event was not enqueued although published_at is old: %v",err)}
+}
+func TestExpiredFeedCursorResetsOnlyTheClaimedSearch(t *testing.T) {
+ db:=testDB(t);service:=New(db,"","")
+ first:=models.SavedSearchFeedState{SavedSearchID:101,Cursor:"cursor-101",NextPollAt:time.Now().UTC()}
+ second:=models.SavedSearchFeedState{SavedSearchID:202,Cursor:"cursor-202",NextPollAt:time.Now().UTC()}
+ if err:=db.Create(&first).Error;err!=nil{t.Fatal(err)}
+ if err:=db.Create(&second).Error;err!=nil{t.Fatal(err)}
+ service.releaseFeedError(first,&metrapi.Error{StatusCode:410,Message:"Metrapi cursor expired"})
+ var gotFirst,gotSecond models.SavedSearchFeedState
+ if err:=db.First(&gotFirst,101).Error;err!=nil{t.Fatal(err)}
+ if err:=db.First(&gotSecond,202).Error;err!=nil{t.Fatal(err)}
+ if gotFirst.Cursor!="" {t.Fatalf("expired cursor was not reset: %s",gotFirst.Cursor)}
+ if gotSecond.Cursor!="cursor-202" {t.Fatalf("unrelated search cursor changed: %s",gotSecond.Cursor)}
+}
