@@ -54,6 +54,18 @@
     return "/media/listings/" + encodeURIComponent(item.id) + "/" + index;
   }
 
+  function addressLabel(property) {
+    const p = property || {};
+    const city = String(p.city || p.region || "").trim();
+    const directAddress = [p.street, p.house_number].filter(Boolean).join(", ").trim();
+    const normalize = (value) => String(value || "").toLocaleLowerCase("ru-RU")
+      .replace(/ё/g, "е").replace(/^\s*(?:г\.?\s*|город\s+)/, "").replace(/\s+/g, " ").trim();
+    let rawParts = String(p.address_raw || "").split(",").map((part) => part.trim()).filter(Boolean);
+    if (city && rawParts.length && normalize(rawParts[0]) === normalize(city)) rawParts = rawParts.slice(1);
+    const streetLine = directAddress || rawParts.join(", ") || String(p.district || "").trim();
+    return [city, streetLine].filter(Boolean).join(", ") || "Адрес не указан";
+  }
+
   function card(item) {
     const p = item.property || {};
     const govSuitable = isGovSuitable(item);
@@ -65,14 +77,15 @@
       agent: "Агент",
       agency: "Агентство",
       developer: "Застройщик",
-      unknown: "Продавец не уточнён"
+      unknown: "Тип не определён"
     };
-    const sellerLabel = seller ? (sellerLabels[sellerType] || "Продавец не уточнён") : "";
+    const sellerLabel = seller ? (sellerLabels[sellerType] || "Тип не определён") : "";
+    const sellerName = seller ? (seller.legal_entity_name || seller.display_name || "") : "";
     const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
     const photoCount = (item.photos || []).filter((photo) => safeUrl(photo)).length;
     const sourceCount = Number(item.sources_count || 0);
     const transaction = item.deal_type === "rent" ? "Аренда" : "Продажа";
-    const address = [p.city || p.region, p.district].filter(Boolean).join(", ") || "Местоположение уточняется";
+    const address = addressLabel(p);
     const specs = [
       p.rooms ? p.rooms + "-комн." : "",
       p.area_total_m2 ? p.area_total_m2 + " м²" : "",
@@ -100,7 +113,8 @@
         '<div class="listing-card-title">' + esc(titleOf(item)) + '</div>' +
         (specs.length ? '<div class="listing-card-specs">' + specs.map((part) => '<span>' + esc(part) + '</span>').join('<i>·</i>') + '</div>' : "") +
         '<div class="listing-card-address">' + esc(address) + '</div>' +
-        '<div class="listing-card-footer"><span>' + (sellerLabel ? esc(sellerLabel) : 'Объявление с ' + esc(sourceLabel)) + '</span><span class="listing-card-open">Подробнее <b>›</b></span></div>' +
+        (seller ? '<div class="listing-card-seller"><b>' + esc(sellerName || "Имя не указано в данных источника") + '</b><span>' + esc(sellerLabel) + '</span></div>' : '<div class="listing-card-seller"><span>Данные продавца не переданы источником</span></div>') +
+        '<div class="listing-card-footer"><span>' + esc(sourceLabel) + '</span><span class="listing-card-open">Подробнее <b>›</b></span></div>' +
       '</div></a>';
   }
   function locationMap(property) {
@@ -557,10 +571,10 @@
       const seller = item.seller || null;
       const sellerTypeNames = {
         private_owner: "Частник",
-        agent: "Риелтор",
-        agency: "Риелтор",
+        agent: "Агент",
+        agency: "Агентство",
         developer: "Застройщик",
-        unknown: "Не определён"
+        unknown: "Тип не определён"
       };
       const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
       const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
@@ -568,7 +582,7 @@
       const sellerStatus = sellerLabel;
       const sellerName = seller && (seller.legal_entity_name || seller.display_name)
         ? (seller.legal_entity_name || seller.display_name)
-        : "Имя не указано в источнике";
+        : "Имя не указано в данных источника";
       const facts = [
         ["Город", p.city], ["Район", p.district],
         ["Тип", typeNames[p.property_type]], ["Площадь", p.area_total_m2 ? p.area_total_m2 + " м²" : ""],
@@ -712,7 +726,7 @@
         '<div class="fact"><small>' + esc(fact[0]) + '</small><b>' + esc(fact[1]) + '</b></div>'
       ).join("") + '</div>';
       const locationHtml = locationMap(p);
-      const detailAddress = [p.city || p.region, p.district, [p.street, p.house_number].filter(Boolean).join(", ")].filter(Boolean).join(", ");
+      const detailAddress = addressLabel(p);
       const detailTransaction = item.deal_type === "rent" ? "Аренда" : "Продажа";
       const detailPublished = item.source_published_at
         ? " · опубликовано " + new Date(item.source_published_at).toLocaleDateString("ru-RU")
