@@ -468,6 +468,10 @@ def _queue_catalog_backfill(db: Session, city: str | None, region: str | None) -
     """Queue an all-types historical import for the selected city/region; never calls Metrapi here."""
     locality = (city or "").strip()
     region_name = (region or "").strip()
+    if locality and _location_key(locality) == "уфа":
+        # Ufa is intentionally disabled as a catalogue-import direction.
+        # Existing records remain stored and are not deleted.
+        return None
     if locality:
         filters = {"locality": locality, "realty_type": ["flat", "house", "land", "commercial"]}
         label = locality
@@ -1688,6 +1692,9 @@ def register_web_routes(app: FastAPI) -> None:
                 "region": canonical_regions[region_key],
                 "count": int(group["count"]),
             })
+        # Ufa is disabled for this catalogue. Do not remove its existing rows
+        # from PostgreSQL; simply stop offering it as a new search/import scope.
+        cities = [item for item in cities if _location_key(item["value"]) != "уфа"]
         cities.sort(key=lambda item: (item["region"].casefold(), item["value"].casefold()))
         return {"regions": regions, "cities": cities}
 
