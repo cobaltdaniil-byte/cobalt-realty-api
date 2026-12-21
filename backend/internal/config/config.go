@@ -8,6 +8,7 @@ import (
 
 type Config struct {
  Addr, MySQLDSN, SessionDomain string
+ AdminBootstrapToken string
  AllowedOrigins []string
  SessionSecure bool
  MetrapiBaseURL, PublicBaseURL string
@@ -16,6 +17,7 @@ func Load()(Config,error){
  c:=Config{
   Addr:env("API_ADDR",":8080"),
   MySQLDSN:os.Getenv("MYSQL_DSN"),
+  AdminBootstrapToken:strings.TrimSpace(os.Getenv("ADMIN_BOOTSTRAP_TOKEN")),
   SessionDomain:strings.TrimSpace(os.Getenv("SESSION_DOMAIN")),
   AllowedOrigins:split(os.Getenv("ALLOWED_ORIGINS")),
   SessionSecure:strings.EqualFold(env("SESSION_SECURE","true"),"true"),

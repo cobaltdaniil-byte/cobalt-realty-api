@@ -1,5 +1,22 @@
 # Cobalt Realty
 
+## Go / MySQL static application migration
+
+The isolated migration branch `migration/next-go-mysql-static-2026-12-21` contains the new target stack: a Next.js / React / TypeScript frontend built with static export, a Go / Gin / GORM API, MySQL 8.4 storage, and independent feed, Telegram-delivery and reconciliation workers. It is not the active production deployment until a separately approved cutover and data migration are completed.
+
+### Initial administrator setup
+
+1. Generate a one-time bootstrap secret on the server: `openssl rand -hex 32`.
+2. Set it as `ADMIN_BOOTSTRAP_TOKEN` in the server's environment (Compose reads it from `.env`). Never put this value in the frontend or commit it to Git.
+3. Open `/admin/setup/` and enter the bootstrap secret to create the first administrator. Possession of this server-only secret verifies the bootstrap administrator account, so it can sign in immediately.
+4. Sign in at `/admin/login/`, configure encrypted SMTP settings in the administrator integration page, and use **Проверить почту** to confirm delivery.
+5. Remove `ADMIN_BOOTSTRAP_TOKEN` from the server environment and restart the API service. MySQL also records completion under a locked one-time bootstrap row, so subsequent requests cannot create another first administrator. Later administrators and normal users must confirm their email before signing in.
+6. Additional administrators can be created or have their roles changed from the protected Administrators section.
+
+Administrator accounts require email verification. If SMTP is not configured at first setup, the account is still created but cannot log in until the email is sent and confirmed after SMTP is configured.
+
+The initial-admin endpoint is disabled when `ADMIN_BOOTSTRAP_TOKEN` is absent and refuses to run after bootstrap completion. The existing production site remains unchanged by work on this branch.
+
 Cobalt Realty is a real-estate data product: a public property catalog, customer account area and a read API for connecting external websites and applications.
 
 ## Product surface

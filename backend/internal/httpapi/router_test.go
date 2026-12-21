@@ -38,3 +38,10 @@ func TestPublicListingCoordinatesAreApproximateAndCRMCoordinatesRemainExact(t *t
   t.Fatalf("CRM coordinates should remain exact: %v, %v",crmDTO.Latitude,crmDTO.Longitude)
  }
 }
+
+func TestBootstrapTokenMatching(t *testing.T){
+ if !bootstrapTokenMatches("one-time-secret","one-time-secret"){t.Fatal("valid token was rejected")}
+ if bootstrapTokenMatches("one-time-secret","wrong-secret"){t.Fatal("wrong token was accepted")}
+ if bootstrapTokenMatches("",""){t.Fatal("empty bootstrap token must never authorize setup")}
+ if bootstrapTokenMatches("one-time-secret",""){t.Fatal("empty supplied token must be rejected")}
+}

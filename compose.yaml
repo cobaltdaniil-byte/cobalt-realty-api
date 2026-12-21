@@ -1,3 +1,13 @@
+x-backend-env: &backend-env
+  API_ADDR: ":8080"
+  MYSQL_DSN: "cobalt:${MYSQL_PASSWORD}@tcp(mysql:3306)/cobalt_realty?charset=utf8mb4&parseTime=True&loc=UTC"
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}
+  SESSION_SECURE: "true"
+  SESSION_DOMAIN: ${SESSION_DOMAIN:-}
+  INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:?Set INTEGRATION_ENCRYPTION_KEY in .env}
+  METRAPI_BASE_URL: https://api.metrapi.ru
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://avito.cobaltinc.ru}
+
 services:
   mysql:
     image: mysql:8.4
@@ -15,21 +25,17 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
+
   api:
     build: ./backend
-    environment: &backend-env
-      API_ADDR: ":8080"
-      MYSQL_DSN: "cobalt:${MYSQL_PASSWORD}@tcp(mysql:3306)/cobalt_realty?charset=utf8mb4&parseTime=True&loc=UTC"
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}
-      SESSION_SECURE: "true"
-      SESSION_DOMAIN: ${SESSION_DOMAIN:-}
-      INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:?Set INTEGRATION_ENCRYPTION_KEY in .env}
-      METRAPI_BASE_URL: https://api.metrapi.ru
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://avito.cobaltinc.ru}
+    environment:
+      <<: *backend-env
+      ADMIN_BOOTSTRAP_TOKEN: ${ADMIN_BOOTSTRAP_TOKEN:-}
     depends_on:
       mysql:
         condition: service_healthy
     restart: unless-stopped
+
   feed-worker:
     build: ./backend
     entrypoint: ["/cobalt-realty-worker"]
@@ -42,6 +48,7 @@ services:
       api:
         condition: service_started
     restart: unless-stopped
+
   telegram-worker:
     build: ./backend
     entrypoint: ["/cobalt-realty-worker"]
@@ -54,6 +61,7 @@ services:
       api:
         condition: service_started
     restart: unless-stopped
+
   reconcile-worker:
     build: ./backend
     entrypoint: ["/cobalt-realty-worker"]
@@ -66,6 +74,7 @@ services:
       api:
         condition: service_started
     restart: unless-stopped
+
   web:
     build:
       context: ./frontend
@@ -76,5 +85,6 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+
 volumes:
   cobalt_mysql:
