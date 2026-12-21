@@ -12,7 +12,7 @@ from app.database import Base, get_db
 from app.main import app
 from app import web as web_module
 from app import models  # noqa: F401 - register all tables
-from app.integration_models import MetrapiCatalogSeed, MetrapiFeedScope
+from app.integration_models import MetrapiCatalogSeed, MetrapiFeedScope, RealtyWorkerState
 from app.schemas import (
     ListingValidateRequest,
     SellerActivity,
@@ -1337,6 +1337,71 @@ def test_all_cities_catalogue_search_queues_every_known_region(monkeypatch):
             feed = db.get(MetrapiFeedScope, seed.scope_hash)
             assert feed is not None
             assert feed.filters == seed.filters
+
+
+def test_catalogue_status_surfaces_global_metrapi_pause():
+    seed_account("catalog-rate-limit-reader@example.test", "Покупатель", "secure-rate-limit-password")
+    with TestingSessionLocal() as db:
+        db.add(RealtyWorkerState(
+            id=1,
+            next_channel="feed",
+            last_error="Metrapi ограничил частоту запросов.",
+        ))
+        db.commit()
+
+    response = client.get("/web/listings", params={"city": "Салават"})
+    assert response.status_code == 200, response.text
+    population = response.json()["catalog_population"]
+    assert population["location"] == "Салават"
+    assert population["status"] == "error"
+    assert "ограничил частоту запросов" in population["last_error"]
+
+
+def test_catalogue_history_worker_retains_rate_limit_and_retries_after_cooldown(monkeypatch):
+    from app import worker as worker_module
+    from app.metrapi_client import MetrapiError
+
+    filters = {"locality": "Салават", "realty_type": ["flat", "house", "land", "commercial"]}
+    scope_hash = "s" * 64
+    calls = []
+
+    with TestingSessionLocal() as db:
+        db.add(MetrapiCatalogSeed(scope_hash=scope_hash, filters=filters, seeded=False))
+        db.commit()
+
+        def throttled(*args, **kwargs):
+            calls.append("throttled")
+            raise MetrapiError(
+                "Metrapi ограничил частоту запросов.",
+                status_code=429,
+                retry_after=120,
+            )
+
+        monkeypatch.setattr(worker_module, "_api_get", throttled)
+        with pytest.raises(MetrapiError):
+            worker_module._seed_one_catalog_scope(db, object())
+
+        db.expire_all()
+        paused = db.get(MetrapiCatalogSeed, scope_hash)
+        assert paused.seeded is False
+        assert "ограничил частоту запросов" in paused.last_error
+        assert worker_module._seed_one_catalog_scope(db, object()) is False
+        assert calls == ["throttled"]
+
+        paused.last_sync_at = worker_module._utcnow() - worker_module.timedelta(seconds=181)
+        db.add(paused)
+        db.commit()
+
+        monkeypatch.setattr(
+            worker_module,
+            "_api_get",
+            lambda *args, **kwargs: {"items": [], "next_cursor": None},
+        )
+        assert worker_module._seed_one_catalog_scope(db, object()) is True
+        db.expire_all()
+        completed = db.get(MetrapiCatalogSeed, scope_hash)
+        assert completed.seeded is True
+        assert completed.last_error is None
 
 
 def test_ufa_is_hidden_and_does_not_queue_new_history_import():
