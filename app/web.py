@@ -26,6 +26,7 @@ from app.schemas import ListingBatchRequest, ListingCreateRequest
 from app.sources.yrl import YRLFeedError, parse_yrl_feed
 
 from app.database import get_db
+from app.image_cache import ImageCacheError, get_optimized_image
 from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 
@@ -680,7 +681,7 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a><a id="registerNav" class="nav-cta" href="/register">Регистрация</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.30"></script></body></html>"""
+<script src="/static/product.js?v=0.3.31"></script></body></html>"""
 
 
 
@@ -1703,6 +1704,40 @@ def register_web_routes(app: FastAPI) -> None:
         if item is None:
             raise HTTPException(status_code=404, detail="Listing not found.")
         return listing_to_public_dict(db, item)
+
+    @app.get("/media/listings/{listing_id}/{photo_index}", include_in_schema=False)
+    def optimized_listing_photo(
+        listing_id: UUID,
+        photo_index: int,
+        request: Request,
+        _: WebUser = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> Response:
+        """Serve a bounded WebP derivative; source URL stays in PostgreSQL, bytes do not."""
+        listing = db.get(SourceListing, listing_id)
+        if listing is None:
+            raise HTTPException(status_code=404, detail="Listing not found.")
+        photos = listing.photo_refs if isinstance(listing.photo_refs, list) else []
+        if photo_index < 0 or photo_index >= len(photos):
+            raise HTTPException(status_code=404, detail="Photo not found.")
+        source_url = photos[photo_index]
+        if not isinstance(source_url, str) or not source_url.startswith("https://"):
+            raise HTTPException(status_code=404, detail="Photo source is unavailable.")
+        try:
+            cached = get_optimized_image(source_url)
+        except ImageCacheError as exc:
+            raise HTTPException(status_code=502, detail="Не удалось обработать фотографию источника.") from exc
+        etag = '"' + cached.etag + '"'
+        headers = {
+            "ETag": etag,
+            "Cache-Control": "private, max-age=86400, stale-while-revalidate=3600",
+            "X-Content-Type-Options": "nosniff",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Vary": "Cookie",
+        }
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        return Response(content=cached.content, media_type="image/webp", headers=headers)
 
     @app.get("/api/v1/integrations/listings", tags=["customer integrations"])
     def integration_search(
