@@ -16,7 +16,6 @@ export default function Dashboard(){
  const [telegram,setTelegram]=useState<TelegramStatus|null>(null);
  const [tickets,setTickets]=useState<Ticket[]>([]);
  const [favorites,setFavorites]=useState<Favorite[]>([]);
- const [name,setName]=useState("");
  const [ticketSubject,setTicketSubject]=useState("");
  const [ticketMessage,setTicketMessage]=useState("");
  const [busy,setBusy]=useState(false);
@@ -38,14 +37,18 @@ export default function Dashboard(){
  },[]);
  useEffect(()=>{void load()},[load]);
 
- async function saveSearch(){
-  setError("");setMessage("");
-  try{
-   const filters=Object.fromEntries(new URLSearchParams(window.location.search));
-   const row=await api<Saved>("/v1/account/saved-searches",{method:"POST",body:JSON.stringify({name,filters})});
-   setSearches(v=>[row,...v]);setName("");setMessage("Поиск сохранён.");
-  }catch(e){setError(e instanceof Error?e.message:"Не удалось сохранить поиск.")}
+ function savedSearchHref(row:Saved,edit=false){
+  const params=new URLSearchParams();
+  Object.entries(row.filters||{}).forEach(([key,value])=>{
+   if(value!==undefined&&value!==null&&String(value)!==""){params.set(key,String(value));}
+  });
+  if(edit){
+   params.set("edit_saved_id",String(row.id));
+   params.set("edit_saved_name",row.name);
+  }
+  return "/?"+params.toString()+"#catalog";
  }
+
  async function toggleSearch(row:Saved,enabled:boolean){
   setError("");setMessage("");
   try{
@@ -105,11 +108,11 @@ export default function Dashboard(){
    </section>
    <section className="account-section">
     <div className="account-section-head"><div><h2>Сохранённые поиски</h2><p>Фильтры мониторятся независимо. Один объект в нескольких поисках не создаёт дубликат для пользователя.</p></div><b>{searches.length} поисков</b></div>
-    <div className="save-search-row"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Название текущего поиска"/><button className="btn primary" disabled={!name.trim()} onClick={saveSearch}>Сохранить текущие фильтры</button></div>
+    <div className="save-search-row"><Link className="btn quiet" href="/#catalog">Создать поиск в каталоге</Link><small>Сохранение и редактирование выполняются рядом с фильтрами каталога.</small></div>
     <div className="saved-search-list">{searches.map(row=><article className="saved-search-card" key={row.id}>
      <div className="saved-search-main"><b>{row.name}</b><small>{displayFilters(row.filters)}</small><small>Создан: {fmt((row as any).created_at)}</small></div>
      <label className="switch-row"><input type="checkbox" checked={!!row.notifications_enabled} onChange={e=>void toggleSearch(row,e.target.checked)} disabled={!telegram?.connected||!telegram.notifications_enabled}/><span>Telegram</span></label>
-     <div className="saved-search-actions"><Link href={"/?"+new URLSearchParams(Object.entries(row.filters||{}).map(([k,v])=>[k,String(v)] as [string,string])).toString()+"#catalog"}>Открыть</Link><button onClick={()=>void deleteSearch(row.id)}>Удалить</button></div>
+     <div className="saved-search-actions"><Link href={savedSearchHref(row)}>Открыть</Link><Link href={savedSearchHref(row,true)}>Изменить</Link><button onClick={()=>void deleteSearch(row.id)}>Удалить</button></div>
     </article>)}{!searches.length&&<div className="empty-account">Пока нет сохранённых поисков. Создайте поиск в каталоге и сохраните его здесь.</div>}</div>
    </section>
    <section className="account-section">

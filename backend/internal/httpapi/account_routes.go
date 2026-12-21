@@ -23,7 +23,7 @@ func(s *Server)updateSavedSearch(c *gin.Context){
  var search models.SavedSearch
  if err:=s.db.Where("id = ? AND user_id = ?",id,u.ID).First(&search).Error;err!=nil{c.JSON(404,gin.H{"error":"Сохранённый поиск не найден."});return}
  var filters map[string]any;_=json.Unmarshal(body.Filters,&filters)
- if !hasSearchGeography(filters)||catalog.IsNationwideFilters(filters){c.JSON(400,gin.H{"error":"Для уведомлений укажите конкретный город или регион. Поиск по всей России не поддерживается."});return}
+ if search.NotificationsEnabled&&(!hasSearchGeography(filters)||catalog.IsNationwideFilters(filters)){c.JSON(400,gin.H{"error":"Для включённых Telegram-уведомлений укажите конкретный город или регион."});return}
  search.Name=strings.TrimSpace(body.Name);search.Filters=body.Filters
  if err:=s.db.Save(&search).Error;err!=nil{c.JSON(409,gin.H{"error":"Не удалось обновить поиск."});return}
  var state models.SavedSearchFeedState
