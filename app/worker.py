@@ -13,6 +13,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, init_db
@@ -416,11 +417,16 @@ def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
 
 def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
     """Import one historical page for the oldest requested city/region catalogue scope."""
+    retry_cutoff = _utcnow() - timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS)
     scope = (
         db.query(MetrapiCatalogSeed)
         .filter(
             MetrapiCatalogSeed.seeded.is_(False),
-            MetrapiCatalogSeed.last_error.is_(None),
+            or_(
+                MetrapiCatalogSeed.last_error.is_(None),
+                MetrapiCatalogSeed.last_sync_at.is_(None),
+                MetrapiCatalogSeed.last_sync_at <= retry_cutoff,
+            ),
         )
         .order_by(MetrapiCatalogSeed.last_sync_at.asc().nullsfirst(), MetrapiCatalogSeed.scope_hash.asc())
         .first()
@@ -442,17 +448,27 @@ def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
     try:
         response = _api_get(db, client, "/v1/items", params)
     except MetrapiError as exc:
-        if exc.status_code != 400:
-            raise
         scope.last_error = str(exc)[:500]
-        scope.seeded = True
+        scope.last_sync_at = _utcnow()
+        if exc.status_code == 400:
+            # An invalid geographic filter cannot succeed on retry.
+            scope.seeded = True
+            db.add(scope)
+            db.commit()
+            logger.warning(
+                "Metrapi catalogue backfill disabled after invalid scope=%s error=%s",
+                scope.scope_hash[:12], exc,
+            )
+            return True
+        # Keep the error visible in the selected city while respecting the
+        # provider cooldown; the scope becomes eligible again after 3 minutes.
         db.add(scope)
         db.commit()
         logger.warning(
-            "Metrapi catalogue backfill disabled after invalid scope=%s error=%s",
-            scope.scope_hash[:12], exc,
+            "Metrapi catalogue backfill paused scope=%s status=%s retry_after=%s error=%s",
+            scope.scope_hash[:12], exc.status_code, exc.retry_after, exc,
         )
-        return True
+        raise
 
     records = response.get("items") or []
     imported = 0
@@ -698,6 +714,9 @@ def tick() -> None:
         _ensure_search_cursors(db, searches)
         _ensure_feed_scopes(db, scoped_searches)
         catalog_seed_count = db.query(MetrapiCatalogSeed).count()
+        pending_catalog_count = db.query(MetrapiCatalogSeed).filter(
+            MetrapiCatalogSeed.seeded.is_(False)
+        ).count()
         if not scoped_searches and not catalog_seed_count:
             return
 
@@ -715,9 +734,21 @@ def tick() -> None:
             db.add(state)
             db.commit()
 
-        # The worker alternates requested catalogue history, personal saved-search
-        # snapshots, delisted events and the live feed. All Metrapi reads share the
-        # same global 2.2-second limiter.
+        # Requested catalogue history takes priority over broad live feeds:
+        # otherwise a rate-limited feed can prevent a city import from ever starting.
+        # Each successful tick imports only one page; the shared request limiter
+        # and Metrapi Retry-After cooldown still apply to every read.
+        if pending_catalog_count:
+            did_catalog_seed = _seed_one_catalog_scope(db, client)
+            if did_catalog_seed:
+                state = _get_or_create_state(db)
+                state.next_channel = "catalog_seed"
+                db.add(state)
+                db.commit()
+                return
+
+        # Once the requested historical queues are empty, resume the regular
+        # saved-search, delisted and live-feed rotation.
         if state.next_channel == "catalog_seed":
             _seed_one_catalog_scope(db, client)
             state = _get_or_create_state(db)
