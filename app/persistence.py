@@ -340,9 +340,10 @@ def create_or_update_listing(db: Session, payload: ListingCreateRequest) -> Sour
 
 
 def backfill_seller_types_from_metrapi_attributes(db: Session) -> dict[str, int]:
-    """Reclassify existing sellers from source metadata already saved in SourceListing.raw_attributes.
+    """Reclassify existing sellers from saved source labels, identity text and activity.
 
     This deliberately makes no HTTP requests. Moderator decisions are immutable.
+    Legacy rows without a source label can still be classified from names and activity.
     """
     from app.metrapi_client import _metrapi_seller_type
 
@@ -408,7 +409,6 @@ def backfill_seller_types_from_metrapi_attributes(db: Session) -> dict[str, int]
         source_type = source_types.get(seller.id)
         if not source_type:
             without_source_type += 1
-            continue
         activity = activity_by_seller.get(
             seller.id, {"properties": set(), "addresses": set(), "regions": set()}
         )
