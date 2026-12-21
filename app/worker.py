@@ -418,7 +418,7 @@ def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
 def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
     """Import one historical page for the oldest requested city/region catalogue scope."""
     retry_cutoff = _utcnow() - timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS)
-    scope = (
+    candidates = (
         db.query(MetrapiCatalogSeed)
         .filter(
             MetrapiCatalogSeed.seeded.is_(False),
@@ -428,9 +428,24 @@ def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
                 MetrapiCatalogSeed.last_sync_at <= retry_cutoff,
             ),
         )
-        .order_by(MetrapiCatalogSeed.last_sync_at.asc().nullsfirst(), MetrapiCatalogSeed.scope_hash.asc())
-        .first()
+        .all()
     )
+
+    def scope_priority(candidate: MetrapiCatalogSeed) -> tuple[int, str, str]:
+        filters = candidate.filters or {}
+        # A city selected explicitly by the user must not wait behind the
+        # broad region snapshot queued by the unfiltered "all cities" view.
+        city_priority = 0 if filters.get("locality") or filters.get("city") else 1
+        synced = candidate.last_sync_at
+        if synced is None:
+            synced_key = ""
+        elif synced.tzinfo is None:
+            synced_key = synced.replace(tzinfo=timezone.utc).isoformat()
+        else:
+            synced_key = synced.astimezone(timezone.utc).isoformat()
+        return city_priority, synced_key, candidate.scope_hash
+
+    scope = min(candidates, key=scope_priority) if candidates else None
     if scope is None:
         return False
 
