@@ -568,6 +568,37 @@ def test_metrapi_saved_seller_type_backfill_restores_private_and_realtor_labels_
         assert updated == {"private": "private_owner", "agency": "agency"}
 
 
+def test_seller_backfill_uses_saved_profile_when_metrapi_type_is_missing():
+    payload = listing_payload(
+        source_listing_id="seller-backfill-profile-only",
+        seller={
+            "source_account_id": "seller-profile-only",
+            "profile_name": "Риелтор Анна",
+        },
+        attributes={"rooms": 2},
+    )
+    created = create_listing(payload)
+    assert created.status_code == 200, created.text
+
+    with TestingSessionLocal() as db:
+        listing = db.query(models.SourceListing).filter(
+            models.SourceListing.source_listing_id == "seller-backfill-profile-only"
+        ).one()
+        seller = db.get(models.SellerEntity, listing.seller_entity_id)
+        seller.seller_type = "unknown"
+        seller.classification_confidence = 0
+        seller.needs_review = True
+        seller.classifier_version = "seller-rules-legacy"
+        db.commit()
+
+        result = backfill_seller_types_from_metrapi_attributes(db)
+        db.refresh(seller)
+        assert result["without_source_type"] == 1
+        assert result["updated"] == 1
+        assert seller.seller_type == "agent"
+        assert seller.needs_review is False
+
+
 def test_seller_review_requires_a_separate_admin_key(monkeypatch):
     monkeypatch.delenv("API_ADMIN_KEY", raising=False)
     response = client.get("/api/v1/admin/sellers/review-queue")
