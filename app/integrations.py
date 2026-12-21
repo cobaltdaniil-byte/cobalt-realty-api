@@ -20,13 +20,12 @@ from app.integration_models import (
     IntegrationSettings, MetrapiFeedScope, MetrapiSearchCursor, RealtyWorkerState,
     TelegramLink, TelegramLinkToken,
 )
-from app.metrapi_client import MetrapiClient, MetrapiError, facets_directory, reserve_request_slot
+from app.metrapi_client import MetrapiClient, MetrapiError, reserve_request_slot
 from app.models import DeveloperAPIKey, DeveloperSession, PropertyObject, SavedSearch, SellerEntity, SourceListing, WebUser
 from app.secret_store import SecretStoreError, decrypt_secret, encrypt_secret
 from app.telegram_client import TelegramBot, TelegramError, build_socks5_url
 from app.web import _password_hash, _token_hash, get_current_user
 
-_FACETS_CACHE: dict[tuple[str | None, str | None], tuple[float, dict]] = {}
 
 
 class MetrapiKeyPayload(BaseModel):
@@ -134,23 +133,44 @@ def register_integration_routes(app: FastAPI) -> None:
             return RedirectResponse("/login", status_code=303)
         return HTMLResponse(_admin_html())
 
-    @app.get("/api/v1/metrapi/facets", tags=["Metrapi"], dependencies=[Depends(get_current_user)])
-    def metrapi_facets(
+    @app.get("/api/v1/catalog/facets", tags=["web catalog"], dependencies=[Depends(get_current_user)])
+    @app.get("/api/v1/metrapi/facets", tags=["web catalog"], dependencies=[Depends(get_current_user)])
+    def catalog_facets(
         locality: str | None = Query(default=None, max_length=120),
         deal_type: str | None = Query(default=None, pattern="^(sale|rent)$"),
+        db: Session = Depends(get_db),
     ) -> dict:
-        import time
+        """Build filter suggestions from persisted listings; never call Metrapi here."""
+        query = db.query(SourceListing).join(
+            PropertyObject, SourceListing.property_object_id == PropertyObject.id
+        ).filter(PropertyObject.merged_into_id.is_(None))
+        if locality:
+            query = query.filter(func.lower(PropertyObject.city) == locality.strip().casefold())
+        if deal_type:
+            query = query.filter(SourceListing.deal_type == deal_type)
 
-        key = (locality, deal_type)
-        now = time.time()
-        cached = _FACETS_CACHE.get(key)
-        if cached is None or now - cached[0] > 1800:
-            try:
-                payload = facets_directory(locality=locality, deal_type=deal_type)
-            except Exception as exc:
-                raise HTTPException(status_code=502, detail="Не удалось загрузить фильтры Metrapi для выбранной географии.") from exc
-            _FACETS_CACHE[key] = (now, payload)
-        return {"items": _FACETS_CACHE[key][1], "updated_at": _FACETS_CACHE[key][0]}
+        def options(expression):
+            rows = (
+                query.with_entities(expression.label("value"), func.count(SourceListing.id).label("count"))
+                .filter(expression.isnot(None), expression != "")
+                .group_by(expression)
+                .order_by(func.count(SourceListing.id).desc(), expression.asc())
+                .limit(100)
+                .all()
+            )
+            return [{"value": str(value), "count": int(count or 0)} for value, count in rows]
+
+        return {
+            "items": {
+                "districts": options(PropertyObject.district),
+                "metros": options(SourceListing.raw_attributes["metro"].as_string()),
+                "microdistricts": options(SourceListing.raw_attributes["microdistrict"].as_string()),
+                "land_statuses": options(SourceListing.raw_attributes["land_status"].as_string()),
+                "mcd": options(SourceListing.raw_attributes["mcd"].as_string()),
+            },
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "source": "local_database",
+        }
 
     @app.get("/api/v1/admin/integrations/status", tags=["admin integrations"])
     def integration_status(
