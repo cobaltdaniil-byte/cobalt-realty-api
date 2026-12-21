@@ -814,17 +814,21 @@ def register_web_routes(app: FastAPI) -> None:
         attempt_key = _login_attempt_key(normalized_identifier, request)
         _enforce_login_limit(db, attempt_key)
 
-        # Keep older email-based admin accounts working. For accounts created
-        # with a username, resolve the unique active administrator by display name.
+        # Keep older email-based accounts working. Older registration flows may
+        # have stored the chosen login in the email's local part instead.
         user = db.query(WebUser).filter(
             func.lower(WebUser.email) == normalized_identifier
         ).one_or_none()
         if user is None:
-            matching_admins = db.query(WebUser).filter(
+            active_admins = db.query(WebUser).filter(
                 WebUser.is_admin.is_(True),
                 WebUser.is_active.is_(True),
-                func.lower(WebUser.display_name) == normalized_identifier,
-            ).limit(2).all()
+            ).all()
+            matching_admins = [
+                candidate for candidate in active_admins
+                if candidate.display_name.strip().casefold() == normalized_identifier
+                or candidate.email.partition("@")[0].strip().casefold() == normalized_identifier
+            ]
             user = matching_admins[0] if len(matching_admins) == 1 else None
 
         if user is None or not user.is_active or not user.is_admin or not _verify_password(payload.password, user.password_hash):
