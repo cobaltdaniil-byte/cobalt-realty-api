@@ -1253,10 +1253,12 @@ def test_catalog_location_directory_returns_city_and_region_dropdown_values():
         if region["value"] in {"Башкортостан", "Республика Башкортостан"}
     )
     assert bashkortostan["count"] == 2
-    assert {
+    city_names = {
         item["value"] for item in data["cities"]
         if item["region"] == bashkortostan["value"]
-    } >= {"Уфа", "Стерлитамак", "Ишимбай", "Салават"}
+    }
+    assert city_names >= {"Стерлитамак", "Ишимбай", "Салават"}
+    assert "Уфа" not in city_names
     added_cities = {
         item["value"]: item["count"] for item in data["cities"]
         if item["region"] == bashkortostan["value"]
@@ -1275,19 +1277,19 @@ def test_city_catalogue_search_queues_all_categories_without_calling_metrapi(mon
     seed_account("catalog-backfill-reader@example.test", "Покупатель", "secure-backfill-password")
 
     response = client.get("/web/listings", params={
-        "city": "Уфа",
+        "city": "Ишимбай",
         "region": "Башкортостан",
         "property_type": "apartment",
         "deal_type": "sale",
     })
     assert response.status_code == 200, response.text
     assert response.json()["source"] == "local_database"
-    assert response.json()["catalog_population"]["location"] == "Уфа"
+    assert response.json()["catalog_population"]["location"] == "Ишимбай"
     assert response.json()["catalog_population"]["status"] == "pending"
 
     with TestingSessionLocal() as db:
         seed = db.query(MetrapiCatalogSeed).one()
-        assert seed.filters["locality"] == "Уфа"
+        assert seed.filters["locality"] == "Ишимбай"
         assert seed.filters["realty_type"] == ["flat", "house", "land", "commercial"]
         assert "deal_type" not in seed.filters
         feed = db.get(MetrapiFeedScope, seed.scope_hash)
@@ -1295,10 +1297,27 @@ def test_city_catalogue_search_queues_all_categories_without_calling_metrapi(mon
         assert feed.filters == seed.filters
 
 
+def test_ufa_is_hidden_and_does_not_queue_new_history_import():
+    seed_account("ufa-disabled-reader@example.test", "Покупатель", "secure-ufa-disabled-password")
+    response = client.get("/web/listings", params={
+        "city": "Уфа",
+        "region": "Башкортостан",
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["catalog_population"] is None
+    with TestingSessionLocal() as db:
+        assert db.query(MetrapiCatalogSeed).count() == 0
+
+    from app.worker import _is_disabled_city_filter
+    assert _is_disabled_city_filter({"city": "Уфа"}) is True
+    assert _is_disabled_city_filter({"locality": "г. Уфа"}) is True
+    assert _is_disabled_city_filter({"city": "Ишимбай"}) is False
+
+
 def test_catalogue_history_worker_paginates_all_city_types(monkeypatch):
     from app import worker as worker_module
 
-    filters = {"locality": "Уфа", "realty_type": ["flat", "house", "land", "commercial"]}
+    filters = {"locality": "Ишимбай", "realty_type": ["flat", "house", "land", "commercial"]}
     scope_hash = "u" * 64
     calls = []
 
@@ -1330,7 +1349,7 @@ def test_catalogue_history_worker_paginates_all_city_types(monkeypatch):
 
     assert len(calls) == 2
     assert all(path == "/v1/items" for path, _ in calls)
-    assert all(params["locality"] == "Уфа" for _, params in calls)
+    assert all(params["locality"] == "Ишимбай" for _, params in calls)
     assert all(params["realty_type"] == ["flat", "house", "land", "commercial"] for _, params in calls)
     assert calls[0][1]["limit"] == 50
     assert calls[1][1]["cursor"] == "page-2"
