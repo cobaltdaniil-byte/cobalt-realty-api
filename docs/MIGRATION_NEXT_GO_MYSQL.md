@@ -1,0 +1,50 @@
+# Migration: Next.js static export + Go/Gin + GORM + MySQL
+
+Status: **migration scaffold only; not deployed and not connected to production data**.
+
+## Target runtime
+
+- Frontend: Next.js 16.5.3, React 19, TypeScript, App Router and `output: "export"`. Browser receives static files only. No SSR, Server Actions, Next API routes or server-side page rendering.
+- API: Go 1.27.5, Gin 1.12, GORM 1.31 and MySQL 8.4.
+- Nginx serves the static export and forwards `/api/*` to Go. The browser never connects directly to Metrapi.
+- A dedicated Go worker will own Metrapi polling, saved-search matching and Telegram retries. Browser requests must not trigger polling.
+
+## Data and security boundaries
+
+1. Existing FastAPI/PostgreSQL app and production database remain untouched during migration.
+2. New MySQL schema starts empty. No production users, passwords, balances, Telegram accounts, API keys, listing contacts or personal data are copied into test environments.
+3. Production credentials are not committed. Metrapi, SMTP and Telegram secrets must be injected through protected server settings and encrypted before database storage.
+4. Production PostgreSQL-to-MySQL transformation needs a separate reviewed migration, backup, reconciliation and rollback plan.
+5. Property objects and source listings are separate. One physical object can retain several portal publications and price history per publication.
+6. Financial operations use unique idempotency keys and transactions. Retries/callbacks must never double-credit or double-pay.
+7. Government eligibility is strict: apartment sale, exactly one room, confirmed private owner, build year from 2000 through the current calendar year inclusive. Unknown seller type never qualifies.
+
+## Routes and flows to implement
+
+Public catalogue/search/map/detail/modal, CRM integration request, privacy and terms; account registration/login/logout/email verification/password reset/profile/theme/city; saved searches/favorites/subscription/balance; partner referral dashboard and payouts; ticket conversations; Telegram linking/preferences/bot/proxy; admin users/admins/listings/balances/partners/payouts/support/integrations/queues; CRM API and other authenticated integrations.
+
+## Migration phases
+
+### Phase 1 — technical foundation (current branch)
+- Static Next.js layout and catalogue screen with filters, pagination, loading/empty/error states.
+- Static login, registration, listing detail, dashboard, admin login/dashboard and document route shells.
+- Go API foundation: MySQL/GORM, account register/login/logout/me, listing feed/detail, saved searches, favorites and initial ticket create/list routes.
+- GORM entities for users/sessions, objects/source listings/price history, saved searches, favorites, tickets/messages, referrals, idempotency ledger, payouts, encrypted integration settings and Telegram notification outbox.
+- AES-GCM helper for integration secrets and unit tests for password hashing, token hashing and government filter rules.
+- Docker Compose/Nginx and CI workflow.
+
+### Phase 2 — ingestion and preservation
+Implement Metrapi adapter with a global request scheduler, provider Retry-After, cursors, caching, source mapping, deduplication and audited delistings. Import only authorized data. Build and validate a separate production PostgreSQL-to-MySQL migration; test deployments must not contain personal data.
+
+### Phase 3 — full account and commercial logic
+Email confirmation/reset, profile settings, subscription entitlements, wallet ledger, referral accruals, bank selection, payout approval and idempotent callbacks; full ticket conversations and admin replies.
+
+### Phase 4 — Telegram, integrations and administration
+Link Telegram by username and one-use code; notification preference; dedicated worker with persistent outbox, deduplication and bounded exponential backoff; bot menu, proxy settings, delivery queue and diagnostics; SMTP/Telegram connection tests; admin console and CRM compatibility.
+
+### Phase 5 — parity and cutover
+Capture original desktop/mobile behavior, compare all page states, run disposable-account end-to-end flows, test the government rule in Sterlitamak/Salavat/Ishimбай, verify payout idempotency, back up and rehearse rollback. Switch the domain only after acceptance.
+
+## Not yet implemented
+
+Metrapi requests/import worker, map and radius search, email verification/reset, subscriptions and balance workflows, complete partner/payout portal, Telegram delivery/link lifecycle, admin management functions, CRM compatibility endpoints and full support messaging are not implemented in this scaffold. Privacy/terms pages are placeholders until their approved legal text is available. The original host was not accessible to visual inspection during this initial pass, so pixel-perfect parity cannot yet be certified.

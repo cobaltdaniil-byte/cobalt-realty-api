@@ -1,0 +1,41 @@
+services:
+  mysql:
+    image: mysql:8.4
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    environment:
+      MYSQL_DATABASE: cobalt_realty
+      MYSQL_USER: cobalt
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - cobalt_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  api:
+    build: ./backend
+    environment:
+      API_ADDR: ":8080"
+      MYSQL_DSN: "cobalt:${MYSQL_PASSWORD}@tcp(mysql:3306)/cobalt_realty?charset=utf8mb4&parseTime=True&loc=UTC"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}
+      SESSION_SECURE: "true"
+      SESSION_DOMAIN: ${SESSION_DOMAIN:-}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: /api
+    ports:
+      - "8088:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+volumes:
+  cobalt_mysql:
