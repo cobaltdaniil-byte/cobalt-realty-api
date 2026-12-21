@@ -207,6 +207,20 @@ class LoginPayload(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class AdminLoginPayload(BaseModel):
+    # "login" supports accounts created with a username/display name.
+    # "email" remains accepted for existing administrator accounts.
+    login: str | None = Field(default=None, max_length=320)
+    email: str | None = Field(default=None, max_length=320)
+    password: str = Field(min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def require_login_identifier(self):
+        if not any(value and value.strip() for value in (self.login, self.email)):
+            raise ValueError("Укажите логин администратора.")
+        return self
+
+
 class RegistrationPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -681,7 +695,7 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a><a id="registerNav" class="nav-cta" href="/register">Регистрация</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.31"></script></body></html>"""
+<script src="/static/product.js?v=0.3.32"></script></body></html>"""
 
 
 
@@ -790,18 +804,32 @@ def register_web_routes(app: FastAPI) -> None:
 
     @app.post("/api/v1/admin/login", tags=["admin authentication"])
     def login_admin(
-        payload: LoginPayload,
+        payload: AdminLoginPayload,
         request: Request,
         response: Response,
         db: Session = Depends(get_db),
     ) -> dict:
-        email = payload.email.strip().lower()
-        attempt_key = _login_attempt_key(email, request)
+        identifier = (payload.login or "").strip() or (payload.email or "").strip()
+        normalized_identifier = identifier.casefold()
+        attempt_key = _login_attempt_key(normalized_identifier, request)
         _enforce_login_limit(db, attempt_key)
-        user = db.query(WebUser).filter(func.lower(WebUser.email) == email).one_or_none()
+
+        # Keep older email-based admin accounts working. For accounts created
+        # with a username, resolve the unique active administrator by display name.
+        user = db.query(WebUser).filter(
+            func.lower(WebUser.email) == normalized_identifier
+        ).one_or_none()
+        if user is None:
+            matching_admins = db.query(WebUser).filter(
+                WebUser.is_admin.is_(True),
+                WebUser.is_active.is_(True),
+                func.lower(WebUser.display_name) == normalized_identifier,
+            ).limit(2).all()
+            user = matching_admins[0] if len(matching_admins) == 1 else None
+
         if user is None or not user.is_active or not user.is_admin or not _verify_password(payload.password, user.password_hash):
             _record_failed_login(db, attempt_key)
-            raise HTTPException(status_code=401, detail="Неверный e-mail или пароль администратора.")
+            raise HTTPException(status_code=401, detail="Неверный логин или пароль администратора.")
         db.query(LoginAttempt).filter(LoginAttempt.key_hash == attempt_key).delete(synchronize_session=False)
         raw = secrets.token_urlsafe(48)
         db.add(DeveloperSession(
