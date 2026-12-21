@@ -9,6 +9,7 @@ import html
 import json
 import logging
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -87,6 +88,12 @@ def _has_location(filters: dict) -> bool:
     return bool(filters.get("city") or filters.get("locality") or filters.get("region"))
 
 
+def _is_disabled_city_filter(filters: dict) -> bool:
+    value = str(filters.get("city") or filters.get("locality") or "").casefold().replace("ё", "е")
+    value = re.sub(r"^(?:г\\.?\\s*|город\\s+)", "", value).strip()
+    return re.sub(r"\\s+", " ", value) == "уфа"
+
+
 def _ensure_search_cursors(db: Session, searches: list[SavedSearch]) -> None:
     active_ids = {row.id for row in searches}
     for search in searches:
@@ -116,6 +123,10 @@ def _ensure_search_cursors(db: Session, searches: list[SavedSearch]) -> None:
 def _persist_item(db: Session, item: dict) -> bool:
     payload = item_to_listing_payload(item)
     if payload is None:
+        return False
+    # Ufa has been disabled as an import direction, including when it appears
+    # inside a broader Bashkortostan feed. Keep previously imported rows intact.
+    if _is_disabled_city_filter({"city": payload.get("city")}):
         return False
     try:
         request = ListingCreateRequest.model_validate(payload)
@@ -382,6 +393,9 @@ def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
     # City/region backfills also need an ongoing change-feed cursor even when
     # nobody has created a personal saved search for that geography.
     for seed in db.query(MetrapiCatalogSeed).all():
+        if _is_disabled_city_filter(seed.filters or {}):
+            db.delete(seed)
+            continue
         desired[seed.scope_hash] = dict(seed.filters or {})
     existing = {row.scope_hash: row for row in db.query(MetrapiFeedScope).all()}
     for scope_hash, geographic in desired.items():
@@ -668,7 +682,10 @@ def tick() -> None:
             logger.exception("Could not decrypt integration credentials: %s", exc)
             return
         searches = _active_searches(db)
-        scoped_searches = [search for search in searches if _has_location(search.filters or {})]
+        scoped_searches = [
+            search for search in searches
+            if _has_location(search.filters or {}) and not _is_disabled_city_filter(search.filters or {})
+        ]
         bot = TelegramBot(telegram_token, proxy) if telegram_token else None
         _process_telegram_updates(db, bot)
         _dispatch_pending_telegram(db, bot)
