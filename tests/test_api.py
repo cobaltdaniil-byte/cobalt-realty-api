@@ -1376,7 +1376,7 @@ def test_empty_homepage_catalog_attempts_a_bounded_metrapi_fill(monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["metrapi"]["status"] == "loaded"
     assert calls and calls[0][0]["city"] is None
-    assert calls[0][1] == 50
+    assert calls[0][1] == 30
 
 
 def test_login_uses_password_hash_and_sets_session_cookie():
