@@ -441,6 +441,10 @@ def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
         )
         .all()
     )
+    candidates = [
+        candidate for candidate in candidates
+        if _catalog_city_filter(candidate.filters or {}) is not None
+    ]
 
     def scope_priority(candidate: MetrapiCatalogSeed) -> tuple[int, str, str]:
         filters = candidate.filters or {}
@@ -519,18 +523,28 @@ def _poll_one_feed_scope(
     client: MetrapiClient,
     bot: TelegramBot | None,
 ) -> bool:
-    # Each allowed city's incremental feed is polled at most once every ten minutes.
-    due_before = _utcnow() - timedelta(seconds=METRAPI_FEED_POLL_INTERVAL_SECONDS)
+    # Establish each new city cursor before starting its historical snapshot.
+    # This prevents events arriving during pagination from falling before the live cursor.
     scope = (
         db.query(MetrapiFeedScope)
         .filter(
             MetrapiFeedScope.last_error.is_(None),
-            (MetrapiFeedScope.last_polled_at.is_(None))
-            | (MetrapiFeedScope.last_polled_at <= due_before),
+            MetrapiFeedScope.cursor.is_(None),
         )
         .order_by(MetrapiFeedScope.last_polled_at.asc().nullsfirst(), MetrapiFeedScope.scope_hash.asc())
         .first()
     )
+    if scope is None:
+        due_before = _utcnow() - timedelta(seconds=METRAPI_FEED_POLL_INTERVAL_SECONDS)
+        scope = (
+            db.query(MetrapiFeedScope)
+            .filter(
+                MetrapiFeedScope.last_error.is_(None),
+                MetrapiFeedScope.last_polled_at <= due_before,
+            )
+            .order_by(MetrapiFeedScope.last_polled_at.asc().nullsfirst(), MetrapiFeedScope.scope_hash.asc())
+            .first()
+        )
     if scope is None:
         return False
 
@@ -758,6 +772,19 @@ def tick() -> None:
             state.last_error = None
             db.add(state)
             db.commit()
+
+        # Establish live cursors first, before history pagination can take time.
+        uninitialized_feeds = db.query(MetrapiFeedScope).filter(
+            MetrapiFeedScope.cursor.is_(None),
+            MetrapiFeedScope.last_error.is_(None),
+        ).count()
+        if uninitialized_feeds:
+            _poll_one_feed_scope(db, client, bot)
+            state = _get_or_create_state(db)
+            state.next_channel = "catalog_seed"
+            db.add(state)
+            db.commit()
+            return
 
         # Finish one-time history pages first, at most one API read every 30 seconds.
         if pending_catalog_count:
