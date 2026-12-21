@@ -45,7 +45,7 @@ func(w *Worker)ReconcileSearch(ctx context.Context,client *metrapi.Client,search
   select{case<-ctx.Done():resultErr=ctx.Err();page=ReconcileMaxPages;continue;default:}
   var current models.SavedSearch
   if err:=w.DB.First(&current,search.ID).Error;err!=nil{resultErr=errors.New("saved search was deleted during reconciliation");break}
-  if !searchEligible(w.DB,current)||!sameJSON(current.Filters,search.Filters)||!enabledAt(current).Equal(enabledAt(search)){resultErr=errors.New("saved search eligibility or filters changed during reconciliation");break}
+  if !searchEligible(w.DB,current)||!sameJSON(current.Filters,search.Filters)||!sameDatabaseTime(enabledAt(current),enabledAt(search)){resultErr=errors.New("saved search eligibility or filters changed during reconciliation");break}
   params:=metrapi.Query(filters,cursor,ReconcilePageLimit)
   response,err:=w.request(ctx,client,"/v1/items",params)
   if err!=nil{resultErr=err;break}

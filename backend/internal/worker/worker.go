@@ -148,6 +148,7 @@ func(w *Worker)request(ctx context.Context,client *metrapi.Client,path string,pa
 func laterOf(values ...time.Time)time.Time{var result time.Time;for _,v:=range values{if v.After(result){result=v}};return result}
 func normalizeJSON(raw json.RawMessage)string{var v any;if json.Unmarshal(raw,&v)!=nil{return ""};b,_:=json.Marshal(v);return string(b)}
 func sameJSON(a,b json.RawMessage)bool{return normalizeJSON(a)==normalizeJSON(b)&&normalizeJSON(a)!=""}
+func sameDatabaseTime(a,b time.Time)bool{return a.UTC().Unix()==b.UTC().Unix()}
 func enabledAt(search models.SavedSearch)time.Time{if search.NotificationsEnabledAt!=nil{return search.NotificationsEnabledAt.UTC()};return search.CreatedAt.UTC()}
 func searchStart(search models.SavedSearch)time.Time{return laterOf(search.CreatedAt.UTC(),enabledAt(search))}
 func eligibleSearchQuery(db *gorm.DB)*gorm.DB{
@@ -247,7 +248,7 @@ func(w *Worker)PollNextFeed(ctx context.Context)error{
  var fresh models.SavedSearch
  now:=time.Now().UTC()
  if w.DB.First(&fresh,search.ID).Error!=nil||!fresh.NotificationsEnabled||fresh.NotificationsEnabledAt==nil||
-   !fresh.NotificationsEnabledAt.UTC().Equal(search.NotificationsEnabledAt.UTC())||!sameJSON(fresh.Filters,search.Filters){
+   fresh.NotificationsEnabledAt.UTC().Unix()!=search.NotificationsEnabledAt.UTC().Unix()||!sameJSON(fresh.Filters,search.Filters){
   state.Cursor="";state.FilterSnapshot=cleanFilterJSON(fresh.Filters);state.SinceAt=searchStart(fresh);state.NextPollAt=now
   state.LastError="search settings changed while the feed page was being processed";state.LeaseOwner="";state.LeaseUntil=nil
   _=w.DB.Save(&state).Error;return nil
