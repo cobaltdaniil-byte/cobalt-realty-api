@@ -196,7 +196,8 @@ func TestLiveFeedQueuesNewEventEvenWhenOriginalPublicationIsOld(t *testing.T) {
 }
 func TestExpiredFeedCursorResetsOnlyTheClaimedSearch(t *testing.T) {
  db:=testDB(t);service:=New(db,"","")
- first:=models.SavedSearchFeedState{SavedSearchID:101,FilterSnapshot:json.RawMessage(`{}`),SinceAt:time.Now().UTC().Add(-time.Hour),Cursor:"cursor-101",NextPollAt:time.Now().UTC()}
+ leaseUntil:=time.Now().UTC().Add(time.Minute)
+ first:=models.SavedSearchFeedState{SavedSearchID:101,FilterSnapshot:json.RawMessage(`{}`),SinceAt:time.Now().UTC().Add(-time.Hour),Cursor:"cursor-101",NextPollAt:time.Now().UTC(),LeaseOwner:service.OwnerID,LeaseUntil:&leaseUntil}
  second:=models.SavedSearchFeedState{SavedSearchID:202,FilterSnapshot:json.RawMessage(`{}`),SinceAt:time.Now().UTC().Add(-time.Hour),Cursor:"cursor-202",NextPollAt:time.Now().UTC()}
  if err:=db.Create(&first).Error;err!=nil{t.Fatal(err)}
  if err:=db.Create(&second).Error;err!=nil{t.Fatal(err)}

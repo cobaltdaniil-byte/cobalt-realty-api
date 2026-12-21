@@ -94,8 +94,8 @@ func(w *Worker)ReconcileSearch(ctx context.Context,client *metrapi.Client,search
  filters:=metrapi.TranslateFilters(decodeMap(search.Filters))
  lowerBound:=laterOf(started.Add(-24*time.Hour),search.CreatedAt.UTC(),enabledAt(search))
  // Push the exact cutoff to Metrapi as well as validating published_at locally.
- filters["date_from"]=lowerBound.Format(time.RFC3339)
- filters["date_to"]=started.Format(time.RFC3339)
+ filters["date_from"]=lowerBound.Format(time.RFC3339Nano)
+ filters["date_to"]=started.Format(time.RFC3339Nano)
  delete(filters,"published_days")
 
  cursor:=""
