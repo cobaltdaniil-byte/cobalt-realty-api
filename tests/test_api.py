@@ -799,8 +799,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.29" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.29")
+    assert "/static/product.js?v=0.3.30" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.30")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -961,7 +961,7 @@ def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
 def test_admin_and_user_authentication_are_separate():
     assert client.get("/admin/login").status_code == 200
     assert client.get("/login").status_code == 200
-    browser_bundle = client.get("/static/product.js?v=0.3.29")
+    browser_bundle = client.get("/static/product.js?v=0.3.30")
     assert browser_bundle.status_code == 200
     assert "Вход администратора" in browser_bundle.text
     assert "Вход пользователя" in browser_bundle.text
@@ -1332,51 +1332,140 @@ def test_public_catalog_ui_has_registration_but_no_admin_login_link():
     page = client.get("/login")
     assert page.status_code == 200
     assert 'href="/admin/login"' not in page.text
-    bundle = client.get("/static/product.js?v=0.3.29")
+    bundle = client.get("/static/product.js?v=0.3.30")
     assert bundle.status_code == 200
     assert 'href="/register?next=' in bundle.text
     assert 'href="/admin/login">Вход администратора' not in bundle.text
 
 
-def test_underfilled_city_catalogue_requests_a_metrapi_page_even_with_one_local_match(monkeypatch):
-    calls = []
+def test_catalog_search_reads_only_local_database(monkeypatch):
+    from app.metrapi_client import MetrapiClient
 
-    def fake_preview(db, filters, limit):
-        calls.append((filters, limit))
-        return {"status": "loaded", "imported": 0, "reported_count": 24, "message": "Metrapi вернул объявления."}
+    def unexpected_upstream_call(*args, **kwargs):
+        raise AssertionError("Catalog browsing must never call Metrapi.")
 
-    monkeypatch.setattr(web_module, "_load_metrapi_preview", fake_preview)
+    monkeypatch.setattr(MetrapiClient, "get", unexpected_upstream_call)
     seed_account("catalog-reader-ufa@example.test", "Покупатель", "secure-ufa-password")
     created = create_listing(listing_payload(
-        source_listing_id="underfilled-ufa-city",
+        source_listing_id="local-only-ufa-city",
         city="Уфа",
         region="Башкортостан",
-        unit_number="UNDERFILLED-UFA-1",
+        unit_number="LOCAL-UFA-1",
     ))
     assert created.status_code == 200, created.text
 
     response = client.get("/web/listings", params={"city": "Уфа"})
     assert response.status_code == 200, response.text
-    assert response.json()["total"] == 1
-    assert response.json()["metrapi"]["status"] == "loaded"
-    assert calls and calls[0][0]["city"] == "Уфа"
-    assert calls[0][1] == 30
+    data = response.json()
+    assert data["total"] == 1
+    assert data["source"] == "local_database"
+    assert data["refresh_interval_seconds"] == 180
+    assert "metrapi" not in data
+
+    empty = client.get("/web/listings", params={"city": "Стерлитамак"})
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["total"] == 0
+    assert empty.json()["source"] == "local_database"
 
 
-def test_empty_homepage_catalog_attempts_a_bounded_metrapi_fill(monkeypatch):
+def test_catalog_filter_facets_are_built_from_local_records(monkeypatch):
+    from app.metrapi_client import MetrapiClient
+
+    def unexpected_upstream_call(*args, **kwargs):
+        raise AssertionError("Local filter suggestions must never call Metrapi.")
+
+    monkeypatch.setattr(MetrapiClient, "get", unexpected_upstream_call)
+    seed_account("catalog-facets@example.test", "Покупатель", "secure-facets-password")
+    payload = listing_payload(
+        source_listing_id="local-facets-ufa",
+        city="Уфа",
+        district="Кировский район",
+        attributes={
+            "metro": "Площадь Тукая",
+            "microdistrict": "Центр",
+            "land_status": "ИЖС",
+            "mcd": "Нет",
+        },
+    )
+    created = create_listing(payload)
+    assert created.status_code == 200, created.text
+
+    response = client.get("/api/v1/catalog/facets", params={"locality": "Уфа", "deal_type": "sale"})
+    assert response.status_code == 200, response.text
+    items = response.json()["items"]
+    assert {row["value"] for row in items["districts"]} == {"Кировский район"}
+    assert {row["value"] for row in items["metros"]} == {"Площадь Тукая"}
+    assert {row["value"] for row in items["microdistricts"]} == {"Центр"}
+    assert {row["value"] for row in items["land_statuses"]} == {"ИЖС"}
+    assert response.json()["source"] == "local_database"
+
+
+def test_metrapi_feed_scope_is_polled_at_three_minute_intervals(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.integration_models import MetrapiFeedScope
+    from app.worker import _poll_one_feed_scope
+
     calls = []
 
-    def fake_preview(db, filters, limit):
-        calls.append((filters, limit))
-        return {"status": "loaded", "imported": 0, "reported_count": 0, "message": "Metrapi подключён."}
+    def fake_api_get(db, client, path, params):
+        calls.append((path, dict(params)))
+        return {"items": [], "next_cursor": "feed-cursor-1"}
 
-    monkeypatch.setattr(web_module, "_load_metrapi_preview", fake_preview)
-    seed_account("catalog-reader-9@example.test", "Покупатель", "secure-catalog-password")
-    response = client.get("/web/listings")
-    assert response.status_code == 200, response.text
-    assert response.json()["metrapi"]["status"] == "loaded"
-    assert calls and calls[0][0]["city"] is None
-    assert calls[0][1] == 30
+    monkeypatch.setattr("app.worker._api_get", fake_api_get)
+    with TestingSessionLocal() as db:
+        scope = MetrapiFeedScope(
+            scope_hash="a" * 64,
+            filters={"region": "Башкортостан"},
+        )
+        db.add(scope)
+        db.commit()
+
+        assert _poll_one_feed_scope(db, object(), None) is True
+        assert len(calls) == 1
+        assert calls[0][0] == "/v1/feed"
+
+        assert _poll_one_feed_scope(db, object(), None) is False
+        assert len(calls) == 1
+
+        scope = db.get(MetrapiFeedScope, "a" * 64)
+        scope.last_polled_at = datetime.now(timezone.utc) - timedelta(seconds=181)
+        db.commit()
+
+        assert _poll_one_feed_scope(db, object(), None) is True
+        assert len(calls) == 2
+        assert calls[1][1]["cursor"] == "feed-cursor-1"
+
+
+def test_metrapi_delisted_feed_is_polled_at_three_minute_intervals(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.integration_models import RealtyWorkerState
+    from app.worker import _process_delisted
+
+    calls = []
+
+    def fake_api_get(db, client, path, params):
+        calls.append((path, dict(params)))
+        return {"items": [], "next_cursor": "delisted-cursor-1"}
+
+    monkeypatch.setattr("app.worker._api_get", fake_api_get)
+    with TestingSessionLocal() as db:
+        db.add(RealtyWorkerState(id=1, next_channel="feed"))
+        db.commit()
+
+        assert _process_delisted(db, object()) is True
+        assert len(calls) == 1
+        assert calls[0][0] == "/v1/feed/delisted"
+
+        assert _process_delisted(db, object()) is False
+        assert len(calls) == 1
+
+        state = db.get(RealtyWorkerState, 1)
+        state.last_worker_at = datetime.now(timezone.utc) - timedelta(seconds=181)
+        db.commit()
+
+        assert _process_delisted(db, object()) is True
+        assert len(calls) == 2
+        assert calls[1][1]["cursor"] == "delisted-cursor-1"
 
 
 def test_login_uses_password_hash_and_sets_session_cookie():
@@ -1542,9 +1631,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.29" in page.text
+    assert "product.js?v=0.3.30" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.29")
+    bundle = client.get("/static/product.js?v=0.3.30")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1680,9 +1769,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.29" in page.text
+    assert "product.js?v=0.3.30" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.29")
+    bundle = client.get("/static/product.js?v=0.3.30")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -1827,9 +1916,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.29" in page.text
+    assert "product.js?v=0.3.30" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.29")
+    bundle = client.get("/static/product.js?v=0.3.30")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -1948,9 +2037,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.29" in page.text
+    assert "product.js?v=0.3.30" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.29")
+    bundle = client.get("/static/product.js?v=0.3.30")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text
