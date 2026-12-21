@@ -394,3 +394,46 @@ This repository, not chat memory, is the source of truth for project progress.
 - The current project goal is multiple independent source collectors/adapters for Avito, Yandex Realty, Cian and Domclick, not synchronizing only the authenticated owner's Avito account.
 - Do not bypass authentication, CAPTCHA, signed gates, firewall controls or rate limits; do not represent partial results as a complete platform-wide catalogue.
 - Next work must prioritize acquiring/importing real source records and making them visible in the public catalogue, not unrelated catalogue features.
+
+
+## Isolated Next.js + Go + MySQL migration checkpoint — 2026-12-21
+
+This is a separate migration track. It does not replace the legacy Python/FastAPI + PostgreSQL implementation on main.
+
+- **Migration branch:** migration/next-go-mysql-static-2026-12-21
+- **Latest code commit at this checkpoint:** 1f4a6ede09c04896757ee4850e2c236f337c4963
+- **Observed legacy main head:** 092b6c671c37f0687e8ad603b96de74fcab69d60
+- **Production/deployment:** no deployment, DNS change, database migration or branch merge was performed.
+
+### Implemented and committed
+
+- Static Next.js frontend and Go/Gin API with MySQL 8.4; independent feed, Telegram and reconciliation workers.
+- Registration, verified-email sessions, email verification/resend and password reset; encrypted SMTP/Metrapi/Telegram integration secrets; one-time first-admin bootstrap and admin role controls.
+- Saved searches with create/edit/delete, Telegram link/preferences and a persistent deduplicated delivery outbox with retry handling.
+- CRM API keys with hash-only storage, single-view token creation, revocation, protected read-only listing endpoints and CORS support for Authorization / X-API-Key.
+- Account dashboard, profile/support conversations, referral tracking, payout requests, ledger-based top-ups/refunds and admin-managed subscription status/expiry.
+- Filtered catalogue, authenticated map/listing details, public approximate coordinates, source photos and price history; listing results are hidden from anonymous visitors at both API and frontend level.
+- A server-calculated **Подходит под ГОС** badge shared with the search rule: one-room apartment sale, confirmed private_owner, build year 2000 through current year. It is a screening aid, not confirmation of legal eligibility.
+- Metrapi feed cadence is at least 20 seconds per saved search; the shared provider request gate is 2.2 seconds across workers. The client reads detail.retry_after from JSON 429 responses. Cooldown persistence is transactionally locked so it cannot overwrite another worker's last-request timestamp.
+- The common Metrapi worker-state row is seeded during migration; workers wait until that row exists before starting.
+- Russian labels are applied to account/admin statuses, property and deal types, saved-search filter names, seller classes, data sources and payout banks.
+- .env.example no longer assumes the live hostname; Compose requires an explicit PUBLIC_BASE_URL. Isolated staging deployment steps are documented in docs/DEPLOY_NEXT_GO_MYSQL.md; legacy VDS instructions are marked as legacy.
+
+### Validation at this checkpoint
+
+- Commit 100a69aa639b54b97af286a8aae852614c227a72: frontend and backend CI completed successfully (run 50806669731).
+- The subsequent worker regression test initially failed because it compared microseconds against MySQL's second-precision DATETIME. The test timestamp was corrected to Truncate(time.Second) in commit 1f4a6ede09c04896757ee4850e2c236f337c4963.
+- CI for that latest commit was queued as run 50807340881 at the time this checkpoint was written. Do not mark the latest backend worker tests passed until that run reports success.
+
+### Remaining release blockers
+
+- No actual Metrapi production key/authorized partner feed has been activated and no real listing import has been verified. No synthetic/demo properties were inserted.
+- Live SMTP and Telegram deliveries still require real protected credentials and end-to-end testing on the target staging host.
+- A PostgreSQL-to-MySQL transformation for existing production accounts, balances, saved searches and listings is not implemented; MySQL starts empty.
+- No payment provider or online checkout is selected; subscription changes are administrator-managed.
+- Privacy/terms content needs legal review; full responsive acceptance and pixel-parity review against the original host remain incomplete.
+- Production backup/restore and rollback rehearsal, security review and explicit cutover approval remain mandatory.
+
+### Exact next step
+
+Review the workflow run for the latest migration code commit, fix only concrete failures, then run one final frontend/backend CI check. Stage only on a separate hostname/database after credentials and authorised source rights are confirmed. Keep the existing live deployment unchanged until a separately approved migration plan is complete.
