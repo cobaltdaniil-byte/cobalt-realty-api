@@ -799,14 +799,18 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.28" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.28")
+    assert "/static/product.js?v=0.3.29" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.29")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
     assert "Зона сбора Metrapi" not in browser_bundle.text
     assert "city_code" not in browser_bundle.text
     assert "/api/v1/metrapi/cities" not in browser_bundle.text
+    assert 'id="citySelect"' in browser_bundle.text
+    assert 'id="regionSelect"' in browser_bundle.text
+    assert '<select name="city"' in browser_bundle.text
+    assert '<select name="region"' in browser_bundle.text
     assert "Сохранённые поиски" in browser_bundle.text
     assert "detailMainPhoto" in browser_bundle.text
     luxury_css = client.get("/static/luxury.css?v=5")
@@ -957,7 +961,7 @@ def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
 def test_admin_and_user_authentication_are_separate():
     assert client.get("/admin/login").status_code == 200
     assert client.get("/login").status_code == 200
-    browser_bundle = client.get("/static/product.js?v=0.3.28")
+    browser_bundle = client.get("/static/product.js?v=0.3.29")
     assert browser_bundle.status_code == 200
     assert "Вход администратора" in browser_bundle.text
     assert "Вход пользователя" in browser_bundle.text
@@ -1196,6 +1200,36 @@ def test_saved_search_validation_and_limit_fields():
     }).status_code == 422
 
 
+def test_catalog_location_directory_returns_city_and_region_dropdown_values():
+    create_ufa = create_listing(listing_payload(
+        source_listing_id="location-directory-ufa",
+        city="Уфа",
+        region="Башкортостан",
+        unit_number="LOC-UFA-1",
+    ))
+    create_sterlitamak = create_listing(listing_payload(
+        source_listing_id="location-directory-sterlitamak",
+        city="Стерлитамак",
+        region="Республика Башкортостан",
+        unit_number="LOC-STER-1",
+    ))
+    assert create_ufa.status_code == 200, create_ufa.text
+    assert create_sterlitamak.status_code == 200, create_sterlitamak.text
+
+    response = client.get("/api/v1/catalog/locations")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    bashkortostan = next(
+        region for region in data["regions"]
+        if region["value"] in {"Башкортостан", "Республика Башкортостан"}
+    )
+    assert bashkortostan["count"] == 2
+    assert {
+        item["value"] for item in data["cities"]
+        if item["region"] == bashkortostan["value"]
+    } >= {"Уфа", "Стерлитамак"}
+
+
 def test_catalogue_region_filter_matches_republic_prefix_variant():
     seed_account("sterlitamak-reader@example.test", "Покупатель", "secure-sterlitamak-password")
     created = create_listing(listing_payload(
@@ -1298,10 +1332,35 @@ def test_public_catalog_ui_has_registration_but_no_admin_login_link():
     page = client.get("/login")
     assert page.status_code == 200
     assert 'href="/admin/login"' not in page.text
-    bundle = client.get("/static/product.js?v=0.3.28")
+    bundle = client.get("/static/product.js?v=0.3.29")
     assert bundle.status_code == 200
     assert 'href="/register?next=' in bundle.text
     assert 'href="/admin/login">Вход администратора' not in bundle.text
+
+
+def test_underfilled_city_catalogue_requests_a_metrapi_page_even_with_one_local_match(monkeypatch):
+    calls = []
+
+    def fake_preview(db, filters, limit):
+        calls.append((filters, limit))
+        return {"status": "loaded", "imported": 0, "reported_count": 24, "message": "Metrapi вернул объявления."}
+
+    monkeypatch.setattr(web_module, "_load_metrapi_preview", fake_preview)
+    seed_account("catalog-reader-ufa@example.test", "Покупатель", "secure-ufa-password")
+    created = create_listing(listing_payload(
+        source_listing_id="underfilled-ufa-city",
+        city="Уфа",
+        region="Башкортостан",
+        unit_number="UNDERFILLED-UFA-1",
+    ))
+    assert created.status_code == 200, created.text
+
+    response = client.get("/web/listings", params={"city": "Уфа"})
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == 1
+    assert response.json()["metrapi"]["status"] == "loaded"
+    assert calls and calls[0][0]["city"] == "Уфа"
+    assert calls[0][1] == 30
 
 
 def test_empty_homepage_catalog_attempts_a_bounded_metrapi_fill(monkeypatch):
@@ -1317,7 +1376,7 @@ def test_empty_homepage_catalog_attempts_a_bounded_metrapi_fill(monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["metrapi"]["status"] == "loaded"
     assert calls and calls[0][0]["city"] is None
-    assert calls[0][1] == 30
+    assert calls[0][1] == 50
 
 
 def test_login_uses_password_hash_and_sets_session_cookie():
@@ -1483,9 +1542,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.28" in page.text
+    assert "product.js?v=0.3.29" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.28")
+    bundle = client.get("/static/product.js?v=0.3.29")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1621,9 +1680,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.28" in page.text
+    assert "product.js?v=0.3.29" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.28")
+    bundle = client.get("/static/product.js?v=0.3.29")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -1768,9 +1827,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.28" in page.text
+    assert "product.js?v=0.3.29" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.28")
+    bundle = client.get("/static/product.js?v=0.3.29")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -1889,9 +1948,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.28" in page.text
+    assert "product.js?v=0.3.29" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.28")
+    bundle = client.get("/static/product.js?v=0.3.29")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text
