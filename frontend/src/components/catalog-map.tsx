@@ -2,11 +2,11 @@
 
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
-import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {api,Listing,ListingPage,money} from "@/lib/api";
 
 type GeoListing=Listing&{latitude?:number;longitude?:number};
+type LeafletModule=typeof import("leaflet");
 function safePoint(item:GeoListing):[number,number]|null{
  if(typeof item.latitude!=="number"||typeof item.longitude!=="number")return null;
  if(!Number.isFinite(item.latitude)||!Number.isFinite(item.longitude))return null;
@@ -14,8 +14,10 @@ function safePoint(item:GeoListing):[number,number]|null{
  return [item.latitude,item.longitude];
 }
 export default function CatalogMap(){
- const mapRef=useRef<L.Map|null>(null);
- const markers=useRef<Map<number,L.Marker>>(new Map());
+ const mapRef=useRef<import("leaflet").Map|null>(null);
+ const markers=useRef<Map<number,import("leaflet").Marker>>(new Map());
+ const leafletRef=useRef<LeafletModule|null>(null);
+ const [mapReady,setMapReady]=useState(false);
  const [items,setItems]=useState<GeoListing[]>([]);
  const [selected,setSelected]=useState<number|null>(null);
  const [error,setError]=useState("");
@@ -27,11 +29,22 @@ export default function CatalogMap(){
  const [routeTo,setRouteTo]=useState<[number,number]|null>(null);
 
  useEffect(()=>{
-  if(mapRef.current)return;
-  const map=L.map("catalog-map",{center:[54.7,55.0],zoom:9,scrollWheelZoom:true});
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
-  mapRef.current=map;
-  return()=>{map.remove();mapRef.current=null;markers.current.clear()};
+  let disposed=false;
+  void import("leaflet").then(leaflet=>{
+   if(disposed)return;
+   leafletRef.current=leaflet;
+   const map=leaflet.default.map("catalog-map",{center:[54.7,55.0],zoom:9,scrollWheelZoom:true});
+   leaflet.default.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+   mapRef.current=map;
+   setMapReady(true);
+  }).catch(()=>setError("Не удалось загрузить карту."));
+  return()=>{
+   disposed=true;
+   mapRef.current?.remove();
+   mapRef.current=null;
+   leafletRef.current=null;
+   markers.current.clear();
+  };
  },[]);
 
  async function load(){
@@ -46,9 +59,9 @@ export default function CatalogMap(){
    const result=await api<ListingPage>("/v1/listings?"+p.toString());
    const rows=result.items as GeoListing[];
    setItems(rows);
-   const map=mapRef.current;if(!map)return;
+   const map=mapRef.current;const L=leafletRef.current?.default;if(!map||!L)return;
    markers.current.forEach(m=>m.remove());markers.current.clear();
-   const bounds:L.LatLngExpression[]=[];
+   const bounds:import("leaflet").LatLngExpression[]=[];
    rows.forEach(item=>{
     const point=safePoint(item);if(!point)return;
     const marker=L.marker(point).addTo(map);
@@ -63,10 +76,10 @@ export default function CatalogMap(){
     marker.on("click",()=>{setSelected(item.id)});
     markers.current.set(item.id,marker);bounds.push(point);
    });
-   if(bounds.length)map.fitBounds(bounds as L.LatLngBoundsExpression,{padding:[28,28],maxZoom:13});
+   if(bounds.length)map.fitBounds(bounds as import("leaflet").LatLngBoundsExpression,{padding:[28,28],maxZoom:13});
   }catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить объекты на карту.");}
  }
- useEffect(()=>{void load()},[]);
+ useEffect(()=>{if(mapReady)void load()},[mapReady]);
  function buildRoute(){
   if(!routeTo||!centerLat||!centerLon){setError("Укажите координаты начальной точки и выберите объект.");return;}
   const lat=Number(centerLat),lon=Number(centerLon);

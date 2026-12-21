@@ -11,6 +11,7 @@ import (
  "time"
 
  "github.com/gin-gonic/gin"
+ "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/catalog"
  "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models"
  "gorm.io/gorm"
 )

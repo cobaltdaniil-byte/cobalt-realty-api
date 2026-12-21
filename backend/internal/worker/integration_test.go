@@ -73,7 +73,7 @@ func TestDeliveryIsCancelledWhenFiltersOrSubscriptionChange(t *testing.T){
  db:=testDB(t);user,search:=addActiveUser(t,db);w:=New(db,"","")
  row:=models.TelegramDelivery{UserID:user.ID,DedupKey:"group:delivery-check",SavedSearchID:search.ID,SearchName:search.Name,FiltersSnapshot:search.Filters,NotificationsEnabledAt:*search.NotificationsEnabledAt,ListingSnapshot:json.RawMessage(`{"title":"Test","photos":[]}`),Status:"pending",NextAttemptAt:time.Now().UTC(),LeaseOwner:w.OwnerID}
  if err:=db.Create(&row).Error;err!=nil{t.Fatal(err)}
- _,_,valid:=w.deliveryStillValid(row);if !valid{t.Fatal("valid pending delivery was rejected")}
+ _,_,valid:=w.deliveryStillValid(row);if !valid{t.Fatalf("valid pending delivery was rejected: %s",w.deliveryValidationReason(row))}
  search.Filters=json.RawMessage(`{"city":"Ишимбай","property_type":"apartment"}`)
  if err:=db.Save(&search).Error;err!=nil{t.Fatal(err)}
  _,_,valid=w.deliveryStillValid(row);if valid{t.Fatal("delivery with stale filter snapshot must be rejected")}

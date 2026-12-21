@@ -176,3 +176,23 @@ func(w *Worker)setTelegramUserNextAllowed(userID uint64,next time.Time)error{
   return tx.Save(&state).Error
  })
 }
+
+func(w *Worker)deliveryValidationReason(row models.TelegramDelivery)string{
+ var queued models.TelegramDelivery
+ if err:=w.DB.First(&queued,row.ID).Error;err!=nil{return "queue item not found: "+err.Error()}
+ if queued.Status!="pending"{return "queue status: "+queued.Status}
+ if queued.LeaseOwner!=w.OwnerID{return "lease owner mismatch"}
+ var search models.SavedSearch
+ if err:=w.DB.First(&search,row.SavedSearchID).Error;err!=nil{return "saved search not found"}
+ if search.UserID!=row.UserID{return "user ID mismatch"}
+ if !search.NotificationsEnabled{return "search notifications are disabled"}
+ if search.NotificationsEnabledAt==nil{return "search notification timestamp missing"}
+ if !sameDatabaseTime(*search.NotificationsEnabledAt,row.NotificationsEnabledAt){return "notification timestamp mismatch"}
+ if !sameJSON(cleanFilterJSON(search.Filters),row.FiltersSnapshot){return "saved search filter snapshot mismatch"}
+ if !searchEligible(w.DB,search){return "user, subscription or Telegram link is not eligible"}
+ var link models.TelegramLink
+ if err:=w.DB.Where("user_id = ?",row.UserID).First(&link).Error;err!=nil{return "Telegram link missing"}
+ if !link.Enabled{return "Telegram link disabled"}
+ if !link.NotificationsEnabled{return "Telegram notifications disabled"}
+ return "unknown validation failure"
+}
