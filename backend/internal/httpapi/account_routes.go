@@ -11,7 +11,6 @@ import (
  "time"
 
  "github.com/gin-gonic/gin"
- "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/catalog"
  "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models"
  "gorm.io/gorm"
 )
@@ -23,7 +22,7 @@ func(s *Server)updateSavedSearch(c *gin.Context){
  var search models.SavedSearch
  if err:=s.db.Where("id = ? AND user_id = ?",id,u.ID).First(&search).Error;err!=nil{c.JSON(404,gin.H{"error":"Сохранённый поиск не найден."});return}
  var filters map[string]any;_=json.Unmarshal(body.Filters,&filters)
- if !hasSearchGeography(filters){c.JSON(400,gin.H{"error":"Для сохранённого поиска укажите город или регион."});return}
+ if !hasSearchGeography(filters)||catalog.IsNationwideFilters(filters){c.JSON(400,gin.H{"error":"Для уведомлений укажите конкретный город или регион. Поиск по всей России не поддерживается."});return}
  search.Name=strings.TrimSpace(body.Name);search.Filters=body.Filters
  if err:=s.db.Save(&search).Error;err!=nil{c.JSON(409,gin.H{"error":"Не удалось обновить поиск."});return}
  var state models.SavedSearchFeedState
@@ -91,6 +90,9 @@ func(s *Server)toggleTelegramNotifications(c *gin.Context){
    var searches []models.SavedSearch
    if err:=tx.Where("user_id = ? AND notifications_enabled = ?",u.ID,true).Find(&searches).Error;err!=nil{return err}
    for _,search:=range searches{
+    searchFilters:=decodeRawJSON(search.Filters)
+    filterMap,_:=searchFilters.(map[string]any)
+    if !hasSearchGeography(filterMap)||catalog.IsNationwideFilters(filterMap){continue}
     var state models.SavedSearchFeedState
     if err:=tx.First(&state,search.ID).Error;err==nil{
      state.Cursor="";state.SinceAt=now;state.FilterSnapshot=search.Filters;state.NextPollAt=now;state.LastError="";state.LeaseOwner="";state.LeaseUntil=nil

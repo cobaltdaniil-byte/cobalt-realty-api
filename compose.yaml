@@ -25,7 +25,7 @@ services:
       SESSION_DOMAIN: ${SESSION_DOMAIN:-}
       INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:?Set INTEGRATION_ENCRYPTION_KEY in .env}
       METRAPI_BASE_URL: https://api.metrapi.ru
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://dom.cobaltinc.ru}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://avito.cobaltinc.ru}
     depends_on:
       mysql:
         condition: service_healthy

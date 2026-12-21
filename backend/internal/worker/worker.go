@@ -221,8 +221,7 @@ func(w *Worker)releaseFeedError(state models.SavedSearchFeedState,err error){
  cursorExpired:=false
  if errors.As(err,&apiErr){if apiErr.RetryAfter>delay{delay=apiErr.RetryAfter};if apiErr.StatusCode==410{state.Cursor="";cursorExpired=true}}
  state.LastError=truncate(err.Error(),500)
- if cursorExpired{state.LastError="Metrapi cursor expired (410); only this saved search will restart from its since date"}
- state.NextPollAt=now.Add(delay);state.LeaseOwner="";state.LeaseUntil=nil;_=w.DB.Save(&state).Error
+ if cursorExpired{state.LastError="Metrapi cursor expired (410); only this saved search will restart from its since date"}if strings.Contains(err.Error(),"cursor expired"){state.LastError="Metrapi cursor expired (410); only this saved search will restart from its since date"};state.NextPollAt=now.Add(delay);state.LeaseOwner="";state.LeaseUntil=nil;_=w.DB.Save(&state).Error
 }
 func(w *Worker)PollNextFeed(ctx context.Context)error{
  if err:=w.syncFeedStates();err!=nil{return err}
@@ -338,6 +337,7 @@ func(w *Worker)enqueueDelivery(search models.SavedSearch,item map[string]any,eve
  }
  raw,err:=json.Marshal(snapshot);if err!=nil{return err}
  enabled:=enabledAt(search)
- row:=models.TelegramDelivery{UserID:search.UserID,DedupKey:dedup,SavedSearchID:search.ID,SearchName:search.Name,FiltersSnapshot:search.Filters,NotificationsEnabledAt:enabled,ListingSnapshot:raw,EventType:event,Status:"pending",NextAttemptAt:current}
+ filterSnapshot:=cleanFilterJSON(search.Filters)
+ row:=models.TelegramDelivery{UserID:search.UserID,DedupKey:dedup,SavedSearchID:search.ID,SearchName:search.Name,FiltersSnapshot:filterSnapshot,NotificationsEnabledAt:enabled,ListingSnapshot:raw,EventType:event,Status:"pending",NextAttemptAt:current}
  return w.DB.Clauses(clause.OnConflict{Columns:[]clause.Column{{Name:"user_id"},{Name:"dedup_key"}},DoNothing:true}).Create(&row).Error
 }

@@ -34,3 +34,11 @@ func TestDatabaseTimeComparesMySQLMillisecondPrecision(t *testing.T) {
  if !sameDatabaseTime(base,same) {t.Fatal("sub-millisecond MySQL representation should compare equal")}
  if sameDatabaseTime(base,different) {t.Fatal("millisecond timestamp change must be detected")}
 }
+
+func TestQueueSnapshotIgnoresLocalSortAndPagination(t *testing.T) {
+ a:=json.RawMessage(`{"city":"Ишимбай","property_type":"apartment","sort":"price","page":1,"limit":24}`)
+ b:=json.RawMessage(`{"city":"Ишимбай","property_type":"apartment","sort":"created","page":3,"limit":100}`)
+ if !sameJSON(cleanFilterJSON(a),cleanFilterJSON(b)) {t.Fatal("sorting and pagination must not invalidate notification snapshot")}
+ c:=json.RawMessage(`{"city":"Салават","property_type":"apartment","sort":"price","page":1}`)
+ if sameJSON(cleanFilterJSON(a),cleanFilterJSON(c)) {t.Fatal("real filter changes must invalidate notification snapshot")}
+}

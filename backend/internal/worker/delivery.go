@@ -51,7 +51,7 @@ func(w *Worker)deliveryStillValid(row models.TelegramDelivery)(models.SavedSearc
  if w.DB.First(&queued,row.ID).Error!=nil||queued.Status!="pending"||queued.LeaseOwner!=w.OwnerID{return models.SavedSearch{},models.TelegramLink{},false}
  var search models.SavedSearch
  if w.DB.First(&search,row.SavedSearchID).Error!=nil||search.UserID!=row.UserID{return search,models.TelegramLink{},false}
- if !search.NotificationsEnabled||search.NotificationsEnabledAt==nil||!sameDatabaseTime(*search.NotificationsEnabledAt,row.NotificationsEnabledAt)||!sameJSON(search.Filters,row.FiltersSnapshot){return search,models.TelegramLink{},false}
+ if !search.NotificationsEnabled||search.NotificationsEnabledAt==nil||!sameDatabaseTime(*search.NotificationsEnabledAt,row.NotificationsEnabledAt)||!sameJSON(cleanFilterJSON(search.Filters),row.FiltersSnapshot){return search,models.TelegramLink{},false}
  if !searchEligible(w.DB,search){return search,models.TelegramLink{},false}
  var link models.TelegramLink
  if w.DB.Where("user_id = ? AND enabled = ? AND notifications_enabled = ?",row.UserID,true,true).First(&link).Error!=nil{return search,link,false}

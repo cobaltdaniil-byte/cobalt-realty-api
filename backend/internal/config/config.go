@@ -20,7 +20,7 @@ func Load()(Config,error){
   AllowedOrigins:split(os.Getenv("ALLOWED_ORIGINS")),
   SessionSecure:strings.EqualFold(env("SESSION_SECURE","true"),"true"),
   MetrapiBaseURL:env("METRAPI_BASE_URL","https://api.metrapi.ru"),
-  PublicBaseURL:strings.TrimRight(env("PUBLIC_BASE_URL","https://dom.cobaltinc.ru"),"/"),
+  PublicBaseURL:strings.TrimRight(env("PUBLIC_BASE_URL","https://avito.cobaltinc.ru"),"/"),
  }
  if c.MySQLDSN==""{return c,fmt.Errorf("MYSQL_DSN is required")}
  if len(c.AllowedOrigins)==0{return c,fmt.Errorf("ALLOWED_ORIGINS is required")}
