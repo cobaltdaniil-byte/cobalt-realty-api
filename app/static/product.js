@@ -448,7 +448,10 @@
         cards.innerHTML = html || '<div class="empty"><b>' + emptyTitle + '</b><p class="muted">' + emptyCopy + '</p></div>';
       }
       loaded = append ? loaded + data.items.length : data.items.length;
-      count.textContent = total ? "Показано " + loaded + " из " + total : (data.catalog_population && data.catalog_population.status === "pending" ? "Начата загрузка истории" : "0 объявлений");
+      const catalogPending = data.catalog_population && data.catalog_population.status === "pending";
+      count.textContent = total
+        ? "Показано " + loaded + " из " + total + (catalogPending ? " · Загружаем историю: " + data.catalog_population.location : "")
+        : (catalogPending ? "Начата загрузка истории по " + data.catalog_population.location : "0 объявлений");
       loadMore.classList.toggle("hidden", loaded >= total);
     }
 
