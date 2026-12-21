@@ -1400,6 +1400,48 @@ def test_catalog_filter_facets_are_built_from_local_records(monkeypatch):
     assert response.json()["source"] == "local_database"
 
 
+def test_listing_photos_are_served_as_webp_from_file_cache_not_database(monkeypatch):
+    from types import SimpleNamespace
+
+    source_url = "https://img.example.test/property/original.jpg"
+    created = create_listing(listing_payload(
+        source_listing_id="photo-cache-route-001",
+        photos=[source_url],
+    ))
+    assert created.status_code == 200, created.text
+    listing_id = created.json()["id"]
+    endpoint = f"/media/listings/{listing_id}/0"
+
+    # Photo delivery is private because catalogue access requires an account.
+    assert client.get(endpoint).status_code == 401
+
+    seed_account("photo-reader@example.test", "Покупатель", "secure-photo-password")
+    calls = []
+
+    def fake_image_cache(url):
+        calls.append(url)
+        return SimpleNamespace(content=b"RIFF-webp-data", etag="photo-etag-001", cache_hit=False)
+
+    monkeypatch.setattr(web_module, "get_optimized_image", fake_image_cache)
+    response = client.get(endpoint)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "image/webp"
+    assert response.headers["cache-control"].startswith("private")
+    assert response.headers["etag"] == '"photo-etag-001"'
+    assert response.content == b"RIFF-webp-data"
+    assert calls == [source_url]
+
+    not_modified = client.get(endpoint, headers={"If-None-Match": '"photo-etag-001"'})
+    assert not_modified.status_code == 304
+
+    detail = client.get("/web/listings/" + listing_id)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["photos"] == [source_url]
+
+    client.post("/api/v1/account/logout")
+    assert client.get(endpoint).status_code == 401
+
+
 def test_metrapi_feed_scope_is_polled_at_three_minute_intervals(monkeypatch):
     from datetime import datetime, timedelta, timezone
     from app.integration_models import MetrapiFeedScope
