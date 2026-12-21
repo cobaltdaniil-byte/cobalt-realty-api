@@ -800,8 +800,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.37" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.37")
+    assert "/static/product.js?v=0.3.38" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.38")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -962,7 +962,7 @@ def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
 def test_admin_and_user_authentication_are_separate():
     assert client.get("/admin/login").status_code == 200
     assert client.get("/login").status_code == 200
-    browser_bundle = client.get("/static/product.js?v=0.3.37")
+    browser_bundle = client.get("/static/product.js?v=0.3.38")
     assert browser_bundle.status_code == 200
     assert "Вход администратора" in browser_bundle.text
     assert "Вход пользователя" in browser_bundle.text
@@ -1030,7 +1030,7 @@ def test_admin_login_accepts_account_login_without_email_input():
         ))
         db.commit()
 
-    browser_bundle = client.get("/static/product.js?v=0.3.37")
+    browser_bundle = client.get("/static/product.js?v=0.3.38")
     assert browser_bundle.status_code == 200
     assert "Логин администратора" in browser_bundle.text
     assert 'name="login" type="text"' in browser_bundle.text
@@ -1082,8 +1082,8 @@ def test_listing_browser_uses_russian_seller_and_build_status_labels():
         encoding="utf-8"
     )
     assert 'private_owner: "Частник"' in script
-    assert 'agent: "Риелтор"' in script
-    assert 'agency: "Риелтор"' in script
+    assert 'agent: "Агент"' in script
+    assert 'agency: "Агентство"' in script
     assert 'build_status: "Тип жилья"' in script
     assert 'secondary: "Вторичное жильё"' in script
     assert 'new: "Новостройка"' in script
@@ -1252,19 +1252,17 @@ def test_catalog_location_directory_returns_city_and_region_dropdown_values():
         region for region in data["regions"]
         if region["value"] in {"Башкортостан", "Республика Башкортостан"}
     )
-    assert bashkortostan["count"] == 2
+    assert bashkortostan["count"] == 1
     city_names = {
         item["value"] for item in data["cities"]
         if item["region"] == bashkortostan["value"]
     }
-    assert city_names >= {"Стерлитамак", "Ишимбай", "Салават"}
-    assert "Уфа" not in city_names
-    added_cities = {
+    assert city_names == {"Стерлитамак", "Ишимбай", "Салават"}
+    city_counts = {
         item["value"]: item["count"] for item in data["cities"]
         if item["region"] == bashkortostan["value"]
-        and item["value"] in {"Ишимбай", "Салават"}
     }
-    assert added_cities == {"Ишимбай": 0, "Салават": 0}
+    assert city_counts == {"Стерлитамак": 1, "Ишимбай": 0, "Салават": 0}
 
 
 def test_city_catalogue_search_queues_all_categories_without_calling_metrapi(monkeypatch):
@@ -1297,7 +1295,7 @@ def test_city_catalogue_search_queues_all_categories_without_calling_metrapi(mon
         assert feed.filters == seed.filters
 
 
-def test_all_cities_catalogue_search_queues_every_known_region(monkeypatch):
+def test_all_cities_catalogue_search_queues_only_three_selected_cities(monkeypatch):
     from app.metrapi_client import MetrapiClient
 
     def unexpected_upstream_call(*args, **kwargs):
@@ -1329,11 +1327,12 @@ def test_all_cities_catalogue_search_queues_every_known_region(monkeypatch):
 
     with TestingSessionLocal() as db:
         seeds = db.query(MetrapiCatalogSeed).all()
-        by_region = {seed.filters["region"]: seed for seed in seeds}
-        assert set(by_region) == {"Республика Башкортостан", "Татарстан"}
+        by_city = {seed.filters["locality"]: seed for seed in seeds}
+        assert set(by_city) == {"Салават", "Ишимбай", "Стерлитамак"}
         for seed in seeds:
             assert seed.filters["realty_type"] == ["flat", "house", "land", "commercial"]
             assert "deal_type" not in seed.filters
+            assert "region" not in seed.filters
             feed = db.get(MetrapiFeedScope, seed.scope_hash)
             assert feed is not None
             assert feed.filters == seed.filters
@@ -1404,7 +1403,7 @@ def test_catalogue_history_worker_retains_rate_limit_and_retries_after_cooldown(
         assert completed.last_error is None
 
 
-def test_ufa_is_hidden_and_does_not_queue_new_history_import():
+def test_only_configured_cities_are_available_and_queue_history_imports():
     seed_account("ufa-disabled-reader@example.test", "Покупатель", "secure-ufa-disabled-password")
     response = client.get("/web/listings", params={
         "city": "Уфа",
@@ -1415,10 +1414,11 @@ def test_ufa_is_hidden_and_does_not_queue_new_history_import():
     with TestingSessionLocal() as db:
         assert db.query(MetrapiCatalogSeed).count() == 0
 
-    from app.worker import _is_disabled_city_filter
-    assert _is_disabled_city_filter({"city": "Уфа"}) is True
-    assert _is_disabled_city_filter({"locality": "г. Уфа"}) is True
-    assert _is_disabled_city_filter({"city": "Ишимбай"}) is False
+    from app.worker import _is_supported_city_filter
+    assert _is_supported_city_filter({"city": "Уфа"}) is False
+    assert _is_supported_city_filter({"locality": "г. Салават"}) is True
+    assert _is_supported_city_filter({"city": "Ишимбай"}) is True
+    assert _is_supported_city_filter({"city": "Казань"}) is False
 
 
 def test_catalogue_history_worker_prioritizes_selected_city_over_broad_region(monkeypatch):
@@ -1592,7 +1592,7 @@ def test_public_catalog_ui_has_registration_but_no_admin_login_link():
     page = client.get("/login")
     assert page.status_code == 200
     assert 'href="/admin/login"' not in page.text
-    bundle = client.get("/static/product.js?v=0.3.37")
+    bundle = client.get("/static/product.js?v=0.3.38")
     assert bundle.status_code == 200
     assert 'href="/register?next=' in bundle.text
     assert 'href="/admin/login">Вход администратора' not in bundle.text
@@ -1607,14 +1607,14 @@ def test_catalog_search_reads_only_local_database(monkeypatch):
     monkeypatch.setattr(MetrapiClient, "get", unexpected_upstream_call)
     seed_account("catalog-reader-ufa@example.test", "Покупатель", "secure-ufa-password")
     created = create_listing(listing_payload(
-        source_listing_id="local-only-ufa-city",
-        city="Уфа",
+        source_listing_id="local-only-sterlitamak-city",
+        city="Стерлитамак",
         region="Башкортостан",
-        unit_number="LOCAL-UFA-1",
+        unit_number="LOCAL-STER-1",
     ))
     assert created.status_code == 200, created.text
 
-    response = client.get("/web/listings", params={"city": "Уфа"})
+    response = client.get("/web/listings", params={"city": "Стерлитамак"})
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["total"] == 1
@@ -1622,10 +1622,10 @@ def test_catalog_search_reads_only_local_database(monkeypatch):
     assert data["refresh_interval_seconds"] == 180
     assert "metrapi" not in data
 
-    empty = client.get("/web/listings", params={"city": "Стерлитамак"})
-    assert empty.status_code == 200, empty.text
-    assert empty.json()["total"] == 0
-    assert empty.json()["source"] == "local_database"
+    unsupported = client.get("/web/listings", params={"city": "Уфа"})
+    assert unsupported.status_code == 200, unsupported.text
+    assert unsupported.json()["total"] == 0
+    assert unsupported.json()["source"] == "local_database"
 
 
 def test_catalog_filter_facets_are_built_from_local_records(monkeypatch):
@@ -1933,9 +1933,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.37" in page.text
+    assert "product.js?v=0.3.38" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.37")
+    bundle = client.get("/static/product.js?v=0.3.38")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -2071,9 +2071,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.37" in page.text
+    assert "product.js?v=0.3.38" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.37")
+    bundle = client.get("/static/product.js?v=0.3.38")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -2218,9 +2218,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.37" in page.text
+    assert "product.js?v=0.3.38" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.37")
+    bundle = client.get("/static/product.js?v=0.3.38")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -2339,9 +2339,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.37" in page.text
+    assert "product.js?v=0.3.38" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.37")
+    bundle = client.get("/static/product.js?v=0.3.38")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text
