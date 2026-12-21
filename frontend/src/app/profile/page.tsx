@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {useCallback,useEffect,useState} from "react";
 import {api} from "@/lib/api";
+import {statusLabel} from "@/lib/status-labels";
 
 type Me={id:number;email:string;name:string;city?:string;theme?:string;balance_cents:number;subscription?:{status:string;active:boolean;expires_at?:string}};
 type Favorite={id:number;property_object_id:number;created_at:string};
@@ -71,7 +72,7 @@ export default function ProfilePage(){
    <section className="account-section">
     <div className="account-section-head"><div><h2>Обращения в поддержку</h2><p>Откройте тикет, чтобы прочитать ответы и продолжить переписку.</p></div><b>{tickets.length}</b></div>
     <div className="support-conversation">
-     <div className="ticket-list">{tickets.map(t=><button type="button" className={"ticket-row ticket-select"+(ticketId===t.id?" active":"")} key={t.id} onClick={()=>void openTicket(t.id)}><b>#{t.id} · {t.subject}</b><span>{t.status}</span><small>{date(t.updated_at)}</small></button>)}{!tickets.length&&<div className="empty-account">Обращений пока нет.</div>}</div>
+     <div className="ticket-list">{tickets.map(t=><button type="button" className={"ticket-row ticket-select"+(ticketId===t.id?" active":"")} key={t.id} onClick={()=>void openTicket(t.id)}><b>#{t.id} · {t.subject}</b><span>{statusLabel("ticket",t.status)}</span><small>{date(t.updated_at)}</small></button>)}{!tickets.length&&<div className="empty-account">Обращений пока нет.</div>}</div>
      <div className="conversation-panel">
       <b>{ticketId?"Обращение #"+ticketId:"Выберите обращение"}</b>
       {ticketId&&<>

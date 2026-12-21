@@ -3,6 +3,7 @@
 import {useEffect,useState} from "react";
 import Link from "next/link";
 import {api} from "@/lib/api";
+import {statusLabel} from "@/lib/status-labels";
 
 type Partner={code:string;url:string;referred_count:number;approved_reward_cents:number;pending_reward_cents:number;events:{id:number;referred_id:number;status:string;reward_cents:number;created_at:string}[]};
 type Payout={ID:number;id?:number;AmountCents:number;amount_cents?:number;BankCode:string;bank_code?:string;Status:string;status?:string;CreatedAt:string;created_at?:string};
@@ -39,8 +40,8 @@ export default function PartnerPage(){
     <label className="recipient-field">Реквизиты для выплаты<input value={recipient} onChange={e=>setRecipient(e.target.value)} placeholder="Номер карты, счёта или телефон СБП"/></label>
     <button className="btn primary" onClick={requestPayout} disabled={!amount||!recipient.trim()}>Отправить заявку</button>
    </div><small className="account-hint">Реквизиты шифруются на сервере и не показываются обратно в кабинете.</small></section>
-   <section className="account-section"><div className="account-section-head"><div><h2>История начислений</h2><p>Регистрации по реферальной ссылке и статус начисления.</p></div></div><div className="ticket-list">{partner.events.map(e=><div className="ticket-row" key={e.id}><b>Пользователь #{e.referred_id}</b><span>{e.status}</span><small>{money(e.reward_cents)} · {fmt(e.created_at)}</small></div>)}{!partner.events.length&&<div className="empty-account">Пока нет приглашённых пользователей.</div>}</div></section>
-   <section className="account-section"><div className="account-section-head"><div><h2>Заявки на выплату</h2><p>История статусов заявок.</p></div></div><div className="ticket-list">{payouts.map((p,i)=>{const id=p.id??p.ID;const cents=p.amount_cents??p.AmountCents;const status=p.status??p.Status;const created=p.created_at??p.CreatedAt;return <div className="ticket-row" key={id??i}><b>Заявка #{id} · {money(cents)}</b><span>{status}</span><small>{p.bank_code??p.BankCode} · {fmt(created)}</small></div>})}{!payouts.length&&<div className="empty-account">Заявок на выплату пока нет.</div>}</div></section>
+   <section className="account-section"><div className="account-section-head"><div><h2>История начислений</h2><p>Регистрации по реферальной ссылке и статус начисления.</p></div></div><div className="ticket-list">{partner.events.map(e=><div className="ticket-row" key={e.id}><b>Пользователь #{e.referred_id}</b><span>{statusLabel("referral",e.status)}</span><small>{money(e.reward_cents)} · {fmt(e.created_at)}</small></div>)}{!partner.events.length&&<div className="empty-account">Пока нет приглашённых пользователей.</div>}</div></section>
+   <section className="account-section"><div className="account-section-head"><div><h2>Заявки на выплату</h2><p>История статусов заявок.</p></div></div><div className="ticket-list">{payouts.map((p,i)=>{const id=p.id??p.ID;const cents=p.amount_cents??p.AmountCents;const status=p.status??p.Status;const created=p.created_at??p.CreatedAt;return <div className="ticket-row" key={id??i}><b>Заявка #{id} · {money(cents)}</b><span>{statusLabel("payout",status)}</span><small>{p.bank_code??p.BankCode} · {fmt(created)}</small></div>})}{!payouts.length&&<div className="empty-account">Заявок на выплату пока нет.</div>}</div></section>
   </>}
  </section>;
 }

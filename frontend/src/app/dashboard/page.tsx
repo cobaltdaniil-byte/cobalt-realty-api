@@ -3,6 +3,7 @@
 import Link from "next/link";
 import {useCallback,useEffect,useState} from "react";
 import {api} from "@/lib/api";
+import {statusLabel} from "@/lib/status-labels";
 
 type Me={id:number;email:string;name:string;city?:string;theme?:string;balance_cents?:number;is_admin?:boolean;subscription?:{status?:string;active:boolean;expires_at?:string|null}};
 type Saved={id:number;name:string;filters:Record<string,unknown>;notifications_enabled:boolean;notifications_enabled_at?:string};
@@ -148,7 +149,7 @@ export default function Dashboard(){
    <section className="account-section">
     <div className="account-section-head"><div><h2>Поддержка</h2><p>Создайте обращение и следите за его статусом.</p></div><b>{tickets.length} обращений</b></div>
     <div className="ticket-compose"><input value={ticketSubject} onChange={e=>setTicketSubject(e.target.value)} placeholder="Тема обращения"/><textarea value={ticketMessage} onChange={e=>setTicketMessage(e.target.value)} placeholder="Опишите вопрос или проблему"/><button className="btn primary" disabled={!ticketSubject.trim()||!ticketMessage.trim()} onClick={createTicket}>Создать обращение</button></div>
-    <div className="ticket-list">{tickets.map(t=><div className="ticket-row" key={t.id}><b>#{t.id} · {t.subject}</b><span>{t.status==="open"?"Открыто":t.status}</span><small>Создано: {fmt(t.created_at)}</small></div>)}{!tickets.length&&<div className="empty-account">Обращений пока нет.</div>}</div>
+    <div className="ticket-list">{tickets.map(t=><div className="ticket-row" key={t.id}><b>#{t.id} · {t.subject}</b><span>{statusLabel("ticket",t.status)}</span><small>Создано: {fmt(t.created_at)}</small></div>)}{!tickets.length&&<div className="empty-account">Обращений пока нет.</div>}</div>
    </section>
   </>}
  </section>;
