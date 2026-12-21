@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, init_db
 from app.integration_models import (
-    IntegrationSettings, MetrapiFeedScope, MetrapiSearchCursor, RealtyWorkerState,
+    IntegrationSettings, MetrapiCatalogSeed, MetrapiFeedScope, MetrapiSearchCursor, RealtyWorkerState,
     TelegramDelivery, TelegramLink, TelegramLinkToken,
 )
 from app.metrapi_client import (
@@ -379,6 +379,10 @@ def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
             json.dumps(geographic, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
         desired[scope_hash] = geographic
+    # City/region backfills also need an ongoing change-feed cursor even when
+    # nobody has created a personal saved search for that geography.
+    for seed in db.query(MetrapiCatalogSeed).all():
+        desired[seed.scope_hash] = dict(seed.filters or {})
     existing = {row.scope_hash: row for row in db.query(MetrapiFeedScope).all()}
     for scope_hash, geographic in desired.items():
         row = existing.get(scope_hash)
@@ -394,6 +398,65 @@ def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
         if scope_hash not in desired:
             db.delete(row)
     db.commit()
+
+
+def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
+    """Import one historical page for the oldest requested city/region catalogue scope."""
+    scope = (
+        db.query(MetrapiCatalogSeed)
+        .filter(
+            MetrapiCatalogSeed.seeded.is_(False),
+            MetrapiCatalogSeed.last_error.is_(None),
+        )
+        .order_by(MetrapiCatalogSeed.last_sync_at.asc().nullsfirst(), MetrapiCatalogSeed.scope_hash.asc())
+        .first()
+    )
+    if scope is None:
+        return False
+
+    filters = dict(scope.filters or {})
+    params = {**filters, "limit": SEED_PAGE_LIMIT, "price_history": 1}
+    if scope.items_cursor:
+        params["cursor"] = scope.items_cursor
+
+    # Store an attempt time before contacting Metrapi. The global error gate
+    # handles quota/transport failures and prevents a fast retry loop.
+    scope.last_sync_at = _utcnow()
+    db.add(scope)
+    db.commit()
+
+    try:
+        response = _api_get(db, client, "/v1/items", params)
+    except MetrapiError as exc:
+        if exc.status_code != 400:
+            raise
+        scope.last_error = str(exc)[:500]
+        scope.seeded = True
+        db.add(scope)
+        db.commit()
+        logger.warning(
+            "Metrapi catalogue backfill disabled after invalid scope=%s error=%s",
+            scope.scope_hash[:12], exc,
+        )
+        return True
+
+    records = response.get("items") or []
+    imported = 0
+    for item in records:
+        if isinstance(item, dict) and _persist_item(db, item):
+            imported += 1
+    next_cursor = response.get("next_cursor")
+    scope.items_cursor = str(next_cursor) if next_cursor is not None else None
+    scope.seeded = next_cursor is None
+    scope.last_sync_at = _utcnow()
+    scope.last_error = None
+    db.add(scope)
+    db.commit()
+    logger.info(
+        "Metrapi catalogue backfill scope=%s page=%s imported=%s complete=%s",
+        scope.scope_hash[:12], len(records), imported, scope.seeded,
+    )
+    return True
 
 
 def _poll_one_feed_scope(
@@ -617,7 +680,8 @@ def tick() -> None:
         # Clean cursor state even when no active geographic searches remain.
         _ensure_search_cursors(db, searches)
         _ensure_feed_scopes(db, scoped_searches)
-        if not scoped_searches:
+        catalog_seed_count = db.query(MetrapiCatalogSeed).count()
+        if not scoped_searches and not catalog_seed_count:
             return
 
         client = MetrapiClient(api_key)
@@ -634,9 +698,14 @@ def tick() -> None:
             db.add(state)
             db.commit()
 
-        # A single worker cycles through all geographic scopes and initial snapshots.
-        # Each actual Metrapi read still passes through the one shared 2.2-second limiter.
-        if state.next_channel == "seed":
+        # The worker alternates requested catalogue history, personal saved-search
+        # snapshots, delisted events and the live feed. All Metrapi reads share the
+        # same global 2.2-second limiter.
+        if state.next_channel == "catalog_seed":
+            _seed_one_catalog_scope(db, client)
+            state = _get_or_create_state(db)
+            state.next_channel = "seed"
+        elif state.next_channel == "seed":
             did_seed = _seed_one_search(db, client, scoped_searches)
             state = _get_or_create_state(db)
             state.next_channel = "delisted"
@@ -644,15 +713,14 @@ def tick() -> None:
             db.commit()
             if did_seed:
                 return
-
-        if state.next_channel == "delisted":
+        elif state.next_channel == "delisted":
             _process_delisted(db, client)
             state = _get_or_create_state(db)
             state.next_channel = "feed"
         else:
             _poll_one_feed_scope(db, client, bot)
             state = _get_or_create_state(db)
-            state.next_channel = "seed"
+            state.next_channel = "catalog_seed"
 
         db.add(state)
         db.commit()
