@@ -21,11 +21,12 @@ Cobalt Realty is a real-estate data product: a public property catalog, customer
 
 ## Product surface
 
-- `/` — property catalogue after verified-account sign-in, with city, district, property type, deal type, price and area ranges, room count, confirmed-private-owner filter, sorting, URL-shareable searches and paginated results; listing cards and detail pages.
-- `/login` — registration and sign-in.
-- `/dashboard` — customer account, saved searches, multiple named API keys, last-used timestamps and key revocation.
-- `/moderation` — protected seller-review workspace for administrators.
-- `/docs` — technical REST API documentation (secondary interface, not the product homepage).
+- `/` — property catalogue after verified-account sign-in, with city, region, address, property type, deal type, price and area ranges, room count, year built, source, seller and government-eligibility filters.
+- `/register`, `/login`, `/verify-email`, `/forgot-password`, `/reset-password` — account registration, sign-in and email recovery.
+- `/map` and `/listing?id=...` — map search and authenticated listing details.
+- `/dashboard`, `/profile`, `/partner` — saved searches, Telegram, CRM API keys, support conversations, profile, referral rewards and payout requests.
+- `/admin/setup`, `/admin/login`, `/admin` — one-time first-admin setup and protected site administration.
+- `/privacy` and `/terms` — legal-document placeholders that must be reviewed and completed before public launch.
 
 The catalog uses real records in the database. It intentionally displays an empty state until permitted source feeds or manually supplied records are connected; it does not fabricate sample properties.
 
@@ -37,7 +38,9 @@ Cards distinguish confirmed private owners from agents, agencies, developers and
 
 Listing details include the available source photos in a thumbnail gallery, property facts, seller classification/review status, and recorded price history. When a source supplies valid coordinates, the detail page embeds an OpenStreetMap view centred on a rounded approximate area; unauthenticated REST and web catalogue reads also round valid coordinates server-side to three decimal places. Exact source coordinates remain in the database, internal ingestion responses and customer integrations authenticated with a personal API key. The page does not geocode text-only addresses. Catalogue cards show structured street and house number when available. A seller is only labelled a confirmed private owner when the stored classifier says `private_owner` and the record is not flagged for review. Unknown or review-needed sellers remain explicitly unconfirmed.
 
-## Seller moderation
+> **Legacy documentation boundary:** the sections below describe features and endpoints from the previous Python/FastAPI + PostgreSQL implementation. They are retained as historical reference only; they are not a claim that those routes or admin tools have already been ported to the Go/MySQL branch. For the new stack, use `docs/MIGRATION_NEXT_GO_MYSQL.md` and `docs/DEPLOY_NEXT_GO_MYSQL.md`.
+
+## Legacy Python/PostgreSQL — seller moderation
 
 Administrators can use `/moderation` to review sellers flagged by the automatic classifier. Enter the configured `API_ADMIN_KEY` once; the server issues an eight-hour signed, HttpOnly, SameSite=Strict session cookie. The raw admin key is not stored in browser storage or sent with later review actions.
 

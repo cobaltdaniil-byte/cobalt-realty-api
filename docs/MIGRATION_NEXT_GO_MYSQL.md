@@ -19,13 +19,13 @@ Status: **functional migration branch under validation; not deployed and not con
 6. Financial operations use unique idempotency keys and transactions. Retries/callbacks must never double-credit or double-pay.
 7. Government eligibility is strict: apartment sale, exactly one room, confirmed private owner, build year from 2000 through the current calendar year inclusive. Unknown seller type never qualifies.
 
-## Routes and flows to implement
+## Target routes and flows
 
 Registration-gated catalogue/search/map/detail, CRM integration, privacy and terms; account registration/login/logout/email verification/password reset/profile/theme/city; saved searches/favorites/subscription/balance; partner referral dashboard and payouts; ticket conversations; Telegram linking/preferences/bot/proxy; admin users/admins/listings/balances/partners/payouts/support/integrations/queues; CRM API and other authenticated integrations.
 
 ## Migration phases
 
-### Phase 1 — technical foundation (current branch)
+### Phase 1 — technical foundation (implemented in this branch)
 - Static Next.js layout and catalogue screen with filters, pagination, loading/empty/error states.
 - Static login, registration, listing detail, dashboard, admin login/dashboard and document route shells.
 - Go API foundation: MySQL/GORM, account register/login/logout/me, listing feed/detail, saved searches, favorites and initial ticket create/list routes.
@@ -33,17 +33,17 @@ Registration-gated catalogue/search/map/detail, CRM integration, privacy and ter
 - AES-GCM helper for integration secrets and unit tests for password hashing, token hashing and government filter rules.
 - Docker Compose/Nginx and CI workflow.
 
-### Phase 2 — ingestion and preservation
-Implement Metrapi adapter with a global request scheduler, provider Retry-After, cursors, caching, source mapping, deduplication and audited delistings. Import only authorized data. Build and validate a separate production PostgreSQL-to-MySQL migration; test deployments must not contain personal data.
+### Phase 2 — ingestion and preservation (worker code implemented; live data and production migration pending)
+The Metrapi adapter, global request scheduler, provider Retry-After handling, feed cursors, leases, reconciliation, source mapping, deduplication and persistent notification outbox are implemented. Actual source credentials/permission and a real-data import still need verification. The production PostgreSQL-to-MySQL migration and its backup/rollback validation are not implemented.
 
-### Phase 3 — full account and commercial logic
-Email confirmation/reset, profile settings, subscription entitlements, wallet ledger, referral accruals, bank selection, payout approval and idempotent callbacks; full ticket conversations and admin replies.
+### Phase 3 — account and commercial logic (implemented except online checkout)
+Email confirmation/reset, profile settings, admin-managed subscription entitlements, wallet ledger, referral accruals, payout requests/approval/refunds with idempotent ledger entries, and ticket conversations/admin replies are implemented. Online checkout is pending selection of a payment provider.
 
-### Phase 4 — Telegram, integrations and administration
-Link Telegram by username and one-use code; notification preference; dedicated worker with persistent outbox, deduplication and bounded exponential backoff; bot menu, proxy settings, delivery queue and diagnostics; SMTP/Telegram connection tests; admin console and CRM compatibility.
+### Phase 4 — Telegram, integrations and administration (code implemented; live credentials pending)
+Telegram account linking by one-use code, notification preferences, persistent outbox, deduplication, bounded retries, proxy settings, queue diagnostics, encrypted integration settings, SMTP/Telegram/Metrapi diagnostic endpoints, admin console and CRM API keys are implemented. A real Telegram and SMTP delivery test still requires credentials configured on the target environment.
 
-### Phase 5 — parity and cutover
-Capture original desktop/mobile behavior, compare all page states, run disposable-account end-to-end flows, test the government rule in Sterlitamak/Salavat/Ishimбай, verify payout idempotency, back up and rehearse rollback. Switch the domain only after acceptance.
+### Phase 5 — parity and cutover (not completed)
+Capture and compare original desktop/mobile behavior, complete responsive acceptance, run disposable-account end-to-end flows on authorised real data, test the government rule in Sterlitamak/Salavat/Стерлитамак, verify payout idempotency, prepare a production data migration, back up and rehearse rollback. Switch the domain only after acceptance and explicit approval.
 
 ## Implemented in the migration branch
 
