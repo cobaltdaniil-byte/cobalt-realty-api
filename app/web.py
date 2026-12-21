@@ -28,7 +28,7 @@ from app.sources.yrl import YRLFeedError, parse_yrl_feed
 from app.database import get_db
 from app.image_cache import ImageCacheError, get_optimized_image
 from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
-from app.integration_models import MetrapiCatalogSeed, MetrapiFeedScope
+from app.integration_models import MetrapiCatalogSeed, MetrapiFeedScope, RealtyWorkerState
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
@@ -509,6 +509,8 @@ def _queue_catalog_backfill(db: Session, city: str | None, region: str | None) -
     else:
         scopes = [("region", item, item) for item in _known_catalog_backfill_regions(db)]
 
+    worker_state = db.get(RealtyWorkerState, 1)
+    worker_error = worker_state.last_error if worker_state else None
     results = []
     for filter_name, value, label in scopes:
         filters = {filter_name: value, "realty_type": ["flat", "house", "land", "commercial"]}
@@ -525,10 +527,11 @@ def _queue_catalog_backfill(db: Session, city: str | None, region: str | None) -
         feed = db.get(MetrapiFeedScope, scope_hash)
         if feed is None:
             db.add(MetrapiFeedScope(scope_hash=scope_hash, filters=filters))
+        visible_error = seed.last_error or (worker_error if not seed.seeded else None)
         results.append({
             "location": label,
-            "status": "error" if seed.last_error else ("complete" if seed.seeded else "pending"),
-            "last_error": seed.last_error,
+            "status": "error" if visible_error else ("complete" if seed.seeded else "pending"),
+            "last_error": visible_error,
         })
 
     db.commit()
@@ -538,7 +541,7 @@ def _queue_catalog_backfill(db: Session, city: str | None, region: str | None) -
     errors = [item["last_error"] for item in results if item["last_error"]]
     return {
         "location": "все города",
-        "status": "pending" if pending else ("error" if errors else "complete"),
+        "status": "error" if errors else ("pending" if pending else "complete"),
         "last_error": errors[0] if errors else None,
     }
 
@@ -775,7 +778,7 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a><a id="registerNav" class="nav-cta" href="/register">Регистрация</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.34"></script></body></html>"""
+<script src="/static/product.js?v=0.3.35"></script></body></html>"""
 
 
 
