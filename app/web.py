@@ -773,7 +773,7 @@ def _load_cached_metrapi_preview(db: Session, filters: dict, limit: int) -> dict
     if result.get("status") == "loaded":
         ttl = 180.0
     elif result.get("status") == "error":
-        ttl = float(min(max(int(result.get("retry_after") or 30), 5), 300))
+        ttl = float(min(max(int(result.get("retry_after") or 30), 5), 24 * 60 * 60))
     else:
         ttl = 0.0
     if ttl:
