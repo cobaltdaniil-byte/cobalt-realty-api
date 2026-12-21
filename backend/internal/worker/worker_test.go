@@ -42,3 +42,16 @@ func TestQueueSnapshotIgnoresLocalSortAndPagination(t *testing.T) {
  c:=json.RawMessage(`{"city":"Салават","property_type":"apartment","sort":"price","page":1}`)
  if sameJSON(cleanFilterJSON(a),cleanFilterJSON(c)) {t.Fatal("real filter changes must invalidate notification snapshot")}
 }
+
+
+func TestFeedPollingUsesCalmPerSearchCadence(t *testing.T) {
+ if FeedFullPageDelay < 20*time.Second {
+  t.Fatalf("full pages must not trigger rapid provider polling: %s", FeedFullPageDelay)
+ }
+ if FeedNormalPageDelay < 20*time.Second {
+  t.Fatalf("normal pages must not trigger rapid provider polling: %s", FeedNormalPageDelay)
+ }
+ if FeedSchedulerInterval < time.Second {
+  t.Fatalf("database scheduler should not spin faster than once per second: %s", FeedSchedulerInterval)
+ }
+}

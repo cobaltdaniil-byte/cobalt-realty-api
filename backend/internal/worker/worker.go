@@ -25,9 +25,10 @@ import (
 const (
  MetrapiInterval = 2200*time.Millisecond
  FeedRetryDelay = 20*time.Second
- FeedFullPageDelay = 3*time.Second
+ FeedFullPageDelay = 20*time.Second
  FeedNormalPageDelay = 20*time.Second
  FeedLeaseDuration = 60*time.Second
+ FeedSchedulerInterval = time.Second
  FeedLimit = 5
  ReconcileInterval = 5*time.Minute
  ReconcilePageLimit = 100
@@ -76,7 +77,7 @@ func(w *Worker)Run(ctx context.Context){
  <-ctx.Done()
 }
 func(w *Worker)RunFeedReader(ctx context.Context){
- ticker:=time.NewTicker(500*time.Millisecond);defer ticker.Stop()
+ ticker:=time.NewTicker(FeedSchedulerInterval);defer ticker.Stop()
  for{select{case<-ctx.Done():return;case<-ticker.C:tickCtx,cancel:=context.WithTimeout(ctx,90*time.Second);if err:=w.PollNextFeed(tickCtx);err!=nil&&!errors.Is(err,gorm.ErrRecordNotFound)&&!errors.Is(err,context.Canceled){log.Printf("feed reader: %v",err)};cancel()}}
 }
 func(w *Worker)RunTelegramDispatcher(ctx context.Context){

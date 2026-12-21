@@ -48,7 +48,7 @@ Capture original desktop/mobile behavior, compare all page states, run disposabl
 ## Implemented in the migration branch
 
 - Go API and MySQL persistence, separate API and worker processes, static Next.js export and Nginx reverse proxy.
-- Metrapi-backed saved-search polling with a database-wide request gate, cursor/lease protection, reconciliation and a persistent Telegram delivery queue. Browser requests do not start provider polling.
+- Metrapi-backed saved-search polling with a database-wide request gate, cursor/lease protection, reconciliation and a persistent Telegram delivery queue. Each saved search is rescheduled no faster than 20 seconds, including continuation pages; the worker's lightweight database scheduler wakes once per second. Browser requests do not start provider polling.
 - Account registration, verified-email sessions, verification/resend and password-reset flows; SMTP integration settings are encrypted at rest and have an admin diagnostic.
 - Saved-search create/edit/delete, favorites, Telegram linking/preferences, partner referral attribution and payout requests, support conversations, CRM API keys and protected CRM listing endpoints.
 - Admin bootstrap, admin role management, user/subscription controls, balance ledger/top-ups, payouts/referrals, support, integration settings and worker/notification diagnostics.
