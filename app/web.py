@@ -260,7 +260,6 @@ class PartnerYRLImportPayload(BaseModel):
 
 class SavedSearchFilters(BaseModel):
     city: str | None = Field(default=None, max_length=120)
-    city_code: str | None = Field(default=None, max_length=120)
     region: str | None = Field(default=None, max_length=160)
     district: str | None = Field(default=None, max_length=120)
     metro: str | None = Field(default=None, max_length=120)
@@ -292,8 +291,8 @@ class SavedSearchFilters(BaseModel):
 
     @model_validator(mode="after")
     def validate_filter_combinations(self):
-        if not any((self.city and self.city.strip(), self.city_code and self.city_code.strip(), self.region and self.region.strip())):
-            raise ValueError("Укажите зону Metrapi, населённый пункт или регион для автоматического мониторинга.")
+        if not any((self.city and self.city.strip(), self.region and self.region.strip())):
+            raise ValueError("Укажите населённый пункт или регион для автоматического мониторинга.")
         if self.min_price is not None and self.max_price is not None and self.min_price > self.max_price:
             raise ValueError("Minimum price cannot exceed maximum price.")
         if self.min_area is not None and self.max_area is not None and self.min_area > self.max_area:
@@ -437,10 +436,15 @@ def _partner_feed_run_item(run: PartnerFeedIngestionRun) -> dict:
 
 
 def _saved_search_item(item: SavedSearch) -> dict:
+    # Old saved searches may still contain a Metrapi zone code. Drop it on read:
+    # zone selection is no longer part of the product and searches span all zones.
+    filters = dict(item.filters or {})
+    filters.pop("city_code", None)
+    filters.pop("metrapi_city_code", None)
     return {
         "id": str(item.id),
         "name": item.name,
-        "filters": item.filters or {},
+        "filters": filters,
         "created_at": item.created_at,
     }
 
@@ -476,7 +480,6 @@ def _apply_filters(
     rent_period: str | None = None,
     metro: str | None = None,
     microdistrict: str | None = None,
-    city_code: str | None = None,
     exclude_unit_prices: bool = False,
 ):
     query = query.join(PropertyObject, SourceListing.property_object_id == PropertyObject.id)
@@ -487,8 +490,6 @@ def _apply_filters(
         query = query.filter(SourceListing.deal_type == deal_type)
     if city:
         query = query.filter(PropertyObject.city.ilike("%{}%".format(city.strip())))
-    if city_code:
-        query = query.filter(PropertyObject.attributes["city"].as_string() == city_code)
     if district:
         query = query.filter(PropertyObject.district.ilike("%{}%".format(district.strip())))
     if metro:
@@ -496,7 +497,15 @@ def _apply_filters(
     if microdistrict:
         query = query.filter(PropertyObject.attributes["microdistrict"].as_string() == microdistrict)
     if region:
-        query = query.filter(PropertyObject.region.ilike("%{}%".format(region.strip())))
+        # Some feeds omit the administrative prefix (e.g. "Башкортостан" vs
+        # "Республика Башкортостан"). Match both the entered form and its base name.
+        region_text = region.strip()
+        region_base = re.sub(r"^(?:республика|респ\.?)\s+", "", region_text, flags=re.IGNORECASE).strip()
+        region_terms = {term for term in (region_text, region_base) if term}
+        query = query.filter(or_(*[
+            PropertyObject.region.ilike("%{}%".format(term))
+            for term in region_terms
+        ]))
     if min_price is not None:
         query = query.filter(SourceListing.price >= min_price)
     if max_price is not None:
@@ -671,7 +680,7 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a><a id="registerNav" class="nav-cta" href="/register">Регистрация</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.27"></script></body></html>"""
+<script src="/static/product.js?v=0.3.28"></script></body></html>"""
 
 
 
@@ -1594,7 +1603,6 @@ def register_web_routes(app: FastAPI) -> None:
         property_type: str | None = None,
         deal_type: str | None = None,
         city: str | None = Query(default=None, max_length=120),
-        city_code: str | None = Query(default=None, max_length=120),
         district: str | None = Query(default=None, max_length=120),
         metro: str | None = Query(default=None, max_length=120),
         microdistrict: str | None = Query(default=None, max_length=120),
@@ -1649,14 +1657,14 @@ def register_web_routes(app: FastAPI) -> None:
             published_days=published_days, source=source, seller_type=seller_type,
             with_photo=with_photo, land_status=land_status,
             commercial_type=commercial_type, rent_period=rent_period,
-            region=region, metro=metro, microdistrict=microdistrict, city_code=city_code,
+            region=region, metro=metro, microdistrict=microdistrict,
             exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
         )
         metrapi_status = None
         local_matches = query.with_entities(func.count(SourceListing.id)).scalar() or 0
         if local_matches == 0 and offset == 0:
             metrapi_filters = {
-                "city": city, "city_code": city_code, "region": region,
+                "city": city, "region": region,
                 "district": district, "metro": metro, "microdistrict": microdistrict,
                 "property_type": property_type, "deal_type": deal_type,
                 "min_price": min_price, "max_price": max_price,
