@@ -1575,7 +1575,7 @@ def test_catalogue_history_worker_paginates_all_city_types(monkeypatch):
     assert all(path == "/v1/items" for path, _ in calls)
     assert all(params["locality"] == "Ишимбай" for _, params in calls)
     assert all(params["realty_type"] == ["flat", "house", "land", "commercial"] for _, params in calls)
-    assert calls[0][1]["limit"] == 50
+    assert calls[0][1]["limit"] == 1000
     assert calls[1][1]["cursor"] == "page-2"
 
 
