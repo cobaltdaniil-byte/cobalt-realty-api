@@ -1,6 +1,14 @@
 (() => {
   const root = document.getElementById("adminRoot");
   const number = (value) => new Intl.NumberFormat("ru-RU").format(Number(value || 0));
+  const bytes = (value) => {
+    let size = Math.max(0, Number(value || 0));
+    if (size < 1024) return number(size) + " Б";
+    const units = ["КБ", "МБ", "ГБ", "ТБ"];
+    let unit = -1;
+    do { size /= 1024; unit += 1; } while (size >= 1024 && unit < units.length - 1);
+    return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(size) + " " + units[unit];
+  };
   const money = (value, currency) => value == null ? "—" : new Intl.NumberFormat("ru-RU", {
     maximumFractionDigits: 0
   }).format(Number(value)) + " " + (currency === "RUB" ? "₽" : (currency || ""));
@@ -99,6 +107,7 @@
   function renderDashboard(data, users) {
     const overview = data.overview || {};
     const worker = data.worker || {};
+    const storage = data.storage || {};
     const activeCount = (users.items || []).filter((user) => user.is_active).length;
     const typeLabels = { apartment: "квартиры", house: "дома", land: "земля", commercial: "коммерция" };
     const types = (overview.property_types || []).map((item) =>
@@ -141,7 +150,26 @@
         '<div class="cr-health-row"><span class="cr-health-name">Telegram-подписки</span><strong class="cr-price">' + number(overview.telegram_users) + '</strong></div>' +
         '<div class="cr-health-row"><span class="cr-health-name">Активные API-ключи</span><strong class="cr-price">' + number(overview.active_api_keys) + '</strong></div>' +
         '</div></div></article></div></section>' +
-      '<section class="cr-section" id="users"><div class="cr-section-head"><div><div class="cr-section-kicker">ACCESS MANAGEMENT</div><h2 class="cr-section-title">Пользователи и доступ</h2></div><div class="cr-section-note">' + number(activeCount) + ' активных аккаунта</div></div>' +
+      '<section class="cr-section" id="storage"><div class="cr-section-head"><div><div class="cr-section-kicker">DISK & DATABASE USAGE</div><h2 class="cr-section-title">Использование хранилища</h2></div><div class="cr-section-note">Живые показатели VDS</div></div>' +
+        '<div class="cr-kpis">' +
+        '<article class="cr-kpi"><div class="cr-kpi-top"><span>База PostgreSQL</span><span class="cr-kpi-icon">▤</span></div><div class="cr-kpi-value">' + bytes(storage.database && storage.database.bytes) + '</div><div class="cr-kpi-foot">' + esc(storage.database && storage.database.engine || "База данных") + ' · индексы включены</div></article>' +
+        '<article class="cr-kpi"><div class="cr-kpi-top"><span>Фотокэш WebP</span><span class="cr-kpi-icon">▧</span></div><div class="cr-kpi-value">' + bytes(storage.image_cache && storage.image_cache.bytes) + '</div><div class="cr-kpi-foot">' + number(storage.image_cache && storage.image_cache.files) + ' файлов из лимита ' + bytes(storage.image_cache && storage.image_cache.max_bytes) + '</div></article>' +
+        '<article class="cr-kpi"><div class="cr-kpi-top"><span>Свободно на диске</span><span class="cr-kpi-icon">▣</span></div><div class="cr-kpi-value">' + bytes(storage.disk && storage.disk.free_bytes) + '</div><div class="cr-kpi-foot">Занято ' + number(storage.disk && storage.disk.used_percent) + '% из ' + bytes(storage.disk && storage.disk.total_bytes) + '</div></article>' +
+        '<article class="cr-kpi"><div class="cr-kpi-top"><span>Ссылки на фото</span><span class="cr-kpi-icon">↗</span></div><div class="cr-kpi-value">' + number(storage.photo_links && storage.photo_links.count) + '</div><div class="cr-kpi-foot">' + number(storage.photo_links && storage.photo_links.listings_with_photos) + ' объявлений · в БД только URL</div></article>' +
+        '</div>' +
+        '<div class="cr-overview-grid" style="margin-top:14px"><article class="cr-card"><div class="cr-card-head"><div><div class="cr-card-title">Файловый кэш изображений</div><div class="cr-card-sub">Сжатые WebP · оригиналы остаются у исходных площадок</div></div><span class="cr-pill">' + number(storage.image_cache && storage.image_cache.ttl_seconds ? Math.round(storage.image_cache.ttl_seconds / 86400) : 7) + ' дней хранения</span></div><div class="cr-card-body"><div class="cr-health-list">' +
+        '<div class="cr-health-row"><div><div class="cr-health-name">Лимит папки</div><div class="cr-health-detail">' + bytes(storage.image_cache && storage.image_cache.max_bytes) + '</div></div><strong class="cr-price">' + (storage.image_cache && storage.image_cache.max_bytes ? Math.min(100, Math.round(Number(storage.image_cache.bytes || 0) / Number(storage.image_cache.max_bytes) * 100)) : 0) + '%</strong></div>' +
+        '<div class="cr-bar"><span style="width:' + (storage.image_cache && storage.image_cache.max_bytes ? Math.min(100, Math.round(Number(storage.image_cache.bytes || 0) / Number(storage.image_cache.max_bytes) * 100)) : 0) + '%"></span></div>' +
+        '<div class="cr-health-row"><div><div class="cr-health-name">Таблица source_listings</div><div class="cr-health-detail">Вместе с индексами</div></div><strong class="cr-price">' + bytes(storage.database && storage.database.source_listings_bytes) + '</strong></div>' +
+        '<div class="cr-health-row"><div><div class="cr-health-name">Формат выдачи</div><div class="cr-health-detail">До 1600 px, WebP, quality 78</div></div><span class="cr-status">Оптимизация включена</span></div>' +
+        '<div class="cr-health-row"><div><div class="cr-health-name">Оригиналы</div><div class="cr-health-detail">Не копируются на сервер и не загружаются в БД</div></div><span class="cr-status">Только ссылка</span></div>' +
+        '</div><div class="cr-card-sub" style="margin-top:13px">Папка: ' + esc(storage.image_cache && storage.image_cache.directory || "/var/lib/cobalt-realty/photo-cache") + '</div></div></article>' +
+        '<article class="cr-card"><div class="cr-card-head"><div><div class="cr-card-title">Диск сервера</div><div class="cr-card-sub">Файловая система VDS</div></div><span class="cr-pill">' + number(storage.disk && storage.disk.used_percent) + '% занято</span></div><div class="cr-card-body"><div class="cr-health-list">' +
+        '<div class="cr-health-row"><span class="cr-health-name">Объём</span><strong class="cr-price">' + bytes(storage.disk && storage.disk.total_bytes) + '</strong></div>' +
+        '<div class="cr-health-row"><span class="cr-health-name">Использовано</span><strong class="cr-price">' + bytes(storage.disk && storage.disk.used_bytes) + '</strong></div>' +
+        '<div class="cr-health-row"><span class="cr-health-name">Свободно</span><strong class="cr-price">' + bytes(storage.disk && storage.disk.free_bytes) + '</strong></div>' +
+        '</div><div class="cr-card-sub" style="margin-top:13px">Путь измерения: ' + esc(storage.disk && storage.disk.mount_path || "/") + '</div></div></article></div></section>' +
+       '<section class="cr-section" id="users"><div class="cr-section-head"><div><div class="cr-section-kicker">ACCESS MANAGEMENT</div><h2 class="cr-section-title">Пользователи и доступ</h2></div><div class="cr-section-note">' + number(activeCount) + ' активных аккаунта</div></div>' +
         '<div class="cr-users-grid"><article class="cr-card"><div class="cr-card-head"><div><div class="cr-card-title">Учётные записи</div><div class="cr-card-sub">Отдельные роли и права доступа</div></div><span class="cr-pill">' + number(overview.admin_users) + ' администратор(а)</span></div><div class="cr-card-body">' +
         renderUsers(users.items, activeCount) + '</div></article>' +
         '<article class="cr-card"><div class="cr-card-head"><div><div class="cr-card-title">Создать пользователя</div><div class="cr-card-sub">Обычный аккаунт без прав администратора</div></div></div><div class="cr-card-body">' +
