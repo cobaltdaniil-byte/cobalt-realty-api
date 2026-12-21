@@ -145,7 +145,7 @@ def register_integration_routes(app: FastAPI) -> None:
             PropertyObject, SourceListing.property_object_id == PropertyObject.id
         ).filter(PropertyObject.merged_into_id.is_(None))
         if locality:
-            query = query.filter(func.lower(PropertyObject.city) == locality.strip().casefold())
+            query = query.filter(PropertyObject.city == locality.strip())
         if deal_type:
             query = query.filter(SourceListing.deal_type == deal_type)
 
