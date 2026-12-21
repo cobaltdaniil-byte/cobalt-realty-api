@@ -88,9 +88,39 @@ def main() -> None:
                 },
             }
 
+        pending_seeds = [
+            row for row in db.query(MetrapiCatalogSeed).filter(MetrapiCatalogSeed.seeded.is_(False)).all()
+            if canonical_catalog_city((row.filters or {}).get("locality") or (row.filters or {}).get("city"))
+        ]
+
+        def candidate_priority(row):
+            city = canonical_catalog_city((row.filters or {}).get("locality") or (row.filters or {}).get("city"))
+            last_sync = row.last_sync_at
+            if last_sync is None:
+                synced_key = ""
+            elif last_sync.tzinfo is None:
+                from datetime import timezone
+                synced_key = last_sync.replace(tzinfo=timezone.utc).isoformat()
+            else:
+                from datetime import timezone
+                synced_key = last_sync.astimezone(timezone.utc).isoformat()
+            objects = object_counts.get(city, 0)
+            return (0 if objects == 0 else 1, synced_key, city or "", row.scope_hash)
+
+        priority_order = []
+        for row in sorted(pending_seeds, key=candidate_priority):
+            city = canonical_catalog_city((row.filters or {}).get("locality") or (row.filters or {}).get("city"))
+            priority_order.append({
+                "city": city,
+                "property_objects": object_counts.get(city, 0),
+                "cursor_present": bool(row.items_cursor),
+                "last_page_at": _iso(row.last_sync_at),
+            })
+
         worker = db.get(RealtyWorkerState, 1)
         report = {
             "cities": city_status,
+            "next_history_priority": priority_order,
             "worker": {
                 "next_channel": worker.next_channel if worker else None,
                 "last_error": worker.last_error if worker else None,
