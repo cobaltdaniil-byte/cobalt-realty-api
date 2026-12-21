@@ -87,3 +87,33 @@ func TestCORSAllowsCRMAuthenticationHeaders(t *testing.T) {
   t.Fatalf("unexpected CORS origin: %q", recorder.Header().Get("Access-Control-Allow-Origin"))
  }
 }
+
+
+func TestListingGovernmentEligibilityBadgeMatchesFilterRule(t *testing.T) {
+ rooms:=1
+ year:=2000
+ object:=models.PropertyObject{PropertyType:"apartment",DealType:"sale",Rooms:&rooms,YearBuilt:&year}
+ listing:=models.SourceListing{SellerType:"private_owner"}
+ if !dto(object,listing).GovernmentEligible {
+  t.Fatal("matching one-room private-owner apartment built in 2000 should be marked")
+ }
+ year=1999
+ if dto(object,listing).GovernmentEligible {
+  t.Fatal("property built before 2000 must not be marked")
+ }
+ year=2000
+ rooms=2
+ if dto(object,listing).GovernmentEligible {
+  t.Fatal("multi-room property must not be marked")
+ }
+ rooms=1
+ listing.SellerType="agency"
+ if dto(object,listing).GovernmentEligible {
+  t.Fatal("agency listing must not be marked")
+ }
+ object.DealType="rent"
+ listing.SellerType="private_owner"
+ if dto(object,listing).GovernmentEligible {
+  t.Fatal("rental listing must not be marked")
+ }
+}

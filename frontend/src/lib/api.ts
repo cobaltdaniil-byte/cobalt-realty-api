@@ -1,4 +1,4 @@
-export type Listing={id:number;title:string;city:string;address?:string;property_type:string;deal_type:string;price:number;currency:string;area?:number;rooms?:number;year_built?:number;floor?:number;floors_total?:number;latitude?:number;longitude?:number;source:string;seller_type:string;photos:string[];original_url?:string;status:string;price_history?:{price:number;observed_at:string}[]};
+export type Listing={id:number;title:string;city:string;address?:string;property_type:string;deal_type:string;price:number;currency:string;area?:number;rooms?:number;year_built?:number;floor?:number;floors_total?:number;latitude?:number;longitude?:number;source:string;seller_type:string;photos:string[];original_url?:string;status:string;government_eligible?:boolean;price_history?:{price:number;observed_at:string}[]};
 export type ListingPage={items:Listing[];total:number;limit:number;offset:number};
 
 export class ApiError extends Error {

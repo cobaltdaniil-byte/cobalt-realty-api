@@ -68,7 +68,7 @@ function Content(){
      {photos.length>0?<><div className="detail-main-photo"><img src={photos[Math.min(activePhoto,photos.length-1)]} alt={item.title} /></div><div className="detail-thumbnails">{photos.map((photo,index)=><button type="button" className={index===activePhoto?"active":""} key={photo+"-"+index} onClick={()=>setActivePhoto(index)} aria-label={"Фотография "+(index+1)}><img src={photo} alt="" loading="lazy"/></button>)}</div></>:<div className="detail-no-photo">Фотографии объявления не поступили</div>}
     </div>
     <div className="detail-content">
-     <div className="detail-badges"><span>{sourceLabel(item.source)}</span><span>{dealTypeLabel(item.deal_type)}</span><span>{propertyTypeLabel(item.property_type)}</span></div>
+     <div className="detail-badges"><span>{sourceLabel(item.source)}</span><span>{dealTypeLabel(item.deal_type)}</span><span>{propertyTypeLabel(item.property_type)}</span>{item.government_eligible&&<span className="government-badge">Подходит под ГОС</span>}</div>{item.government_eligible&&<p className="government-note">По данным источника, объект соответствует выбранным критериям. Метка не гарантирует одобрение государственной программы.</p>}
      <h1>{item.title}</h1>
      <p className="detail-address">{item.address||item.city}</p>
      <div className="detail-price">{money(item.price,item.currency)}</div>

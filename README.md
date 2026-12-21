@@ -21,7 +21,7 @@ Cobalt Realty is a real-estate data product: a public property catalog, customer
 
 ## Product surface
 
-- `/` — property catalogue after verified-account sign-in, with city, region, address, property type, deal type, price and area ranges, room count, year built, source, seller and government-eligibility filters.
+- `/` — property catalogue after verified-account sign-in, with city, region, address, property type, deal type, price and area ranges, room count, year built, source, seller and government-criteria filters. Matching objects receive a **Подходит под ГОС** badge; it is a data filter, not a guarantee of state-program approval.
 - `/register`, `/login`, `/verify-email`, `/forgot-password`, `/reset-password` — account registration, sign-in and email recovery.
 - `/map` and `/listing?id=...` — map search and authenticated listing details.
 - `/dashboard`, `/profile`, `/partner` — saved searches, Telegram, CRM API keys, support conversations, profile, referral rewards and payout requests.

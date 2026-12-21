@@ -176,7 +176,7 @@ export default function CatalogMap(){
      {routeTo&&<button className="btn primary" onClick={buildRoute}>Открыть маршрут</button>}
      <Link href={"/listing/?id="+picked.id}>Подробнее →</Link>
     </div>}
-    <div className="map-listings">{items.filter(item=>safePoint(item)).map(item=><button key={item.id} className={"map-listing"+(selected===item.id?" selected":"")} onClick={()=>{setSelected(item.id);const point=safePoint(item);if(point){setRouteTo(point);markers.current.get(item.id)?.openPopup();mapRef.current?.panTo(point);}}}><b>{item.title}</b><span>{money(item.price,item.currency)}</span></button>)}</div>
+    <div className="map-listings">{items.filter(item=>safePoint(item)).map(item=><button key={item.id} className={"map-listing"+(selected===item.id?" selected":"")} onClick={()=>{setSelected(item.id);const point=safePoint(item);if(point){setRouteTo(point);markers.current.get(item.id)?.openPopup();mapRef.current?.panTo(point);}}}><b>{item.title}</b><span>{money(item.price,item.currency)}</span>{item.government_eligible&&<small className="government-map-note">Подходит под ГОС</small>}</button>)}</div>
     {total>100&&<div className="map-pagination"><button className="btn quiet" disabled={offset<=0||busy} onClick={()=>void load(Math.max(0,offset-100))}>Назад</button><small>{Math.floor(offset/100)+1} / {pages}</small><button className="btn quiet" disabled={offset+100>=total||busy} onClick={()=>void load(offset+100)}>Дальше</button></div>}
    </div>
    <div className="map-canvas"><div id="catalog-map" className="map-instance"/></div>

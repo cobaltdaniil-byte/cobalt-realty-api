@@ -17,7 +17,7 @@ Status: **functional migration branch under validation; not deployed and not con
 4. Production PostgreSQL-to-MySQL transformation needs a separate reviewed migration, backup, reconciliation and rollback plan.
 5. Property objects and source listings are separate. One physical object can retain several portal publications and price history per publication.
 6. Financial operations use unique idempotency keys and transactions. Retries/callbacks must never double-credit or double-pay.
-7. Government eligibility is strict: apartment sale, exactly one room, confirmed private owner, build year from 2000 through the current calendar year inclusive. Unknown seller type never qualifies.
+7. The ГОС filter/badge is a data-screening aid: apartment sale, exactly one room, source-normalized seller type `private_owner`, build year from 2000 through the current calendar year inclusive. It is not a legal eligibility decision or proof of seller identity; unknown seller type never qualifies.
 
 ## Target routes and flows
 

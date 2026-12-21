@@ -199,3 +199,11 @@
 :root[data-theme="light"] .access-gate-copy b{color:#1b2742}
 :root[data-theme="light"] .access-gate-copy p{color:#647391}
 @media(max-width:700px){.access-gate{align-items:flex-start;flex-direction:column;padding:17px}.access-gate-actions{width:100%}.access-gate-actions .btn{flex:1;justify-content:center}}
+
+
+.government-badge{display:inline-flex;align-items:center;width:fit-content;margin:4px 0;border:1px solid #6c96ff66;background:#437bff1f;color:#98b9ff;border-radius:18px;padding:5px 9px;font-size:9px;font-weight:750;letter-spacing:.02em}
+.government-note{margin:8px 0;color:#9eafd0;font-size:10px;line-height:1.55}
+.government-map-note{display:inline-flex;margin-top:3px;color:#8fb4ff;font-size:9px;font-weight:700}
+:root[data-theme="light"] .government-badge{color:#315cb7;background:#eaf1ff;border-color:#c3d4ff}
+:root[data-theme="light"] .government-note{color:#647391}
+:root[data-theme="light"] .government-map-note{color:#315cb7}
