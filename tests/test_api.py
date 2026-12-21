@@ -2772,3 +2772,30 @@ def test_product_theme_matches_cobalt_blue_violet_glass_design():
     assert "backdrop-filter:blur(26px)" in styles
     assert "background:#1b1e1a" not in styles
     assert "linear-gradient(118deg,#171b18" not in styles
+
+
+
+def test_catalogue_bootstrap_queues_all_three_city_imports_idempotently():
+    from deploy.queue_catalog_cities import queue_catalogue_cities
+    from app.catalog_config import CATALOG_CITIES
+
+    with TestingSessionLocal() as db:
+        first = queue_catalogue_cities(db)
+        assert first["cities"] == list(CATALOG_CITIES)
+        assert first["created_history_scopes"] == 3
+        assert first["pending_history_scopes"] == 3
+        assert first["total_history_scopes"] == 3
+        assert first["created_feed_scopes"] == 3
+        assert first["total_feed_scopes"] == 3
+
+        second = queue_catalogue_cities(db)
+        assert second["created_history_scopes"] == 0
+        assert second["created_feed_scopes"] == 0
+        assert second["pending_history_scopes"] == 3
+        assert db.query(MetrapiCatalogSeed).count() == 3
+        assert db.query(MetrapiFeedScope).count() == 3
+
+        scopes = {row.filters["locality"]: row for row in db.query(MetrapiCatalogSeed).all()}
+        assert set(scopes) == {"Салават", "Ишимбай", "Стерлитамак"}
+        for row in scopes.values():
+            assert row.filters["realty_type"] == ["flat", "house", "land", "commercial"]
