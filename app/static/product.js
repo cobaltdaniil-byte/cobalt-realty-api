@@ -85,7 +85,7 @@
     const sourceLabel = String(item.source || "Источник").toUpperCase();
     const badges = [
       sellerLabel ? '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' + esc(sellerLabel) + '</span>' : "",
-      govSuitable ? '<span class="listing-badge gov-card-badge">Подходит под ГОС</span>' : "",
+      govSuitable ? '<span class="gov-eligibility-card-note">Подходит под ГОС</span>' : "",
       photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : ""
     ].filter(Boolean).join("");
     return '<a class="listing-card luxury-listing-card" href="/listing/' + encodeURIComponent(item.id) + '">' +
