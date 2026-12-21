@@ -484,6 +484,14 @@ def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
         return False
 
     filters = dict(scope.filters or {})
+    selected_city = _catalog_city_filter(filters)
+    logger.info(
+        "Metrapi catalogue backfill selected city=%s objects=%s cursor=%s priority=%s",
+        selected_city,
+        city_object_counts.get(selected_city or "", 0),
+        bool(scope.items_cursor),
+        scope_priority(scope),
+    )
     params = {**filters, "limit": SEED_PAGE_LIMIT, "price_history": 1}
     if scope.items_cursor:
         params["cursor"] = scope.items_cursor
