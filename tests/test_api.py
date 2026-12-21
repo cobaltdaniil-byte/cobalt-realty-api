@@ -2799,3 +2799,60 @@ def test_catalogue_bootstrap_queues_all_three_city_imports_idempotently():
         assert set(scopes) == {"Салават", "Ишимбай", "Стерлитамак"}
         for row in scopes.values():
             assert row.filters["realty_type"] == ["flat", "house", "land", "commercial"]
+
+
+def test_catalogue_history_worker_prioritizes_city_without_imported_objects(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app import worker as worker_module
+
+    now = datetime.now(timezone.utc)
+    with TestingSessionLocal() as db:
+        # The populated cities have older cursors. The empty city must still
+        # receive the next request so its first page is not starved.
+        db.add(models.PropertyObject(
+            property_type="apartment",
+            country_code="RU",
+            region="Башкортостан",
+            city="Салават",
+            canonical_key="test-salavat-existing-object",
+        ))
+        db.add(models.PropertyObject(
+            property_type="apartment",
+            country_code="RU",
+            region="Башкортостан",
+            city="Стерлитамак",
+            canonical_key="test-sterlitamak-existing-object",
+        ))
+        db.add(MetrapiCatalogSeed(
+            scope_hash="a" * 64,
+            filters={"locality": "Салават", "realty_type": ["flat", "house", "land", "commercial"]},
+            items_cursor="salavat-page-2",
+            last_sync_at=now - timedelta(hours=2),
+            seeded=False,
+        ))
+        db.add(MetrapiCatalogSeed(
+            scope_hash="b" * 64,
+            filters={"locality": "Ишимбай", "realty_type": ["flat", "house", "land", "commercial"]},
+            last_sync_at=now,
+            seeded=False,
+        ))
+        db.add(MetrapiCatalogSeed(
+            scope_hash="c" * 64,
+            filters={"locality": "Стерлитамак", "realty_type": ["flat", "house", "land", "commercial"]},
+            items_cursor="sterlitamak-page-2",
+            last_sync_at=now - timedelta(hours=1),
+            seeded=False,
+        ))
+        db.commit()
+
+        calls = []
+
+        def fake_api_get(session, api_client, path, params):
+            calls.append(dict(params))
+            return {"items": [], "next_cursor": None}
+
+        monkeypatch.setattr(worker_module, "_api_get", fake_api_get)
+        assert worker_module._seed_one_catalog_scope(db, object()) is True
+
+    assert calls[0]["locality"] == "Ишимбай"
+    assert "cursor" not in calls[0]
