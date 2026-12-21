@@ -4,7 +4,7 @@ import Link from "next/link";
 import {useCallback,useEffect,useState} from "react";
 import {api} from "@/lib/api";
 
-type Me={id:number;email:string;name:string;city?:string;theme?:string;balance_cents?:number;is_admin?:boolean};
+type Me={id:number;email:string;name:string;city?:string;theme?:string;balance_cents?:number;is_admin?:boolean;subscription?:{status?:string;active:boolean;expires_at?:string|null}};
 type Saved={id:number;name:string;filters:Record<string,unknown>;notifications_enabled:boolean;notifications_enabled_at?:string};
 type TelegramStatus={connected:boolean;username?:string;first_name?:string;notifications_enabled:boolean;bot_username?:string;linked_at?:string};
 type Ticket={id:number;subject:string;status:string;created_at:string;updated_at:string};
@@ -122,11 +122,12 @@ export default function Dashboard(){
     <div className="account-card"><small>Аккаунт</small><b>{me.name}</b><span>{me.email}</span></div>
     <div className="account-card"><small>Баланс</small><b>{new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:0}).format((me.balance_cents||0)/100)}</b><span>Информация загружается из личного счёта</span></div>
     <div className="account-card"><small>Избранное</small><b>{favorites.length}</b><span>Сохранённых объектов</span></div>
+    <div className="account-card"><small>Подписка</small><b className={me.subscription?.active?"status-on":"status-off"}>{me.subscription?.active?"Активна":"Не активна"}</b><span>{me.subscription?.active?(me.subscription.expires_at?"До "+new Date(me.subscription.expires_at).toLocaleDateString("ru-RU"):"Без срока действия"):"Уведомления и автоматический мониторинг отключены"}</span></div>
    </div>
    <section className="account-section">
     <div className="account-section-head"><div><h2>Telegram-уведомления</h2><p>Новые объявления по вашим сохранённым поискам.</p></div><span className={telegram?.connected?"status-on":"status-off"}>{telegram?.connected?"Подключён":"Не подключён"}</span></div>
     {telegram?.connected?<div className="telegram-connected"><div><b>{telegram.username?"@"+telegram.username:telegram.first_name||"Telegram"}</b><small>Подключён: {fmt(telegram.linked_at)}</small></div><div className="account-tools"><button className="btn quiet" onClick={()=>void toggleTelegram(!telegram.notifications_enabled)}>{telegram.notifications_enabled?"Выключить уведомления":"Включить уведомления"}</button><button className="btn quiet danger" onClick={unlinkTelegram}>Отключить Telegram</button></div></div>:<div className="telegram-connect"><p>Привяжите Telegram через одноразовую ссылку. Код действует 10 минут.</p><button className="btn primary" onClick={connectTelegram}>Подключить Telegram →</button></div>}
-    <small className="account-hint">Для автоматической доставки нужна действующая подписка. Повторное включение уведомлений начинает мониторинг с момента включения.</small>
+    <small className="account-hint">Для автоматической доставки нужна действующая подписка. Повторное включение уведомлений начинает мониторинг с момента включения. Подключение и продление подписки сейчас выполняются администратором; онлайн-оплата будет добавлена после выбора платёжного провайдера.</small>
    </section>
    <section className="account-section">
     <div className="account-section-head"><div><h2>Сохранённые поиски</h2><p>Фильтры мониторятся независимо. Один объект в нескольких поисках не создаёт дубликат для пользователя.</p></div><b>{searches.length} поисков</b></div>

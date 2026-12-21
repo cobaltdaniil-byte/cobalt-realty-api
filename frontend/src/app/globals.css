@@ -4,7 +4,8 @@
 .account-heading h1{font:800 36px Manrope;margin:10px 0}
 .account-heading p{font-size:12px;color:#99a8c8;margin:0}
 .account-tools{display:flex;gap:8px;flex-wrap:wrap}
-.account-overview{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+.account-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+@media(max-width:900px){.account-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .account-card{border:1px solid var(--line);border-radius:14px;background:#0d162aee;padding:16px;display:grid;gap:6px}
 .account-card small,.account-card span{font-size:10px;color:#8f9dbd}
 .account-card b{font:700 18px Manrope}
