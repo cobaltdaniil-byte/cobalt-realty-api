@@ -329,7 +329,7 @@
 
 
     let facetRequestSequence = 0;
-    async function updateMetrapiFacets() {
+    async function updateLocalFacets() {
       const sequence = ++facetRequestSequence;
       const params = new URLSearchParams();
       const selectedCity = locationDirectory.cities.find((city) => city.key === citySelect.value);
@@ -338,7 +338,7 @@
       if (locality) params.set("locality", locality);
       if (dealType) params.set("deal_type", dealType);
       const query = params.toString();
-      const endpoint = "/api/v1/metrapi/facets" + (query ? "?" + query : "");
+      const endpoint = "/api/v1/catalog/facets" + (query ? "?" + query : "");
       try {
         const response = await api(endpoint);
         if (sequence !== facetRequestSequence) return;
@@ -370,7 +370,7 @@
 
     regionSelect.addEventListener("change", () => {
       updateCityOptions();
-      updateMetrapiFacets();
+      updateLocalFacets();
     });
     citySelect.addEventListener("change", () => {
       const selected = locationDirectory.cities.find((city) => city.key === citySelect.value);
@@ -379,9 +379,9 @@
         updateCityOptions();
         citySelect.value = selected.key;
       }
-      updateMetrapiFacets();
+      updateLocalFacets();
     });
-    form.elements.namedItem("deal_type").addEventListener("change", updateMetrapiFacets);
+    form.elements.namedItem("deal_type").addEventListener("change", updateLocalFacets);
     updateCityOptions();
 
     function currentUrl(filters) {
@@ -425,16 +425,10 @@
       query.set("limit", String(pageSize));
       query.set("offset", String(append ? loaded : 0));
       const data = await api("/web/listings?" + query.toString());
-      if (data.metrapi && data.metrapi.status) {
-        const status = data.metrapi;
-        if (status.status === "loaded") showSearchMessage(status.message || "Загрузка из Metrapi завершена.", false);
-        else if (status.status === "error") showSearchMessage(status.message || "Не удалось загрузить объявления из Metrapi.", true);
-        else if (status.status === "not_configured") showSearchMessage(status.message, true);
-      }
       total = data.total;
       const html = data.items.map(card).join("");
       if (append) cards.insertAdjacentHTML("beforeend", html);
-      else cards.innerHTML = html || '<div class="empty"><b>По этому запросу пока нет объявлений</b><p class="muted">Выберите город и сохраните поиск. Система загрузит подходящие объявления из Metrapi и затем будет отслеживать новые публикации и изменение цен.</p></div>';
+      else cards.innerHTML = html || '<div class="empty"><b>По этому запросу пока нет объявлений</b><p class="muted">В нашей базе пока нет объектов с такими параметрами. Каталог пополняется в фоновом режиме каждые 3 минуты. Сохраните поиск, чтобы отслеживать новые публикации и изменения цен.</p></div>';
       loaded = append ? loaded + data.items.length : data.items.length;
       count.textContent = total ? "Показано " + loaded + " из " + total : "0 объявлений";
       loadMore.classList.toggle("hidden", loaded >= total);
@@ -511,7 +505,7 @@
 
     const initial = new URLSearchParams(window.location.search);
     fillForm(initial);
-    updateMetrapiFacets();
+    updateLocalFacets();
     const filters = {};
     allowedKeys.forEach((key) => {
       if (initial.has(key)) filters[key] = initial.get(key);
