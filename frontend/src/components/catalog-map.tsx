@@ -3,7 +3,7 @@
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
 import "leaflet/dist/leaflet.css";
-import {api,Listing,ListingPage,money} from "@/lib/api";
+import {api,ApiError,Listing,ListingPage,money} from "@/lib/api";
 
 type GeoListing=Listing;
 type LeafletModule=typeof import("leaflet");
@@ -43,6 +43,7 @@ export default function CatalogMap(){
  const [offset,setOffset]=useState(0);
  const [selected,setSelected]=useState<number|null>(null);
  const [error,setError]=useState("");
+ const [authRequired,setAuthRequired]=useState(false);
  const [busy,setBusy]=useState(false);
  const [routeTo,setRouteTo]=useState<[number,number]|null>(null);
 
@@ -86,7 +87,7 @@ export default function CatalogMap(){
   setFilters(current=>({...current,[key]:value}));
  }
  async function load(nextOffset=0,overrideFilters?:Record<string,string>,overrideQuery?:string){
-  setBusy(true);setError("");
+  setBusy(true);setError("");setAuthRequired(false);
   const applied=overrideFilters??filters;
   const searchText=overrideQuery===undefined?query:overrideQuery;
   const params=new URLSearchParams();
@@ -123,7 +124,7 @@ export default function CatalogMap(){
     const lat=Number(applied.latitude),lon=Number(applied.longitude);
     if(Number.isFinite(lat)&&Number.isFinite(lon))map.setView([lat,lon],11);
    }
-  }catch(e){setError(e instanceof Error?e.message:"Не удалось загрузить объекты на карту.");}
+  }catch(e){if(e instanceof ApiError&&e.status===401){setAuthRequired(true);setItems([]);setTotal(0);setSelected(null);setRouteTo(null);setError("")}else{setError(e instanceof Error?e.message:"Не удалось загрузить объекты на карту.");}}
   finally{setBusy(false);}
  }
  useEffect(()=>{
@@ -144,7 +145,7 @@ export default function CatalogMap(){
  const pages=Math.max(1,Math.ceil(total/100));
  return <section className="map-page wrap">
   <div className="heading"><div><span className="eyebrow">ГЕОПОИСК</span><h2>Карта объявлений</h2><p>Карта использует те же фильтры, что каталог, включая регион, адрес, продавца и режим «Подходит под ГОС».</p></div><Link className="link" href="/">Вернуться в каталог →</Link></div>
-  <div className="map-layout">
+  {!authRequired&&<div className="map-layout">
    <div className="map-panel">
     <h2>Фильтры карты</h2>
     <label>Город<input value={filters.city||""} onChange={e=>setFilter("city",e.target.value)} placeholder="Салават, Ишимбай…"/></label>
@@ -179,7 +180,8 @@ export default function CatalogMap(){
     {total>100&&<div className="map-pagination"><button className="btn quiet" disabled={offset<=0||busy} onClick={()=>void load(Math.max(0,offset-100))}>Назад</button><small>{Math.floor(offset/100)+1} / {pages}</small><button className="btn quiet" disabled={offset+100>=total||busy} onClick={()=>void load(offset+100)}>Дальше</button></div>}
    </div>
    <div className="map-canvas"><div id="catalog-map" className="map-instance"/></div>
-  </div>
+  </div>}
+  {authRequired&&<div className="access-gate" role="status"><div className="access-gate-mark">C</div><div className="access-gate-copy"><b>Карта объявлений доступна после регистрации</b><p>Войдите в аккаунт или создайте его, чтобы просматривать объекты и пользоваться геопоиском.</p></div><div className="access-gate-actions"><Link className="btn primary" href="/register/">Зарегистрироваться</Link><Link className="btn quiet" href="/login/">Войти</Link></div></div>}
   {error&&<div className="error-box">{error}</div>}
  </section>;
 }

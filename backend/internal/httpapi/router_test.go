@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+ "net/http"
  "net/http/httptest"
  "testing"
 
  "github.com/gin-gonic/gin"
+ "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/config"
  "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models"
 )
 
@@ -44,4 +46,19 @@ func TestBootstrapTokenMatching(t *testing.T){
  if bootstrapTokenMatches("one-time-secret","wrong-secret"){t.Fatal("wrong token was accepted")}
  if bootstrapTokenMatches("",""){t.Fatal("empty bootstrap token must never authorize setup")}
  if bootstrapTokenMatches("one-time-secret",""){t.Fatal("empty supplied token must be rejected")}
+}
+
+
+func TestCatalogueAndListingDetailRequireVerifiedAccountSession(t *testing.T) {
+ router := New(nil, config.Config{})
+ for _, path := range []string{"/api/v1/listings", "/api/v1/listings/123"} {
+  t.Run(path, func(t *testing.T) {
+   recorder := httptest.NewRecorder()
+   request := httptest.NewRequest(http.MethodGet, path, nil)
+   router.ServeHTTP(recorder, request)
+   if recorder.Code != http.StatusUnauthorized {
+    t.Fatalf("expected unauthenticated request to return 401, got %d: %s", recorder.Code, recorder.Body.String())
+   }
+  })
+ }
 }

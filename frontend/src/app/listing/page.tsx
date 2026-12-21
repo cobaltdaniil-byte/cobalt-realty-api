@@ -3,7 +3,7 @@
 import Link from "next/link";
 import {Suspense,useEffect,useState} from "react";
 import {useSearchParams} from "next/navigation";
-import {api,Listing,money} from "@/lib/api";
+import {api,ApiError,Listing,money} from "@/lib/api";
 
 type Detail=Listing&{price_history?:{price:number;observed_at:string}[]};
 function directionsURL(lat:number,lon:number){
@@ -16,6 +16,7 @@ function Content(){
  const [item,setItem]=useState<Detail|null>(null);
  const [activePhoto,setActivePhoto]=useState(0);
  const [error,setError]=useState("");
+ const [authRequired,setAuthRequired]=useState(false);
  const [notice,setNotice]=useState("");
  const [isFavorite,setIsFavorite]=useState(false);
 
@@ -26,7 +27,7 @@ function Content(){
    .catch(()=>{});
   api<Detail>("/v1/listings/"+encodeURIComponent(id))
    .then(value=>{setItem(value);setActivePhoto(0);})
-   .catch(e=>setError(e instanceof Error?e.message:"Объявление недоступно."));
+   .catch(e=>{if(e instanceof ApiError&&e.status===401){setAuthRequired(true);setError("")}else{setError(e instanceof Error?e.message:"Объявление недоступно.")}});
  },[id]);
 
  async function toggleFavorite(){
@@ -42,6 +43,7 @@ function Content(){
   }catch(e){setNotice(e instanceof Error?e.message:"Войдите в аккаунт, чтобы сохранять избранное.")}
  }
 
+ if(authRequired)return <section className="auth"><div className="panel"><span className="eyebrow">COBALT REALTY</span><h1>Войдите, чтобы открыть объявление</h1><p>Карточки объектов, фотографии и цены доступны только зарегистрированным пользователям.</p><div className="access-gate-actions"><Link className="btn primary" href="/register/">Создать аккаунт</Link><Link className="btn quiet" href="/login/">Войти</Link></div><p><Link className="text" href="/">Вернуться в каталог</Link></p></div></section>;
  if(error)return <section className="auth"><div className="panel"><h1>Объявление недоступно</h1><p>{error}</p><Link className="text" href="/">Вернуться в каталог</Link></div></section>;
  if(!item)return <section className="auth"><div className="panel">Загружаем объявление…</div></section>;
 

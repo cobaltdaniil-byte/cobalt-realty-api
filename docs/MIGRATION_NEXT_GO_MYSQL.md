@@ -1,6 +1,6 @@
 # Migration: Next.js static export + Go/Gin + GORM + MySQL
 
-Status: **migration scaffold only; not deployed and not connected to production data**.
+Status: **functional migration branch under validation; not deployed and not connected to production data**. The production FastAPI/PostgreSQL site remains the live system until a separately approved migration and cutover.
 
 ## Target runtime
 
@@ -45,6 +45,21 @@ Link Telegram by username and one-use code; notification preference; dedicated w
 ### Phase 5 — parity and cutover
 Capture original desktop/mobile behavior, compare all page states, run disposable-account end-to-end flows, test the government rule in Sterlitamak/Salavat/Ishimбай, verify payout idempotency, back up and rehearse rollback. Switch the domain only after acceptance.
 
-## Not yet implemented
+## Implemented in the migration branch
 
-Metrapi requests/import worker, map and radius search, email verification/reset, subscriptions and balance workflows, complete partner/payout portal, Telegram delivery/link lifecycle, admin management functions, CRM compatibility endpoints and full support messaging are not implemented in this scaffold. Privacy/terms pages are placeholders until their approved legal text is available. The original host was not accessible to visual inspection during this initial pass, so pixel-perfect parity cannot yet be certified.
+- Go API and MySQL persistence, separate API and worker processes, static Next.js export and Nginx reverse proxy.
+- Metrapi-backed saved-search polling with a database-wide request gate, cursor/lease protection, reconciliation and a persistent Telegram delivery queue. Browser requests do not start provider polling.
+- Account registration, verified-email sessions, verification/resend and password-reset flows; SMTP integration settings are encrypted at rest and have an admin diagnostic.
+- Saved-search create/edit/delete, favorites, Telegram linking/preferences, partner referral attribution and payout requests, support conversations, CRM API keys and protected CRM listing endpoints.
+- Admin bootstrap, admin role management, user/subscription controls, balance ledger/top-ups, payouts/referrals, support, integration settings and worker/notification diagnostics.
+- Filtered catalogue, detail pages, price history, photo gallery and map/radius search. Public map coordinates are rounded; CRM API coordinates are exact.
+- Browser catalogue, map and direct listing-detail endpoints require a valid session for an active account with a confirmed email. CRM endpoints remain separately protected by customer API keys.
+
+## Remaining release blockers
+
+- Real source data can be activated only through an authorized API or a partner feed with documented rights. No Avito scraping, security-challenge bypass or invented/test listings are permitted. A successful provider connection and actual imported records still need to be verified.
+- SMTP credentials must be configured on the target server and a real delivery test completed.
+- The target MySQL environment, migration from the current production PostgreSQL database, backup/restore rehearsal and rollback plan are not complete.
+- Billing/payment-provider selection and a production checkout flow are not implemented; subscriptions can currently be managed by an administrator.
+- Full production security/abuse review, legal review of privacy/terms copy, responsive acceptance and end-to-end testing against approved real source data remain before cutover.
+- The original host was not accessible to visual inspection during the initial pass, so pixel-perfect parity cannot yet be certified.
