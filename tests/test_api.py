@@ -1791,7 +1791,7 @@ def test_listing_photos_are_served_as_webp_from_file_cache_not_database(monkeypa
     assert client.get(endpoint).status_code == 401
 
 
-def test_metrapi_feed_scope_is_polled_at_three_minute_intervals(monkeypatch):
+def test_metrapi_feed_scope_is_polled_at_ten_minute_intervals(monkeypatch):
     from datetime import datetime, timedelta, timezone
     from app.integration_models import MetrapiFeedScope
     from app.worker import _poll_one_feed_scope
@@ -1806,7 +1806,7 @@ def test_metrapi_feed_scope_is_polled_at_three_minute_intervals(monkeypatch):
     with TestingSessionLocal() as db:
         scope = MetrapiFeedScope(
             scope_hash="a" * 64,
-            filters={"region": "Башкортостан"},
+            filters={"locality": "Салават", "realty_type": ["flat", "house", "land", "commercial"]},
         )
         db.add(scope)
         db.commit()
@@ -1819,7 +1819,7 @@ def test_metrapi_feed_scope_is_polled_at_three_minute_intervals(monkeypatch):
         assert len(calls) == 1
 
         scope = db.get(MetrapiFeedScope, "a" * 64)
-        scope.last_polled_at = datetime.now(timezone.utc) - timedelta(seconds=181)
+        scope.last_polled_at = datetime.now(timezone.utc) - timedelta(seconds=601)
         db.commit()
 
         assert _poll_one_feed_scope(db, object(), None) is True
@@ -1827,7 +1827,7 @@ def test_metrapi_feed_scope_is_polled_at_three_minute_intervals(monkeypatch):
         assert calls[1][1]["cursor"] == "feed-cursor-1"
 
 
-def test_metrapi_delisted_feed_is_polled_at_three_minute_intervals(monkeypatch):
+def test_metrapi_delisted_feed_is_polled_at_thirty_minute_intervals(monkeypatch):
     from datetime import datetime, timedelta, timezone
     from app.integration_models import RealtyWorkerState
     from app.worker import _process_delisted
@@ -1851,7 +1851,7 @@ def test_metrapi_delisted_feed_is_polled_at_three_minute_intervals(monkeypatch):
         assert len(calls) == 1
 
         state = db.get(RealtyWorkerState, 1)
-        state.last_worker_at = datetime.now(timezone.utc) - timedelta(seconds=181)
+        state.last_worker_at = datetime.now(timezone.utc) - timedelta(seconds=1801)
         db.commit()
 
         assert _process_delisted(db, object()) is True
