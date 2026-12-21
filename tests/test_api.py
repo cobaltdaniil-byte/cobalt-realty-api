@@ -800,8 +800,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.38" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.38")
+    assert "/static/product.js?v=0.3.39" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.39")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -965,7 +965,7 @@ def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
 def test_admin_and_user_authentication_are_separate():
     assert client.get("/admin/login").status_code == 200
     assert client.get("/login").status_code == 200
-    browser_bundle = client.get("/static/product.js?v=0.3.38")
+    browser_bundle = client.get("/static/product.js?v=0.3.39")
     assert browser_bundle.status_code == 200
     assert "Вход администратора" in browser_bundle.text
     assert "Вход пользователя" in browser_bundle.text
@@ -1033,7 +1033,7 @@ def test_admin_login_accepts_account_login_without_email_input():
         ))
         db.commit()
 
-    browser_bundle = client.get("/static/product.js?v=0.3.38")
+    browser_bundle = client.get("/static/product.js?v=0.3.39")
     assert browser_bundle.status_code == 200
     assert "Логин администратора" in browser_bundle.text
     assert 'name="login" type="text"' in browser_bundle.text
@@ -1430,9 +1430,13 @@ def test_only_configured_cities_are_available_and_queue_history_imports():
 def test_metrapi_worker_uses_slow_shared_request_and_feed_intervals():
     from app import worker as worker_module
 
+    assert worker_module.WORKER_TICK_INTERVAL_SECONDS == 5.0
     assert worker_module.REQUEST_INTERVAL_SECONDS == 30.0
     assert worker_module.METRAPI_FEED_POLL_INTERVAL_SECONDS == 600.0
     assert worker_module.METRAPI_DELISTED_POLL_INTERVAL_SECONDS == 1800.0
+    assert worker_module.SEED_PAGE_LIMIT == 1000
+    assert worker_module.FEED_PAGE_LIMIT == 1000
+    assert worker_module.DELISTED_PAGE_LIMIT == 1000
 
 
 def test_new_city_feed_cursor_is_initialized_before_stale_due_feed(monkeypatch):
@@ -1681,7 +1685,7 @@ def test_public_catalog_ui_has_registration_but_no_admin_login_link():
     page = client.get("/login")
     assert page.status_code == 200
     assert 'href="/admin/login"' not in page.text
-    bundle = client.get("/static/product.js?v=0.3.38")
+    bundle = client.get("/static/product.js?v=0.3.39")
     assert bundle.status_code == 200
     assert 'href="/register?next=' in bundle.text
     assert 'href="/admin/login">Вход администратора' not in bundle.text
@@ -2023,9 +2027,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.38" in page.text
+    assert "product.js?v=0.3.39" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.38")
+    bundle = client.get("/static/product.js?v=0.3.39")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -2161,9 +2165,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.38" in page.text
+    assert "product.js?v=0.3.39" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.38")
+    bundle = client.get("/static/product.js?v=0.3.39")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -2308,9 +2312,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.38" in page.text
+    assert "product.js?v=0.3.39" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.38")
+    bundle = client.get("/static/product.js?v=0.3.39")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -2429,9 +2433,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.38" in page.text
+    assert "product.js?v=0.3.39" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.38")
+    bundle = client.get("/static/product.js?v=0.3.39")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text
