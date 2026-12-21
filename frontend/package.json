@@ -1,1 +1,23 @@
-{"name":"cobalt-realty-web","private":true,"version":"1.0.0","scripts":{"dev":"next dev","build":"next build","typecheck":"tsc --noEmit"},"dependencies":{"next":"16.5.3","react":"19.2.3","react-dom":"19.2.3"},"devDependencies":{"@types/node":"^22.15.0","@types/react":"^19.0.0","@types/react-dom":"^19.0.0","typescript":"^5.9.3"}}
+{
+  "name": "cobalt-realty-web",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "leaflet": "1.9.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.9.3",
+    "@types/leaflet": "^1.9.17"
+  }
+}
