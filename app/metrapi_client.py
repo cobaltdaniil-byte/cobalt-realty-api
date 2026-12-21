@@ -138,35 +138,13 @@ class MetrapiClient:
         return {"ok": True, "sample_count": len(items), "reported_count": payload.get("count")}
 
 
-def cities_directory(timeout: float = 15.0) -> list[dict[str, Any]]:
-    """Load Metrapi crawl zones from the documented public reference endpoint."""
-    with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
-        response = client.get(BASE_URL + "/v1/cities", headers={"Accept": "application/json"})
-    response.raise_for_status()
-    payload = response.json()
-    if isinstance(payload, list):
-        cities = payload
-    elif isinstance(payload, dict):
-        cities = payload.get("cities") or payload.get("zones") or payload.get("items") or []
-    else:
-        cities = []
-    return [
-        {"code": str(row.get("code")), "name": str(row.get("name")), "count": int(row.get("count") or 0)}
-        for row in cities
-        if isinstance(row, dict) and row.get("code") and row.get("name")
-    ]
-
-
 def facets_directory(
-    city_code: str | None = None,
     locality: str | None = None,
     deal_type: str | None = None,
     timeout: float = 15.0,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Public city-specific facet directory (districts, metro, microdistricts, land statuses)."""
+    """Return optional filter suggestions for a locality without restricting Metrapi zones."""
     params: dict[str, Any] = {}
-    if city_code:
-        params["city"] = city_code
     if locality:
         params["locality"] = locality
     if deal_type in {"sale", "rent"}:
@@ -205,14 +183,14 @@ def facets_directory(
 def search_filters(filters: dict[str, Any]) -> dict[str, Any]:
     """Translate Cobalt saved-search filters to Metrapi's parameter names."""
     result: dict[str, Any] = {}
-    city_code = filters.get("city_code") or filters.get("metrapi_city_code")
+    # Search by the user's locality across every Metrapi collection zone.
+    # A specific city is already a sufficiently precise geographic selector;
+    # do not send a second, brittle region label that can differ by prefix.
     city_name = filters.get("city") or filters.get("locality")
-    if city_code:
-        result["city"] = city_code
     if city_name:
-        result["locality"] = city_name
-    if filters.get("region"):
-        result["region"] = filters["region"]
+        result["locality"] = str(city_name).strip()
+    elif filters.get("region"):
+        result["region"] = str(filters["region"]).strip()
     type_map = {"apartment": "flat", "house": "house", "land": "land", "commercial": "commercial"}
     property_type = filters.get("property_type")
     if property_type in type_map:
@@ -270,13 +248,26 @@ def parse_iso_datetime(value: Any) -> datetime | None:
         return None
 
 
+def _geo_key(value: Any) -> str:
+    """Normalize common Russian locality/region prefixes before exact matching."""
+    ignored = {"республика", "респ", "город", "г"}
+    tokens = re.findall(r"[a-zа-яё0-9]+", str(value or "").casefold().replace("ё", "е"))
+    return " ".join(token for token in tokens if token not in ignored)
+
+
+def _same_geo_name(actual: Any, expected: Any) -> bool:
+    actual_key = _geo_key(actual)
+    expected_key = _geo_key(expected)
+    return bool(actual_key and expected_key and actual_key == expected_key)
+
+
 def item_matches_filters(item: dict[str, Any], filters: dict[str, Any]) -> bool:
     translated = search_filters(filters)
-    if translated.get("city") and item.get("city") not in ([translated["city"]] if not isinstance(translated["city"], list) else translated["city"]):
+    locality = filters.get("city") or filters.get("locality")
+    if locality and not _same_geo_name(item.get("locality") or item.get("city_name"), locality):
         return False
-    if translated.get("locality") and str(item.get("locality") or "").casefold() != str(translated["locality"]).casefold():
-        return False
-    if translated.get("region") and str(item.get("region") or "").casefold() != str(translated["region"]).casefold():
+    region = filters.get("region")
+    if region and not _same_geo_name(item.get("region"), region):
         return False
     if translated.get("realty_type"):
         wanted_types = translated["realty_type"]
