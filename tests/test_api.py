@@ -1256,7 +1256,13 @@ def test_catalog_location_directory_returns_city_and_region_dropdown_values():
     assert {
         item["value"] for item in data["cities"]
         if item["region"] == bashkortostan["value"]
-    } >= {"Уфа", "Стерлитамак"}
+    } >= {"Уфа", "Стерлитамак", "Ишимбай", "Салават"}
+    added_cities = {
+        item["value"]: item["count"] for item in data["cities"]
+        if item["region"] == bashkortostan["value"]
+        and item["value"] in {"Ишимбай", "Салават"}
+    }
+    assert added_cities == {"Ишимбай": 0, "Салават": 0}
 
 
 def test_city_catalogue_search_queues_all_categories_without_calling_metrapi(monkeypatch):
