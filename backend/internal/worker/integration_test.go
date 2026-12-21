@@ -6,6 +6,7 @@ import (
  "net/http"
  "net/http/httptest"
  "os"
+ "strconv"
  "strings"
  "sync/atomic"
  "testing"
@@ -20,6 +21,9 @@ import (
 
 func testDB(t *testing.T)*gorm.DB{
  t.Helper()
+ // Integration tests should exercise paging quickly. The production worker
+ // remains capped by the much lower environment budget (500/day by default).
+ t.Setenv("METRAPI_DAILY_REQUEST_BUDGET",strconv.Itoa(MaxMetrapiDailyRequestBudget))
  dsn:=os.Getenv("MYSQL_TEST_DSN")
  if dsn==""{t.Skip("MYSQL_TEST_DSN is not configured")}
  db,err:=gorm.Open(mysql.Open(dsn),&gorm.Config{})
