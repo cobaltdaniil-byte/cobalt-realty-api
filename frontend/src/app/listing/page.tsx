@@ -4,6 +4,7 @@ import Link from "next/link";
 import {Suspense,useEffect,useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {api,ApiError,Listing,money} from "@/lib/api";
+import {dealTypeLabel,propertyTypeLabel,sellerTypeLabel,sourceLabel} from "@/lib/display-labels";
 
 type Detail=Listing&{price_history?:{price:number;observed_at:string}[]};
 function directionsURL(lat:number,lon:number){
@@ -67,7 +68,7 @@ function Content(){
      {photos.length>0?<><div className="detail-main-photo"><img src={photos[Math.min(activePhoto,photos.length-1)]} alt={item.title} /></div><div className="detail-thumbnails">{photos.map((photo,index)=><button type="button" className={index===activePhoto?"active":""} key={photo+"-"+index} onClick={()=>setActivePhoto(index)} aria-label={"Фотография "+(index+1)}><img src={photo} alt="" loading="lazy"/></button>)}</div></>:<div className="detail-no-photo">Фотографии объявления не поступили</div>}
     </div>
     <div className="detail-content">
-     <div className="detail-badges"><span>{item.source}</span><span>{item.deal_type==="rent"?"Долгосрочная аренда":"Продажа"}</span><span>{item.property_type}</span></div>
+     <div className="detail-badges"><span>{sourceLabel(item.source)}</span><span>{dealTypeLabel(item.deal_type)}</span><span>{propertyTypeLabel(item.property_type)}</span></div>
      <h1>{item.title}</h1>
      <p className="detail-address">{item.address||item.city}</p>
      <div className="detail-price">{money(item.price,item.currency)}</div>
@@ -83,8 +84,8 @@ function Content(){
        <div><small>Комнаты</small><b>{item.rooms??"—"}</b></div>
        <div><small>Этаж</small><b>{item.floor!==undefined&&item.floor!==null?(item.floors_total?item.floor+" из "+item.floors_total:item.floor):"—"}</b></div>
        <div><small>Год постройки</small><b>{item.year_built??"—"}</b></div>
-       <div><small>Продавец</small><b>{item.seller_type==="private_owner"?"Частное лицо":item.seller_type==="agency"?"Агентство":item.seller_type==="developer"?"Застройщик":item.seller_type==="agent"?"Агент":"Не подтверждён"}</b></div>
-       <div><small>Площадка</small><b>{item.source}</b></div>
+       <div><small>Продавец</small><b>{sellerTypeLabel(item.seller_type)}</b></div>
+       <div><small>Площадка</small><b>{sourceLabel(item.source)}</b></div>
       </div>
      </section>
      {hasCoordinates&&<section className="detail-section">

@@ -3,6 +3,7 @@ import {useCallback,useEffect,useState} from "react";
 import Link from "next/link";
 import {api} from "@/lib/api";
 import {statusLabel} from "@/lib/status-labels";
+import {bankLabel,sourceLabel} from "@/lib/display-labels";
 
 type IntegrationItem={configured:boolean;updated_at?:string;username?:string};
 type SearchDiag={id:number;user_id:number;name:string;notifications_enabled:boolean;notifications_enabled_at?:string;since_at?:string;cursor?:string;next_poll_at?:string;last_successful_poll_at?:string;feed_lease_until?:string;reconcile_lease_until?:string;last_error?:string;last_reconcile_at?:string;last_reconcile_count:number;last_reconcile_error?:string;last_event_at?:string;last_event_count:number};
@@ -80,7 +81,7 @@ export default function Admin(){
   </section>
   <section className="admin-section"><div className="admin-section-head"><div><h2>Выплаты</h2><p>Отклонение заявки возвращает резервированную сумму на баланс.</p></div><button className="btn quiet" onClick={()=>void loadPayouts()}>Обновить</button></div>
    <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Заявка</th><th>Пользователь</th><th>Сумма</th><th>Банк</th><th>Реквизиты</th><th>Статус</th><th>Действие</th></tr></thead><tbody>
-    {payouts.map(p=><tr key={p.id}><td>#{p.id}<small>{fmt(p.created_at)}</small></td><td>#{p.user_id}</td><td>{money(p.amount_cents)}</td><td>{p.bank_code}</td><td className="admin-payout-recipient">{p.recipient||"—"}</td><td>{statusLabel("payout",p.status)}</td><td>{p.status==="pending"?<div className="table-actions"><button onClick={()=>void payout(p.id,"paid")}>Выплачена</button><button onClick={()=>void payout(p.id,"rejected")}>Отклонить</button></div>:"—"}</td></tr>)}
+    {payouts.map(p=><tr key={p.id}><td>#{p.id}<small>{fmt(p.created_at)}</small></td><td>#{p.user_id}</td><td>{money(p.amount_cents)}</td><td>{bankLabel(p.bank_code)}</td><td className="admin-payout-recipient">{p.recipient||"—"}</td><td>{statusLabel("payout",p.status)}</td><td>{p.status==="pending"?<div className="table-actions"><button onClick={()=>void payout(p.id,"paid")}>Выплачена</button><button onClick={()=>void payout(p.id,"rejected")}>Отклонить</button></div>:"—"}</td></tr>)}
     {!payouts.length&&<tr><td colSpan={7}>Нажмите «Обновить» для загрузки заявок.</td></tr>}
    </tbody></table></div>
   </section>
@@ -105,7 +106,7 @@ export default function Admin(){
   <section className="admin-section"><div className="admin-section-head"><div><h2>Очередь пользователя</h2><p>Ближайшая попытка и причина задержки.</p></div></div>
    <div className="queue-lookup"><label>ID пользователя<input inputMode="numeric" value={userId} onChange={e=>setUserId(e.target.value)} placeholder="Например, 42"/></label><button className="btn primary" disabled={!userId.trim()} onClick={()=>void loadQueue()}>Показать</button><button className="btn quiet danger" disabled={!userId.trim()||!queue.length} onClick={()=>void clearQueue()}>Очистить ожидающие</button></div>
    <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>ID / Поиск</th><th>Статус</th><th>Попытки</th><th>Следующая попытка</th><th>Отправлено</th><th>Ошибка</th></tr></thead><tbody>
-    {queue.map(q=><tr key={q.id}><td>#{q.id}<small>{q.search_name} · поиск #{q.saved_search_id}</small><small>{q.listing_title||"Объявление"} · {q.source||"площадка не указана"} · фото {q.photo_count}</small><small>{q.dedup_key}</small><small>Включено: {fmt(q.notifications_enabled_at)} · аренда: {fmt(q.lease_until)}</small>{q.original_url&&<small><a href={q.original_url} target="_blank" rel="noreferrer">Оригинал</a></small>}</td><td>{statusLabel("delivery",q.status)}</td><td>{q.attempts} / фото {q.photo_attempts}</td><td>{fmt(q.next_attempt_at)}</td><td>{fmt(q.sent_at)}</td><td className="admin-error">{q.last_error||"—"}</td></tr>)}
+    {queue.map(q=><tr key={q.id}><td>#{q.id}<small>{q.search_name} · поиск #{q.saved_search_id}</small><small>{q.listing_title||"Объявление"} · {sourceLabel(q.source)} · фото {q.photo_count}</small><small>{q.dedup_key}</small><small>Включено: {fmt(q.notifications_enabled_at)} · аренда: {fmt(q.lease_until)}</small>{q.original_url&&<small><a href={q.original_url} target="_blank" rel="noreferrer">Оригинал</a></small>}</td><td>{statusLabel("delivery",q.status)}</td><td>{q.attempts} / фото {q.photo_attempts}</td><td>{fmt(q.next_attempt_at)}</td><td>{fmt(q.sent_at)}</td><td className="admin-error">{q.last_error||"—"}</td></tr>)}
     {!queue.length&&<tr><td colSpan={6}>Очередь не загружена или пуста.</td></tr>}
    </tbody></table></div>
   </section>

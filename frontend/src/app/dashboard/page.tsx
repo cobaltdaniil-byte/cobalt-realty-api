@@ -4,6 +4,7 @@ import Link from "next/link";
 import {useCallback,useEffect,useState} from "react";
 import {api} from "@/lib/api";
 import {statusLabel} from "@/lib/status-labels";
+import {displayFilterName,displayFilterValue} from "@/lib/display-labels";
 
 type Me={id:number;email:string;name:string;city?:string;theme?:string;balance_cents?:number;is_admin?:boolean;subscription?:{status?:string;active:boolean;expires_at?:string|null}};
 type Saved={id:number;name:string;filters:Record<string,unknown>;notifications_enabled:boolean;notifications_enabled_at?:string};
@@ -113,7 +114,7 @@ export default function Dashboard(){
  }
  async function logout(){await api("/v1/account/logout",{method:"POST"});window.location.assign("/")}
  const fmt=(v?:string)=>v?new Date(v).toLocaleString("ru-RU"):"—";
- const displayFilters=(f:Record<string,unknown>)=>Object.entries(f||{}).filter(([,v])=>String(v||"")!=="").slice(0,4).map(([k,v])=>k+": "+String(v)).join(" · ");
+ const displayFilters=(f:Record<string,unknown>)=>Object.entries(f||{}).filter(([,v])=>String(v??"")!=="").slice(0,4).map(([k,v])=>displayFilterName(k)+": "+displayFilterValue(k,v)).join(" · ");
 
  return <section className="account-page wrap">
   <div className="account-heading"><div><span className="eyebrow">ВАШ ПРОФИЛЬ</span><h1>Личный кабинет</h1><p>Сохранённые условия, уведомления и обращения в поддержку.</p></div><Link href="/profile/" className="btn quiet">Настройки профиля</Link><div className="account-tools"><Link href="/partner/" className="btn quiet">Партнёрский кабинет</Link><button className="btn quiet" onClick={()=>void load()} disabled={busy}>Обновить</button><button className="btn quiet" onClick={logout}>Выйти</button></div></div>
