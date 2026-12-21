@@ -799,11 +799,14 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.27" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.27")
+    assert "/static/product.js?v=0.3.28" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.28")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
+    assert "Зона сбора Metrapi" not in browser_bundle.text
+    assert "city_code" not in browser_bundle.text
+    assert "/api/v1/metrapi/cities" not in browser_bundle.text
     assert "Сохранённые поиски" in browser_bundle.text
     assert "detailMainPhoto" in browser_bundle.text
     luxury_css = client.get("/static/luxury.css?v=5")
@@ -954,7 +957,7 @@ def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
 def test_admin_and_user_authentication_are_separate():
     assert client.get("/admin/login").status_code == 200
     assert client.get("/login").status_code == 200
-    browser_bundle = client.get("/static/product.js?v=0.3.27")
+    browser_bundle = client.get("/static/product.js?v=0.3.28")
     assert browser_bundle.status_code == 200
     assert "Вход администратора" in browser_bundle.text
     assert "Вход пользователя" in browser_bundle.text
@@ -1176,6 +1179,10 @@ def test_saved_search_validation_and_limit_fields():
         "filters": {"property_type": "apartment", "deal_type": "sale"},
     }).status_code == 422
     assert client.post("/api/v1/account/saved-searches", json={
+        "name": "Поиск только по старой зоне",
+        "filters": {"city_code": "bashkortostan"},
+    }).status_code == 422
+    assert client.post("/api/v1/account/saved-searches", json={
         "name": "Неверная цена",
         "filters": {"min_price": 5000000, "max_price": 1000000},
     }).status_code == 422
@@ -1187,6 +1194,23 @@ def test_saved_search_validation_and_limit_fields():
         "name": "Аренда земли",
         "filters": {"property_type": "land", "deal_type": "rent"},
     }).status_code == 422
+
+
+def test_catalogue_region_filter_matches_republic_prefix_variant():
+    seed_account("sterlitamak-reader@example.test", "Покупатель", "secure-sterlitamak-password")
+    created = create_listing(listing_payload(
+        source_listing_id="sterlitamak-region-alias",
+        city="Стерлитамак",
+        region="Башкортостан",
+    ))
+    assert created.status_code == 200, created.text
+
+    response = client.get("/web/listings", params={
+        "city": "Стерлитамак",
+        "region": "Республика Башкортостан",
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == 1
 
 
 def test_catalogue_supports_price_area_room_district_filters_and_sorting(monkeypatch):
@@ -1274,7 +1298,7 @@ def test_public_catalog_ui_has_registration_but_no_admin_login_link():
     page = client.get("/login")
     assert page.status_code == 200
     assert 'href="/admin/login"' not in page.text
-    bundle = client.get("/static/product.js?v=0.3.27")
+    bundle = client.get("/static/product.js?v=0.3.28")
     assert bundle.status_code == 200
     assert 'href="/register?next=' in bundle.text
     assert 'href="/admin/login">Вход администратора' not in bundle.text
@@ -1459,9 +1483,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.27" in page.text
+    assert "product.js?v=0.3.28" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.27")
+    bundle = client.get("/static/product.js?v=0.3.28")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1597,9 +1621,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.27" in page.text
+    assert "product.js?v=0.3.28" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.27")
+    bundle = client.get("/static/product.js?v=0.3.28")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -1744,9 +1768,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.27" in page.text
+    assert "product.js?v=0.3.28" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.27")
+    bundle = client.get("/static/product.js?v=0.3.28")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -1865,9 +1889,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.27" in page.text
+    assert "product.js?v=0.3.28" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.27")
+    bundle = client.get("/static/product.js?v=0.3.28")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text
@@ -2085,7 +2109,7 @@ def test_admin_telegram_bot_and_socks5_are_encrypted(monkeypatch):
         db.close()
 
 
-def test_saved_search_city_code_is_preserved_for_metrapi(monkeypatch):
+def test_saved_search_ignores_legacy_zone_code_and_uses_locality():
     from app.metrapi_client import search_filters
 
     seed_account("city-code@example.test", "Пользователь", "secure-city-code-password")
@@ -2093,6 +2117,7 @@ def test_saved_search_city_code_is_preserved_for_metrapi(monkeypatch):
         "name": "Стерлитамак — квартиры",
         "filters": {
             "city": "Стерлитамак",
+            "region": "Республика Башкортостан",
             "city_code": "bashkortostan",
             "property_type": "apartment",
             "deal_type": "sale",
@@ -2100,10 +2125,11 @@ def test_saved_search_city_code_is_preserved_for_metrapi(monkeypatch):
     })
     assert created.status_code == 200, created.text
     filters = created.json()["item"]["filters"]
-    assert filters["city_code"] == "bashkortostan"
+    assert "city_code" not in filters
     translated = search_filters(filters)
-    assert translated["city"] == "bashkortostan"
     assert translated["locality"] == "Стерлитамак"
+    assert "city" not in translated
+    assert "region" not in translated
 
 
 
