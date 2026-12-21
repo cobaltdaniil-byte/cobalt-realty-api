@@ -719,3 +719,18 @@ a{color:inherit}
   .listing-card{grid-template-columns:108px minmax(0,1fr)}
   .listing-card-media{min-height:132px}
 }
+
+
+/* Listing address and seller identity */
+.listing-card-seller{
+  display:flex;flex-direction:column;gap:2px;margin-top:8px;
+  min-width:0;color:#354150;font-size:11px;line-height:1.35;
+}
+.listing-card-seller b{
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  color:#303b47;font-size:11px;font-weight:700;
+}
+.listing-card-seller span{color:#7a8591;font-size:10px;font-weight:600}
+.listing-card-address{color:#65717d;font-size:11px;line-height:1.45}
+.detail-aside .seller-name{font-weight:700;color:#28333e}
+.detail-aside .seller-meta{margin-top:5px}
