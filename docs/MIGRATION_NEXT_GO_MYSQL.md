@@ -7,7 +7,7 @@ Status: **functional migration branch under validation; not deployed and not con
 - Frontend: Next.js 16.5.3, React 19, TypeScript, App Router and `output: "export"`. Browser receives static files only. No SSR, Server Actions, Next API routes or server-side page rendering.
 - API: Go 1.27.5, Gin 1.12, GORM 1.31 and MySQL 8.4.
 - Nginx serves the static export and forwards `/api/*` to Go. The browser never connects directly to Metrapi.
-- A dedicated Go worker will own Metrapi polling, saved-search matching and Telegram retries. Browser requests must not trigger polling.
+- Separate Go worker processes handle Metrapi polling, reconciliation and Telegram delivery/link updates. Browser requests must not trigger provider polling.
 
 ## Data and security boundaries
 
@@ -21,7 +21,7 @@ Status: **functional migration branch under validation; not deployed and not con
 
 ## Routes and flows to implement
 
-Public catalogue/search/map/detail/modal, CRM integration request, privacy and terms; account registration/login/logout/email verification/password reset/profile/theme/city; saved searches/favorites/subscription/balance; partner referral dashboard and payouts; ticket conversations; Telegram linking/preferences/bot/proxy; admin users/admins/listings/balances/partners/payouts/support/integrations/queues; CRM API and other authenticated integrations.
+Registration-gated catalogue/search/map/detail, CRM integration, privacy and terms; account registration/login/logout/email verification/password reset/profile/theme/city; saved searches/favorites/subscription/balance; partner referral dashboard and payouts; ticket conversations; Telegram linking/preferences/bot/proxy; admin users/admins/listings/balances/partners/payouts/support/integrations/queues; CRM API and other authenticated integrations.
 
 ## Migration phases
 

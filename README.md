@@ -21,7 +21,7 @@ Cobalt Realty is a real-estate data product: a public property catalog, customer
 
 ## Product surface
 
-- `/` — property catalog with city, district, property type, deal type, price and area ranges, room count, confirmed-private-owner filter, sorting, URL-shareable searches and paginated results; listing cards and detail pages.
+- `/` — property catalogue after verified-account sign-in, with city, district, property type, deal type, price and area ranges, room count, confirmed-private-owner filter, sorting, URL-shareable searches and paginated results; listing cards and detail pages.
 - `/login` — registration and sign-in.
 - `/dashboard` — customer account, saved searches, multiple named API keys, last-used timestamps and key revocation.
 - `/moderation` — protected seller-review workspace for administrators.

@@ -1,3 +1,5 @@
+> **Важно:** эта инструкция относится к прежнему Python/FastAPI + PostgreSQL развёртыванию. Она не устанавливает новую ветку Next.js + Go + MySQL и не должна использоваться для миграционного стека. Для него используйте `docs/MIGRATION_NEXT_GO_MYSQL.md` и корневой `compose.yaml`. Не запускайте эти старые systemd/backup-скрипты как часть новой миграции.
+
 # Ubuntu/VDS deployment
 
 These files prepare a self-hosted deployment. They do not deploy anything by themselves and do not touch an existing parser or another application. The installer deliberately does not start services until the database URL has been set.
