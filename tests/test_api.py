@@ -806,7 +806,7 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert "Показать ещё" in browser_bundle.text
     assert "Сохранённые поиски" in browser_bundle.text
     assert "detailMainPhoto" in browser_bundle.text
-    luxury_css = client.get("/static/luxury.css?v=4")
+    luxury_css = client.get("/static/luxury.css?v=5")
     assert luxury_css.status_code == 200
     assert "floatLuxury" in luxury_css.text
     assert "prefers-reduced-motion" in luxury_css.text
@@ -2158,5 +2158,21 @@ def test_product_theme_uses_bright_luxury_visual_system():
     assert ".hero-luxury{" in styles
     assert "background:#fff" in styles
     assert ".gov-eligibility-card-note" in styles
+    assert "background:#1b1e1a" not in styles
+    assert "linear-gradient(118deg,#171b18" not in styles
+
+
+
+def test_product_theme_matches_cobalt_blue_violet_glass_design():
+    from pathlib import Path
+
+    styles = (Path(__file__).resolve().parents[1] / "app" / "static" / "luxury.css").read_text(
+        encoding="utf-8"
+    )
+    assert "--paper:#060a14" in styles
+    assert "rgba(255,255,255,.055)" in styles
+    assert "linear-gradient(135deg,#4f8cff,#7a4dff)" in styles
+    assert ".hero-luxury .wrap{display:grid" in styles
+    assert "backdrop-filter:blur(26px)" in styles
     assert "background:#1b1e1a" not in styles
     assert "linear-gradient(118deg,#171b18" not in styles
