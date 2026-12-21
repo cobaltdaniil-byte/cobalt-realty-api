@@ -184,3 +184,6 @@ set API_WRITE_KEY=local-dev-key
 uvicorn app.main:app --reload
 pytest -q
 ```
+
+
+> **Metrapi quota safety (Next.js/Go migration branch):** the shared worker limiter defaults to 500 requests per rolling 24 hours through `METRAPI_DAILY_REQUEST_BUDGET`. Lower this setting if the provider account plan allows fewer requests.

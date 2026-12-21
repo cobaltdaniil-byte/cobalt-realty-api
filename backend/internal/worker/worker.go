@@ -10,7 +10,9 @@ import (
  "log"
  "math"
  "net/url"
-   "strings"
+ "os"
+ "strconv"
+ "strings"
  "time"
 
  "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/catalog"
@@ -24,13 +26,15 @@ import (
 
 const (
  MetrapiInterval = 2200*time.Millisecond
- FeedRetryDelay = 20*time.Second
+ DefaultMetrapiDailyRequestBudget = 500
+ MaxMetrapiDailyRequestBudget = 100000
+ FeedRetryDelay = 5*time.Minute
  FeedFullPageDelay = 20*time.Second
  FeedNormalPageDelay = 20*time.Second
  FeedLeaseDuration = 60*time.Second
  FeedSchedulerInterval = time.Second
  FeedLimit = 5
- ReconcileInterval = 5*time.Minute
+ ReconcileInterval = 6*time.Hour
  ReconcilePageLimit = 100
  ReconcileMaxPages = 4
  ReconcileLeaseDuration = 3*time.Minute
@@ -46,6 +50,7 @@ type Worker struct {
  TelegramBaseURL string
  PublicBaseURL string
  OwnerID string
+ MetrapiDailyRequestBudget int
  lastTelegramPoll time.Time
 }
 type Credentials struct { MetrapiKey,TelegramToken,TelegramProxy,TelegramUsername string }
@@ -67,7 +72,7 @@ type ListingCard struct {
 }
 func New(db *gorm.DB,baseURL,publicURL string)*Worker{
  ownerBytes:=make([]byte,12);_,_=rand.Read(ownerBytes)
- return &Worker{DB:db,MetrapiBaseURL:baseURL,TelegramBaseURL:"https://api.telegram.org",PublicBaseURL:strings.TrimRight(publicURL,"/"),OwnerID:hex.EncodeToString(ownerBytes)}
+ return &Worker{DB:db,MetrapiBaseURL:baseURL,TelegramBaseURL:"https://api.telegram.org",PublicBaseURL:strings.TrimRight(publicURL,"/"),OwnerID:hex.EncodeToString(ownerBytes),MetrapiDailyRequestBudget:configuredMetrapiDailyRequestBudget()}
 }
 func(w *Worker)Run(ctx context.Context){
  log.Printf("Cobalt Realty background services started (feed, Telegram delivery, reconciliation)")
@@ -78,14 +83,14 @@ func(w *Worker)Run(ctx context.Context){
 }
 func(w *Worker)RunFeedReader(ctx context.Context){
  ticker:=time.NewTicker(FeedSchedulerInterval);defer ticker.Stop()
- for{select{case<-ctx.Done():return;case<-ticker.C:tickCtx,cancel:=context.WithTimeout(ctx,90*time.Second);if err:=w.PollNextFeed(tickCtx);err!=nil&&!errors.Is(err,gorm.ErrRecordNotFound)&&!errors.Is(err,context.Canceled){log.Printf("feed reader: %v",err)};cancel()}}
+ for{select{case<-ctx.Done():return;case<-ticker.C:tickCtx,cancel:=context.WithTimeout(ctx,w.feedOperationTimeout());if err:=w.PollNextFeed(tickCtx);err!=nil&&!errors.Is(err,gorm.ErrRecordNotFound)&&!errors.Is(err,context.Canceled)&&!errors.Is(err,context.DeadlineExceeded){log.Printf("feed reader: %v",err)};cancel()}}
 }
 func(w *Worker)RunTelegramDispatcher(ctx context.Context){
  ticker:=time.NewTicker(time.Second);defer ticker.Stop()
  for{select{case<-ctx.Done():return;case<-ticker.C:tickCtx,cancel:=context.WithTimeout(ctx,60*time.Second);if err:=w.DispatchTelegram(tickCtx,20);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Telegram dispatcher: %v",err)};w.PollTelegramUpdates(tickCtx);cancel()}}
 }
 func(w *Worker)RunReconciler(ctx context.Context){
- for{passCtx,cancel:=context.WithTimeout(ctx,20*time.Minute);err:=w.ReconcileAll(passCtx);cancel();if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("reconciliation pass: %v",err)}
+ for{passCtx,cancel:=context.WithTimeout(ctx,24*time.Hour);err:=w.ReconcileAll(passCtx);cancel();if err!=nil&&!errors.Is(err,context.Canceled)&&!errors.Is(err,context.DeadlineExceeded){log.Printf("reconciliation pass: %v",err)}
   timer:=time.NewTimer(ReconcileInterval);select{case<-ctx.Done():timer.Stop();return;case<-timer.C:}
  }
 }
@@ -113,6 +118,26 @@ func(w *Worker)metrapiClient()(Credentials,*metrapi.Client,error){
  if creds.MetrapiKey==""{return creds,nil,errors.New("Metrapi API key is not configured")}
  return creds,metrapi.New(creds.MetrapiKey,w.MetrapiBaseURL),nil
 }
+func configuredMetrapiDailyRequestBudget()int{
+ raw:=strings.TrimSpace(os.Getenv("METRAPI_DAILY_REQUEST_BUDGET"))
+ if raw==""{return DefaultMetrapiDailyRequestBudget}
+ value,err:=strconv.Atoi(raw)
+ if err!=nil||value<1||value>MaxMetrapiDailyRequestBudget{return DefaultMetrapiDailyRequestBudget}
+ return value
+}
+func MetrapiPacingInterval(dailyBudget int)time.Duration{
+ if dailyBudget<1||dailyBudget>MaxMetrapiDailyRequestBudget{dailyBudget=DefaultMetrapiDailyRequestBudget}
+ interval:=(24*time.Hour)/time.Duration(dailyBudget)
+ if interval<MetrapiInterval{return MetrapiInterval}
+ return interval
+}
+func(w *Worker)metrapiPacingInterval()time.Duration{return MetrapiPacingInterval(w.MetrapiDailyRequestBudget)}
+func(w *Worker)feedOperationTimeout()time.Duration{return 4*w.metrapiPacingInterval()+time.Minute}
+func(w *Worker)feedLeaseDuration()time.Duration{
+ duration:=4*w.metrapiPacingInterval()+time.Minute
+ if duration<FeedLeaseDuration{return FeedLeaseDuration}
+ return duration
+}
 func(w *Worker)workerState()(models.RealtyWorkerState,error){
  var state models.RealtyWorkerState
  err:=w.DB.FirstOrCreate(&state,models.RealtyWorkerState{ID:1}).Error
@@ -124,7 +149,7 @@ func(w *Worker)reserveRequestSlot(ctx context.Context)(time.Time,error){
   var state models.RealtyWorkerState
   if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).FirstOrCreate(&state,models.RealtyWorkerState{ID:1}).Error;err!=nil{return err}
   now:=time.Now().UTC();slot=now
-  if state.LastMetrapiRequestAt!=nil{next:=state.LastMetrapiRequestAt.Add(MetrapiInterval);if next.After(slot){slot=next}}
+  if state.LastMetrapiRequestAt!=nil{next:=state.LastMetrapiRequestAt.Add(w.metrapiPacingInterval());if next.After(slot){slot=next}}
   if state.CooldownUntil!=nil&&state.CooldownUntil.After(slot){slot=*state.CooldownUntil}else if state.CooldownUntil!=nil{state.CooldownUntil=nil}
   state.LastMetrapiRequestAt=&slot
   return tx.Save(&state).Error
@@ -219,7 +244,7 @@ func(w *Worker)claimFeedState()(models.SavedSearchFeedState,error){
    Where("fs.next_poll_at <= ? AND (fs.lease_until IS NULL OR fs.lease_until < ?)",now,now).
    Order("fs.next_poll_at ASC")
   if err:=q.Clauses(clause.Locking{Strength:"UPDATE",Options:"SKIP LOCKED"}).First(&picked).Error;err!=nil{return err}
-  lease:=now.Add(FeedLeaseDuration);picked.LeaseOwner=w.OwnerID;picked.LeaseUntil=&lease
+  lease:=now.Add(w.feedLeaseDuration());picked.LeaseOwner=w.OwnerID;picked.LeaseUntil=&lease
   return tx.Save(&picked).Error
  })
  return picked,err

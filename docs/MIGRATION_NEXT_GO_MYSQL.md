@@ -48,7 +48,7 @@ Capture and compare original desktop/mobile behavior, complete responsive accept
 ## Implemented in the migration branch
 
 - Go API and MySQL persistence, separate API and worker processes, static Next.js export and Nginx reverse proxy.
-- Metrapi-backed saved-search polling with a database-wide request gate, cursor/lease protection, reconciliation and a persistent Telegram delivery queue. Each saved search is rescheduled no faster than 20 seconds, including continuation pages; the worker's lightweight database scheduler wakes once per second. Browser requests do not start provider polling.
+- Metrapi-backed saved-search polling with a database-wide request gate, cursor/lease protection, reconciliation and a persistent Telegram delivery queue. The shared gate enforces both the provider's 2.2-second minimum and a configurable hard cap of 500 requests in any rolling 24 hours by default (about one request every 172.8 seconds). The cap is shared by feed and reconciliation workers through the MySQL state row; a second container cannot bypass it. Browser requests do not start provider polling.
 - Account registration, verified-email sessions, verification/resend and password-reset flows; SMTP integration settings are encrypted at rest and have an admin diagnostic.
 - Saved-search create/edit/delete, favorites, Telegram linking/preferences, partner referral attribution and payout requests, support conversations, CRM API keys and protected CRM listing endpoints.
 - Admin bootstrap, admin role management, user/subscription controls, balance ledger/top-ups, payouts/referrals, support, integration settings and worker/notification diagnostics.
@@ -58,6 +58,7 @@ Capture and compare original desktop/mobile behavior, complete responsive accept
 ## Remaining release blockers
 
 - Real source data can be activated only through an authorized API or a partner feed with documented rights. No Avito scraping, security-challenge bypass or invented/test listings are permitted. A successful provider connection and actual imported records still need to be verified.
+- The default Metrapi request budget is 500 per rolling 24 hours. Confirm the actual account quota in the provider cabinet and lower `METRAPI_DAILY_REQUEST_BUDGET` in `.env` before enabling the key if the plan limit is lower. No production key has been activated and no real listing import has been verified.
 - SMTP credentials must be configured on the target server and a real delivery test completed.
 - The target MySQL environment, migration from the current production PostgreSQL database, backup/restore rehearsal and rollback plan are not complete.
 - Billing/payment-provider selection and a production checkout flow are not implemented; subscriptions can currently be managed by an administrator.

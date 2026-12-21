@@ -55,3 +55,34 @@ func TestFeedPollingUsesCalmPerSearchCadence(t *testing.T) {
   t.Fatalf("database scheduler should not spin faster than once per second: %s", FeedSchedulerInterval)
  }
 }
+
+
+func TestMetrapiPacingIntervalRespectsDailyBudget(t *testing.T) {
+ if got:=MetrapiPacingInterval(500);got!=172800*time.Millisecond{
+  t.Fatalf("500 requests per rolling 24 hours should require 172.8s between requests, got %s",got)
+ }
+ if got:=MetrapiPacingInterval(100);got!=864*time.Second{
+  t.Fatalf("100 requests per rolling 24 hours should require 14.4m between requests, got %s",got)
+ }
+ if got:=MetrapiPacingInterval(100000);got!=MetrapiInterval{
+  t.Fatalf("provider two-second minimum must still be respected, got %s",got)
+ }
+ if got:=MetrapiPacingInterval(0);got!=172800*time.Millisecond{
+  t.Fatalf("invalid/zero budget should fall back to the conservative default, got %s",got)
+ }
+}
+
+func TestWorkerLoadsConservativeDailyRequestBudget(t *testing.T) {
+ t.Setenv("METRAPI_DAILY_REQUEST_BUDGET","")
+ if got:=configuredMetrapiDailyRequestBudget();got!=DefaultMetrapiDailyRequestBudget{
+  t.Fatalf("expected default daily request budget %d, got %d",DefaultMetrapiDailyRequestBudget,got)
+ }
+ t.Setenv("METRAPI_DAILY_REQUEST_BUDGET","100")
+ if got:=configuredMetrapiDailyRequestBudget();got!=100{
+  t.Fatalf("expected configured daily request budget 100, got %d",got)
+ }
+ t.Setenv("METRAPI_DAILY_REQUEST_BUDGET","not-a-number")
+ if got:=configuredMetrapiDailyRequestBudget();got!=DefaultMetrapiDailyRequestBudget{
+  t.Fatalf("invalid budget must fall back to the safe default, got %d",got)
+ }
+}

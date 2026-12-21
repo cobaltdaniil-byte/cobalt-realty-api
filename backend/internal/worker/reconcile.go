@@ -32,6 +32,11 @@ func(w *Worker)ReconcileAll(ctx context.Context)error{
  return nil
 }
 
+func(w *Worker)reconcileLeaseDuration()time.Duration{
+ duration:=time.Duration(ReconcileMaxPages)*(w.metrapiPacingInterval()+30*time.Second)+time.Minute
+ if duration<ReconcileLeaseDuration{return ReconcileLeaseDuration}
+ return duration
+}
 func(w *Worker)claimReconcileLease(search models.SavedSearch)(bool,error){
  now:=time.Now().UTC()
  claimed:=false
@@ -50,7 +55,7 @@ func(w *Worker)claimReconcileLease(search models.SavedSearch)(bool,error){
   if state.ReconcileLeaseUntil!=nil&&state.ReconcileLeaseUntil.After(now)&&state.ReconcileLeaseOwner!=w.OwnerID{
    return nil
   }
-  expires:=now.Add(ReconcileLeaseDuration)
+  expires:=now.Add(w.reconcileLeaseDuration())
   state.ReconcileLeaseOwner=w.OwnerID
   state.ReconcileLeaseUntil=&expires
   claimed=true
@@ -63,7 +68,7 @@ func(w *Worker)renewReconcileLease(searchID uint64)error{
  now:=time.Now().UTC()
  result:=w.DB.Model(&models.SavedSearchFeedState{}).
   Where("saved_search_id = ? AND reconcile_lease_owner = ? AND reconcile_lease_until > ?",searchID,w.OwnerID,now).
-  Update("reconcile_lease_until",now.Add(ReconcileLeaseDuration))
+  Update("reconcile_lease_until",now.Add(w.reconcileLeaseDuration()))
  if result.Error!=nil{return result.Error}
  if result.RowsAffected==0{return errors.New("reconciliation lease expired or was claimed by another worker")}
  return nil
