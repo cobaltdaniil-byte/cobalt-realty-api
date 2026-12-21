@@ -8,7 +8,7 @@ import (
  "strings"
  "time"
 
- "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/metrapi"
+ "github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/domain";"github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/metrapi"
 )
 
 var selectedCities=map[string]string{"салават":"Салават","ишимбай":"Ишимбай","стерлитамак":"Стерлитамак"}
@@ -39,7 +39,7 @@ func IsNationwideFilters(filters map[string]any)bool {
  return country=="ru"||country=="russia"||country=="россия"
 }
 func GovernmentEligible(propertyType,dealType string,rooms,yearBuilt *int,sellerType string,currentYear int)bool{
- return propertyType=="apartment"&&dealType=="sale"&&rooms!=nil&&*rooms==1&&yearBuilt!=nil&&*yearBuilt>=2000&&*yearBuilt<=currentYear&&sellerType=="private_owner"
+ return domain.GovernmentEligible(propertyType,dealType,rooms,yearBuilt,sellerType,currentYear)
 }
 func NormalizeSeller(item map[string]any)string{
  aliases:=map[string]string{
