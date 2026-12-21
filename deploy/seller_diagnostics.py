@@ -5,8 +5,6 @@ from __future__ import annotations
 from collections import Counter
 import json
 
-from sqlalchemy import func
-
 from app.database import SessionLocal
 from app.integration_models import MetrapiCatalogSeed
 from app.models import SellerEntity, SourceListing
@@ -17,11 +15,11 @@ def main() -> None:
         sellers = db.query(SellerEntity).all()
         listings = db.query(SourceListing.raw_attributes, SourceListing.seller_entity_id).all()
         seller_types = Counter(str(row.seller_type or "null") for row in sellers)
-        listing_name_counts = db.query(
-            func.count(SourceListing.id),
-            func.sum(func.case((SellerEntity.display_name.isnot(None), 1), else_=0)),
-            func.sum(func.case((SellerEntity.legal_entity_name.isnot(None), 1), else_=0)),
-        ).outerjoin(SellerEntity, SourceListing.seller_entity_id == SellerEntity.id).one()
+        seller_by_id = {row.id: row for row in sellers}
+        listing_names = [
+            seller_by_id.get(seller_id)
+            for _attributes, seller_id in listings
+        ]
         raw_types: Counter[str] = Counter()
         for attributes, _seller_id in listings:
             data = attributes if isinstance(attributes, dict) else {}
@@ -36,8 +34,8 @@ def main() -> None:
             "seller_company_names": sum(bool(row.legal_entity_name) for row in sellers),
             "seller_type_distribution": dict(sorted(seller_types.items())),
             "listing_rows": len(listings),
-            "listing_rows_with_seller_display_name": int(listing_name_counts[1] or 0),
-            "listing_rows_with_seller_company_name": int(listing_name_counts[2] or 0),
+            "listing_rows_with_seller_display_name": sum(bool(row and row.display_name) for row in listing_names),
+            "listing_rows_with_seller_company_name": sum(bool(row and row.legal_entity_name) for row in listing_names),
             "raw_type_distribution": dict(sorted(raw_types.items())),
             "catalogue_seed_rows": db.query(MetrapiCatalogSeed).count(),
         }
