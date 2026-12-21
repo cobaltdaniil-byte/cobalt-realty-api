@@ -52,10 +52,11 @@ def sample_metrapi_item(**overrides):
     return item
 
 
-def test_metrapi_filter_mapping_uses_city_code_and_categories():
+def test_metrapi_filter_mapping_searches_locality_across_all_zones():
     filters = search_filters({
         "city": "Стерлитамак",
-        "city_code": "bashkortostan",
+        "region": "Республика Башкортостан",
+        "city_code": "bashkortostan",  # legacy saved value must be ignored
         "property_type": "apartment",
         "deal_type": "sale",
         "min_price": 2_000_000,
@@ -66,7 +67,6 @@ def test_metrapi_filter_mapping_uses_city_code_and_categories():
         "district": "Центр",
     })
     assert filters == {
-        "city": "bashkortostan",
         "locality": "Стерлитамак",
         "realty_type": "flat",
         "deal_type": "sale",
@@ -77,6 +77,10 @@ def test_metrapi_filter_mapping_uses_city_code_and_categories():
         "rooms": 2,
         "district": "Центр",
     }
+    # With no selected locality, the default search is not constrained by a zone.
+    assert search_filters({}) == {
+        "realty_type": ["flat", "house", "land", "commercial"]
+    }
 
 
 def test_metrapi_union_scope_combines_cities_and_categories_without_price_limits():
@@ -84,7 +88,7 @@ def test_metrapi_union_scope_combines_cities_and_categories_without_price_limits
         {"city_code": "ufa-zone", "city": "Уфа", "property_type": "apartment", "deal_type": "sale", "max_price": 5_000_000},
         {"city_code": "sterlitamak-zone", "city": "Стерлитамак", "property_type": "house", "deal_type": "sale"},
     ])
-    assert scope["city"] == ["sterlitamak-zone", "ufa-zone"]
+    assert "city" not in scope
     assert scope["locality"] == ["Стерлитамак", "Уфа"]
     assert scope["realty_type"] == ["flat", "house"]
     assert scope["deal_type"] == ["sale"]
@@ -94,8 +98,8 @@ def test_metrapi_union_scope_combines_cities_and_categories_without_price_limits
 def test_metrapi_saved_search_matching_applies_all_per_user_filters():
     item = sample_metrapi_item()
     filters = {
-        "city_code": "bashkortostan",
         "city": "Стерлитамак",
+        "region": "Башкортостан",
         "property_type": "apartment",
         "deal_type": "sale",
         "min_price": 5_000_000,
@@ -250,21 +254,21 @@ def test_metrapi_extended_filters_match_floors_land_area_publication_and_seller(
     assert not item_matches_filters(item, {**filters, "land_area_min": 9})
 
 
-def test_geographic_feed_scope_always_includes_commercial():
+def test_geographic_feed_scope_searches_locality_without_a_zone_code():
     from app.worker import _search_feed_scope
 
     scope = _search_feed_scope({
-        "city_code": "bashkortostan",
+        "city_code": "bashkortostan",  # old saved value is ignored
         "city": "Стерлитамак",
         "region": "Республика Башкортостан",
     })
-    assert scope["city"] == "bashkortostan"
+    assert "city" not in scope
     assert scope["locality"] == "Стерлитамак"
-    assert scope["region"] == "Республика Башкортостан"
+    assert "region" not in scope
     assert scope["realty_type"] == ["flat", "house", "land", "commercial"]
 
 
-def test_zone_code_and_event_times_survive_metrapi_normalization():
+def test_source_city_metadata_and_event_times_survive_metrapi_normalization():
     item = sample_metrapi_item(
         city="bashkortostan",
         locality="Стерлитамак",
