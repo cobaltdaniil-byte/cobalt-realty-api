@@ -485,12 +485,8 @@ def _seed_one_search(db: Session, client: MetrapiClient, searches: list[SavedSea
         cursor = db.get(MetrapiSearchCursor, search.id)
         if cursor is None or cursor.seeded or not _has_location(cursor.filter_snapshot):
             continue
-        if cursor.last_sync_at is not None:
-            last_sync = cursor.last_sync_at
-            if last_sync.tzinfo is None:
-                last_sync = last_sync.replace(tzinfo=timezone.utc)
-            if _utcnow() - last_sync < timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS):
-                continue
+        # Finish the one-time historical snapshot at the provider's shared
+        # 2.2-second request limit. Recurring updates use the separate feed timer.
         params = search_filters(cursor.filter_snapshot)
         params["limit"] = SEED_PAGE_LIMIT
         params["price_history"] = 1
