@@ -1468,6 +1468,48 @@ def test_metrapi_delisted_feed_is_polled_at_three_minute_intervals(monkeypatch):
         assert calls[1][1]["cursor"] == "delisted-cursor-1"
 
 
+def test_metrapi_initial_saved_search_snapshot_is_throttled_to_three_minutes(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.integration_models import MetrapiSearchCursor
+    from app.worker import _ensure_search_cursors, _seed_one_search
+
+    seed_account("catalog-seed@example.test", "Покупатель", "secure-seed-password")
+    with TestingSessionLocal() as db:
+        user = db.query(models.WebUser).filter_by(email="catalog-seed@example.test").one()
+        search = models.SavedSearch(
+            user_id=user.id,
+            name="Квартиры в Уфе",
+            filters={"city": "Уфа", "property_type": "apartment", "deal_type": "sale"},
+        )
+        db.add(search)
+        db.commit()
+        db.refresh(search)
+        _ensure_search_cursors(db, [search])
+
+        calls = []
+
+        def fake_api_get(session, client, path, params):
+            calls.append((path, dict(params)))
+            return {"items": [], "next_cursor": "snapshot-page-2"}
+
+        monkeypatch.setattr("app.worker._api_get", fake_api_get)
+        assert _seed_one_search(db, object(), [search]) is True
+        assert len(calls) == 1
+        assert calls[0][0] == "/v1/items"
+
+        assert _seed_one_search(db, object(), [search]) is False
+        assert len(calls) == 1
+
+        cursor = db.get(MetrapiSearchCursor, search.id)
+        cursor.last_sync_at = datetime.now(timezone.utc) - timedelta(seconds=181)
+        db.commit()
+
+        assert _seed_one_search(db, object(), [search]) is True
+        assert len(calls) == 2
+        assert calls[1][1]["cursor"] == "snapshot-page-2"
+
+
+
 def test_login_uses_password_hash_and_sets_session_cookie():
     email, password = "login@example.test", "another-secure-password"
     seed_account(email, "Login User", password, sign_in=False)
