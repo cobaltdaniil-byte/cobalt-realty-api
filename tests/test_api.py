@@ -1126,6 +1126,7 @@ def test_listing_detail_api_exposes_photo_gallery_seller_review_and_price_histor
 def test_listing_results_require_a_registered_account_and_round_coordinates(monkeypatch):
     payload = listing_payload(
         source_listing_id="public-location-precision-001",
+        city="Стерлитамак",
         latitude=54.7355,
         longitude=55.9587,
     )
@@ -1134,9 +1135,9 @@ def test_listing_results_require_a_registered_account_and_round_coordinates(monk
     listing_id = created.json()["id"]
 
     protected_responses = [
-        client.get("/api/v1/listings", params={"city": "Уфа"}),
+        client.get("/api/v1/listings", params={"city": "Стерлитамак"}),
         client.get("/api/v1/listings/" + listing_id),
-        client.get("/web/listings", params={"city": "Уфа"}),
+        client.get("/web/listings", params={"city": "Стерлитамак"}),
         client.get("/web/listings/" + listing_id),
         client.get("/api/v1/metrapi/facets"),
     ]
@@ -1144,9 +1145,9 @@ def test_listing_results_require_a_registered_account_and_round_coordinates(monk
 
     seed_account("catalog-reader-7@example.test", "Покупатель", "secure-catalog-password")
     public_responses = [
-        client.get("/api/v1/listings", params={"city": "Уфа"}),
+        client.get("/api/v1/listings", params={"city": "Стерлитамак"}),
         client.get("/api/v1/listings/" + listing_id),
-        client.get("/web/listings", params={"city": "Уфа"}),
+        client.get("/web/listings", params={"city": "Стерлитамак"}),
         client.get("/web/listings/" + listing_id),
     ]
     for response in public_responses:
@@ -1710,7 +1711,7 @@ def test_catalog_search_reads_only_local_database(monkeypatch):
     assert data["refresh_interval_seconds"] == 180
     assert "metrapi" not in data
 
-    unsupported = client.get("/web/listings", params={"city": "Уфа"})
+    unsupported = client.get("/web/listings", params={"city": "Стерлитамак"})
     assert unsupported.status_code == 200, unsupported.text
     assert unsupported.json()["total"] == 0
     assert unsupported.json()["source"] == "local_database"
@@ -1912,10 +1913,11 @@ def test_property_merge_requires_moderator_and_records_redirect_audit(monkeypatc
     monkeypatch.setenv("API_ADMIN_KEY", "merge-admin-secret")
     monkeypatch.setenv("API_WRITE_KEY", "test-write-key")
 
-    first_payload = listing_payload(source_listing_id="merge-avito-001", area_total_m2=45, district=None)
+    first_payload = listing_payload(source_listing_id="merge-avito-001", city="Стерлитамак", area_total_m2=45, district=None)
     second_payload = listing_payload(
         source="cian",
         source_listing_id="merge-cian-001",
+        city="Стерлитамак",
         area_total_m2=49,
         district="Кировский",
     )
@@ -1954,7 +1956,7 @@ def test_property_merge_requires_moderator_and_records_redirect_audit(monkeypatc
     assert merged.json()["moved_listing_count"] == 1
 
     seed_account("catalog-reader-10@example.test", "Покупатель", "secure-catalog-password")
-    catalogue = client.get("/web/listings", params={"city": "Уфа"})
+    catalogue = client.get("/web/listings", params={"city": "Стерлитамак"})
     assert catalogue.status_code == 200
     assert catalogue.json()["total"] == 1
     assert catalogue.json()["items"][0]["sources_count"] == 2
