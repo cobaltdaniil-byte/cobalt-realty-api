@@ -29,6 +29,7 @@ from app.database import get_db
 from app.image_cache import ImageCacheError, get_optimized_image
 from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
 from app.integration_models import MetrapiCatalogSeed, MetrapiFeedScope, RealtyWorkerState
+from app.catalog_config import CATALOG_CITIES, CATALOG_REGION, canonical_catalog_city, is_catalog_region
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
@@ -464,56 +465,22 @@ def _saved_search_item(item: SavedSearch) -> dict:
     }
 
 
-def _known_catalog_backfill_regions(db: Session) -> list[str]:
-    """Return each distinct Russian region represented in the catalogue directory."""
-    rows = (
-        db.query(PropertyObject.region, func.count(PropertyObject.id))
-        .filter(
-            PropertyObject.merged_into_id.is_(None),
-            PropertyObject.country_code == "RU",
-            PropertyObject.region.isnot(None),
-            PropertyObject.region != "",
-        )
-        .group_by(PropertyObject.region)
-        .all()
-    )
-    canonical: dict[str, tuple[str, int]] = {}
-    for region_name, count in rows:
-        key = _location_key(region_name)
-        if not key:
-            continue
-        previous = canonical.get(key)
-        if previous is None or int(count or 0) > previous[1]:
-            canonical[key] = (region_name, int(count or 0))
-    # The catalogue's initial market is Bashkortostan. Keep a useful default
-    # even before the first listing has been imported into PostgreSQL.
-    if not canonical:
-        return ["Башкортостан"]
-    return sorted((entry[0] for entry in canonical.values()), key=str.casefold)
-
-
 def _queue_catalog_backfill(db: Session, city: str | None, region: str | None) -> dict | None:
-    """Queue all-types historical imports; an unfiltered 'all cities' view covers known regions."""
-    locality = (city or "").strip()
+    """Queue a one-time city snapshot for only the three configured Bashkortostan cities."""
+    locality = canonical_catalog_city(city) if city else None
     region_name = (region or "").strip()
-    if locality and _location_key(locality) == "уфа":
-        # Ufa is intentionally disabled as a catalogue-import direction.
-        # Existing records remain stored and are not deleted.
+    if city and locality is None:
+        return None
+    if region_name and not is_catalog_region(region_name):
         return None
 
-    all_regions = not locality and not region_name
-    if locality:
-        scopes = [("locality", locality, locality)]
-    elif region_name:
-        scopes = [("region", region_name, region_name)]
-    else:
-        scopes = [("region", item, item) for item in _known_catalog_backfill_regions(db)]
-
+    all_cities = locality is None
+    selected_cities = [locality] if locality else list(CATALOG_CITIES)
     worker_state = db.get(RealtyWorkerState, 1)
     worker_error = worker_state.last_error if worker_state else None
     results = []
-    for filter_name, value, label in scopes:
-        filters = {filter_name: value, "realty_type": ["flat", "house", "land", "commercial"]}
+    for city_name in selected_cities:
+        filters = {"locality": city_name, "realty_type": ["flat", "house", "land", "commercial"]}
         scope_hash = hashlib.sha256(
             json.dumps(filters, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
@@ -521,21 +488,31 @@ def _queue_catalog_backfill(db: Session, city: str | None, region: str | None) -
         if seed is None:
             seed = MetrapiCatalogSeed(scope_hash=scope_hash, filters=filters, seeded=False)
             db.add(seed)
+        elif seed.filters != filters:
+            seed.filters = filters
+            seed.items_cursor = None
+            seed.seeded = False
+            seed.last_error = None
 
-        # The same geographic scope also receives ongoing change-feed updates after
-        # its initial historical snapshot has been paginated into PostgreSQL.
+        # Every city gets its own change-feed cursor; no broad regional scan is queued.
         feed = db.get(MetrapiFeedScope, scope_hash)
         if feed is None:
             db.add(MetrapiFeedScope(scope_hash=scope_hash, filters=filters))
+        elif feed.filters != filters:
+            feed.filters = filters
+            feed.cursor = None
+            feed.last_polled_at = None
+            feed.last_error = None
+
         visible_error = seed.last_error or (worker_error if not seed.seeded else None)
         results.append({
-            "location": label,
+            "location": city_name,
             "status": "error" if visible_error else ("complete" if seed.seeded else "pending"),
             "last_error": visible_error,
         })
 
     db.commit()
-    if not all_regions:
+    if not all_cities:
         return results[0]
     pending = any(item["status"] == "pending" for item in results)
     errors = [item["last_error"] for item in results if item["last_error"]]
@@ -1657,20 +1634,9 @@ def register_web_routes(app: FastAPI) -> None:
 
     @app.get("/api/v1/catalog/locations", tags=["web catalog"])
     def catalog_locations(db: Session = Depends(get_db)) -> dict:
-        """Return city and region dropdown options from real, already imported property objects."""
-        region_rows = (
-            db.query(PropertyObject.region, func.count(PropertyObject.id))
-            .filter(
-                PropertyObject.merged_into_id.is_(None),
-                PropertyObject.country_code == "RU",
-                PropertyObject.region.isnot(None),
-                PropertyObject.region != "",
-            )
-            .group_by(PropertyObject.region)
-            .all()
-        )
+        """Expose only the three selected cities; counts remain local PostgreSQL data."""
         city_rows = (
-            db.query(PropertyObject.city, PropertyObject.region, func.count(PropertyObject.id))
+            db.query(PropertyObject.city, func.count(PropertyObject.id))
             .filter(
                 PropertyObject.merged_into_id.is_(None),
                 PropertyObject.country_code == "RU",
@@ -1679,66 +1645,22 @@ def register_web_routes(app: FastAPI) -> None:
                 PropertyObject.region.isnot(None),
                 PropertyObject.region != "",
             )
-            .group_by(PropertyObject.city, PropertyObject.region)
+            .group_by(PropertyObject.city)
             .all()
         )
-
-        region_groups: dict[str, dict] = {}
-        for region_name, count in region_rows:
-            key = _location_key(region_name)
-            if not key:
-                continue
-            group = region_groups.setdefault(key, {"labels": {}, "count": 0})
-            group["labels"][region_name] = group["labels"].get(region_name, 0) + int(count or 0)
-            group["count"] += int(count or 0)
-
-        canonical_regions = {
-            key: max(group["labels"], key=group["labels"].get)
-            for key, group in region_groups.items()
-        }
-        bashkortostan_key = _location_key("Башкортостан")
-        if bashkortostan_key not in canonical_regions:
-            canonical_regions[bashkortostan_key] = "Башкортостан"
-            region_groups[bashkortostan_key] = {"labels": {"Башкортостан": 0}, "count": 0}
-
-        city_groups: dict[tuple[str, str], dict] = {}
-        for city_name, region_name, count in city_rows:
-            region_key = _location_key(region_name)
-            city_key = re.sub(r"\s+", " ", city_name.casefold().replace("ё", "е")).strip()
-            if not region_key or not city_key or region_key not in canonical_regions:
-                continue
-            group = city_groups.setdefault(
-                (region_key, city_key), {"labels": {}, "count": 0}
-            )
-            group["labels"][city_name] = group["labels"].get(city_name, 0) + int(count or 0)
-            group["count"] += int(count or 0)
-
-        # Always offer these Bashkortostan cities even before the first
-        # Metrapi rows for them have been imported.
-        for city_name in ("Ишимбай", "Салават"):
-            city_key = re.sub(r"\s+", " ", city_name.casefold().replace("ё", "е")).strip()
-            group = city_groups.setdefault(
-                (bashkortostan_key, city_key), {"labels": {}, "count": 0}
-            )
-            group["labels"].setdefault(city_name, 0)
-
-        regions = [
-            {"value": canonical_regions[key], "count": int(group["count"])}
-            for key, group in region_groups.items()
+        city_counts = {city: 0 for city in CATALOG_CITIES}
+        for city_name, count in city_rows:
+            canonical = canonical_catalog_city(city_name)
+            if canonical:
+                city_counts[canonical] += int(count or 0)
+        cities = [
+            {"value": city_name, "region": CATALOG_REGION, "count": city_counts[city_name]}
+            for city_name in CATALOG_CITIES
         ]
-        regions.sort(key=lambda item: item["value"].casefold())
-        cities = []
-        for (region_key, _), group in city_groups.items():
-            cities.append({
-                "value": max(group["labels"], key=group["labels"].get),
-                "region": canonical_regions[region_key],
-                "count": int(group["count"]),
-            })
-        # Ufa is disabled for this catalogue. Do not remove its existing rows
-        # from PostgreSQL; simply stop offering it as a new search/import scope.
-        cities = [item for item in cities if _location_key(item["value"]) != "уфа"]
-        cities.sort(key=lambda item: (item["region"].casefold(), item["value"].casefold()))
-        return {"regions": regions, "cities": cities}
+        return {
+            "regions": [{"value": CATALOG_REGION, "count": sum(city_counts.values())}],
+            "cities": cities,
+        }
 
     @app.get("/web/listings", tags=["web catalog"], dependencies=[Depends(get_current_user)])
     def web_search(
@@ -1782,9 +1704,10 @@ def register_web_routes(app: FastAPI) -> None:
         if property_type == "land" and deal_type == "rent":
             raise HTTPException(status_code=422, detail="Land listings can be filtered for sale only.")
 
-        # Browse filters remain local-DB-only. Selecting a geography merely queues
-        # its all-types historical snapshot for the background worker.
-        catalog_population = _queue_catalog_backfill(db, city, region)
+        # The browser only reads PostgreSQL. History imports are queued once per selected city.
+        normalized_city = canonical_catalog_city(city) if city else None
+        supported_region = region if not region or is_catalog_region(region) else None
+        catalog_population = _queue_catalog_backfill(db, normalized_city, supported_region)
 
         for lower, upper, label in (
             (floor_min, floor_max, "floor"),
@@ -1795,7 +1718,7 @@ def register_web_routes(app: FastAPI) -> None:
             if lower is not None and upper is not None and lower > upper:
                 raise HTTPException(status_code=422, detail=f"Minimum {label} cannot exceed maximum {label}.")
         query = _apply_filters(
-            db.query(SourceListing), property_type, deal_type, city, district,
+            db.query(SourceListing), property_type, deal_type, normalized_city or city, district,
             min_price, max_price, min_area, max_area, rooms, private_owner_only,
             floor_min=floor_min, floor_max=floor_max,
             floors_min=floors_min, floors_max=floors_max,
@@ -1804,9 +1727,16 @@ def register_web_routes(app: FastAPI) -> None:
             published_days=published_days, source=source, seller_type=seller_type,
             with_photo=with_photo, land_status=land_status,
             commercial_type=commercial_type, rent_period=rent_period,
-            region=region, metro=metro, microdistrict=microdistrict,
+            region=supported_region, metro=metro, microdistrict=microdistrict,
             exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
         )
+        # Even the default "all cities" view is restricted to this three-city catalogue.
+        if city and normalized_city is None:
+            query = query.filter(func.lower(PropertyObject.city) == "__unsupported_city__")
+        else:
+            query = query.filter(func.lower(PropertyObject.city).in_([name.casefold() for name in CATALOG_CITIES]))
+        if region and supported_region is None:
+            query = query.filter(func.lower(PropertyObject.city) == "__unsupported_city__")
         if sort_by == "price_asc":
             ordering = (SourceListing.price.asc(), SourceListing.id.asc())
         elif sort_by == "price_desc":
