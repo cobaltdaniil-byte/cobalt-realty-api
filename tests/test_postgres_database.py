@@ -62,7 +62,7 @@ def test_postgres_head_migrations_and_persistent_crud():
             revision = connection.execute(
                 text("SELECT version_num FROM alembic_version")
             ).scalar_one()
-        assert revision == "20261220_0009"
+        assert revision == "20261221_0010"
 
         from app.smoke_test import run_database_persistence_smoke_test
 
