@@ -145,6 +145,8 @@ Set these server-side environment variables (never in browser configuration):
 
 Enter the Metrapi key at /admin after signing in as the site administrator. Enter the shared Telegram Bot Token and, when needed, SOCKS5 host/port/user/password there as well. Each user then connects their own Telegram chat from the dashboard. Do not send any of these values in chat, source code, issue comments or commits.
 
+The Go API additionally uses the encrypted SMTP settings in `/admin` (`smtp_host`, `smtp_port`, `smtp_username`, `smtp_password`, `smtp_from`). Port 465 uses implicit TLS; other ports must advertise STARTTLS. Account registration sends a 24-hour email-verification link. Password recovery sends a single-use reset link valid for one hour. SMTP credentials remain encrypted in MySQL and are never returned to the browser. Use the **Проверить почту** action in the admin integration panel to send a diagnostic email to the signed-in administrator.
+
 The older optional direct-Avito sitemap/import startup hooks are disabled unless ENABLE_LEGACY_AVITO_STARTUP_HOOKS=true is explicitly set. Metrapi synchronization does not need those hooks.
 
 ## Database and deployment

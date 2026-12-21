@@ -21,7 +21,7 @@ import (
 
 func(s *Server)requireAdmin()gin.HandlerFunc{return func(c *gin.Context){u:=currentUser(c);if !u.IsAdmin{c.AbortWithStatusJSON(http.StatusForbidden,gin.H{"error":"Недостаточно прав."});return};c.Next()}}
 func(s *Server)adminIntegrations(c *gin.Context){
- names:=[]string{"metrapi_api_key","telegram_bot_token","telegram_proxy","telegram_bot_username"}
+ names:=[]string{"metrapi_api_key","telegram_bot_token","telegram_proxy","telegram_bot_username","smtp_host","smtp_port","smtp_username","smtp_password","smtp_from"}
  var rows []models.IntegrationSetting;if err:=s.db.Where("name IN ?",names).Find(&rows).Error;err!=nil{c.JSON(500,gin.H{"error":"Не удалось загрузить интеграции."});return}
  result:=map[string]any{};for _,name:=range names{result[name]=gin.H{"configured":false}}
  for _,row:=range rows{configured:=row.PublicValue!="";if row.Name!="telegram_bot_username"{configured=len(row.Ciphertext)>0};result[row.Name]=gin.H{"configured":configured,"updated_at":row.UpdatedAt};if row.Name=="telegram_bot_username"{result[row.Name]=gin.H{"configured":configured,"username":row.PublicValue,"updated_at":row.UpdatedAt}}}
@@ -30,7 +30,7 @@ func(s *Server)adminIntegrations(c *gin.Context){
 func(s *Server)updateAdminIntegrations(c *gin.Context){
  var body map[string]json.RawMessage;if c.ShouldBindJSON(&body)!=nil{c.JSON(400,gin.H{"error":"Некорректные настройки интеграций."});return}
  key,err:=secretbox.KeyFromEnv();if err!=nil{c.JSON(503,gin.H{"error":"На сервере не настроен ключ шифрования интеграций."});return}
- allowed:=map[string]string{"metrapi_api_key":"secret","telegram_bot_token":"secret","telegram_proxy":"secret","telegram_bot_username":"public"}
+ allowed:=map[string]string{"metrapi_api_key":"secret","telegram_bot_token":"secret","telegram_proxy":"secret","telegram_bot_username":"public","smtp_host":"secret","smtp_port":"secret","smtp_username":"secret","smtp_password":"secret","smtp_from":"secret"}
  for name,raw:=range body{
   kind,ok:=allowed[name];if !ok{continue}
   var value string;if err:=json.Unmarshal(raw,&value);err!=nil{c.JSON(400,gin.H{"error":"Значение настройки должно быть строкой."});return}
