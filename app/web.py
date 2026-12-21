@@ -1650,6 +1650,11 @@ def register_web_routes(app: FastAPI) -> None:
             key: max(group["labels"], key=group["labels"].get)
             for key, group in region_groups.items()
         }
+        bashkortostan_key = _location_key("Башкортостан")
+        if bashkortostan_key not in canonical_regions:
+            canonical_regions[bashkortostan_key] = "Башкортостан"
+            region_groups[bashkortostan_key] = {"labels": {"Башкортостан": 0}, "count": 0}
+
         city_groups: dict[tuple[str, str], dict] = {}
         for city_name, region_name, count in city_rows:
             region_key = _location_key(region_name)
@@ -1661,6 +1666,15 @@ def register_web_routes(app: FastAPI) -> None:
             )
             group["labels"][city_name] = group["labels"].get(city_name, 0) + int(count or 0)
             group["count"] += int(count or 0)
+
+        # Always offer these Bashkortostan cities even before the first
+        # Metrapi rows for them have been imported.
+        for city_name in ("Ишимбай", "Салават"):
+            city_key = re.sub(r"\\s+", " ", city_name.casefold().replace("ё", "е")).strip()
+            group = city_groups.setdefault(
+                (bashkortostan_key, city_key), {"labels": {}, "count": 0}
+            )
+            group["labels"].setdefault(city_name, 0)
 
         regions = [
             {"value": canonical_regions[key], "count": int(group["count"])}
