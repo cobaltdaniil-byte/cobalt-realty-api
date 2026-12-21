@@ -92,21 +92,82 @@ func(s *Server)adminDiagnosticsMetrapi(c *gin.Context){
 func urlValues5()url.Values{return url.Values{"limit":[]string{"5"}}}
 func(s *Server)adminNotificationSearches(c *gin.Context){
  var searches []models.SavedSearch
- if err:=s.db.Order("created_at DESC").Limit(500).Find(&searches).Error;err!=nil{c.JSON(500,gin.H{"error":"Не удалось получить список поисков."});return}
- type item struct{ID uint64 `json:"id"`;UserID uint64 `json:"user_id"`;Name string `json:"name"`;Filters any `json:"filters"`;Enabled bool `json:"notifications_enabled"`;EnabledAt *time.Time `json:"notifications_enabled_at"`;Cursor string `json:"cursor"`;NextPollAt *time.Time `json:"next_poll_at"`;LastError string `json:"last_error"`;LastReconcileAt *time.Time `json:"last_reconcile_at"`;LastReconcileCount int `json:"last_reconcile_count"`;LastReconcileError string `json:"last_reconcile_error"`;LastEventAt *time.Time `json:"last_event_at"`;LastEventCount int `json:"last_event_count"`}
+ if err:=s.db.Order("created_at DESC").Limit(500).Find(&searches).Error;err!=nil{
+  c.JSON(500,gin.H{"error":"Не удалось получить список поисков."})
+  return
+ }
+ type item struct{
+  ID uint64 `json:"id"`
+  UserID uint64 `json:"user_id"`
+  Name string `json:"name"`
+  Filters any `json:"filters"`
+  Enabled bool `json:"notifications_enabled"`
+  EnabledAt *time.Time `json:"notifications_enabled_at"`
+  SinceAt *time.Time `json:"since_at"`
+  Cursor string `json:"cursor"`
+  NextPollAt *time.Time `json:"next_poll_at"`
+  LastSuccessfulPollAt *time.Time `json:"last_successful_poll_at"`
+  FeedLeaseUntil *time.Time `json:"feed_lease_until"`
+  ReconcileLeaseUntil *time.Time `json:"reconcile_lease_until"`
+  LastError string `json:"last_error"`
+  LastReconcileAt *time.Time `json:"last_reconcile_at"`
+  LastReconcileCount int `json:"last_reconcile_count"`
+  LastReconcileError string `json:"last_reconcile_error"`
+  LastEventAt *time.Time `json:"last_event_at"`
+  LastEventCount int `json:"last_event_count"`
+ }
  items:=make([]item,0,len(searches))
- for _,search:=range searches{row:=item{ID:search.ID,UserID:search.UserID,Name:search.Name,Filters:decodeRawJSON(search.Filters),Enabled:search.NotificationsEnabled,EnabledAt:search.NotificationsEnabledAt}
-  var state models.SavedSearchFeedState;if s.db.First(&state,search.ID).Error==nil{row.Cursor=state.Cursor;row.NextPollAt=&state.NextPollAt;row.LastError=state.LastError;row.LastReconcileAt=state.LastReconcileAt;row.LastReconcileCount=state.LastReconcileCount;row.LastReconcileError=state.LastReconcileError;row.LastEventAt=state.LastEventAt;row.LastEventCount=state.LastEventCount};items=append(items,row)}
+ for _,search:=range searches{
+  row:=item{ID:search.ID,UserID:search.UserID,Name:search.Name,Filters:decodeRawJSON(search.Filters),Enabled:search.NotificationsEnabled,EnabledAt:search.NotificationsEnabledAt}
+  var state models.SavedSearchFeedState
+  if s.db.First(&state,search.ID).Error==nil{
+   row.SinceAt=&state.SinceAt
+   row.Cursor=state.Cursor
+   row.NextPollAt=&state.NextPollAt
+   row.LastSuccessfulPollAt=state.LastSuccessfulPollAt
+   row.FeedLeaseUntil=state.LeaseUntil
+   row.ReconcileLeaseUntil=state.ReconcileLeaseUntil
+   row.LastError=state.LastError
+   row.LastReconcileAt=state.LastReconcileAt
+   row.LastReconcileCount=state.LastReconcileCount
+   row.LastReconcileError=state.LastReconcileError
+   row.LastEventAt=state.LastEventAt
+   row.LastEventCount=state.LastEventCount
+  }
+  items=append(items,row)
+ }
  c.JSON(200,gin.H{"items":items})
 }
+
 func(s *Server)adminUserNotificationQueue(c *gin.Context){
- userID,err:=strconv.ParseUint(c.Param("id"),10,64);if err!=nil{c.JSON(400,gin.H{"error":"Некорректный пользователь."});return}
+ userID,err:=strconv.ParseUint(c.Param("id"),10,64)
+ if err!=nil{c.JSON(400,gin.H{"error":"Некорректный пользователь."});return}
  var rows []models.TelegramDelivery
- if err:=s.db.Where("user_id = ?",userID).Order("created_at DESC").Limit(500).Find(&rows).Error;err!=nil{c.JSON(500,gin.H{"error":"Не удалось загрузить очередь."});return}
+ if err:=s.db.Where("user_id = ?",userID).
+  Order("CASE WHEN status = 'pending' THEN 0 ELSE 1 END ASC").
+  Order("next_attempt_at ASC").Limit(500).Find(&rows).Error;err!=nil{
+  c.JSON(500,gin.H{"error":"Не удалось загрузить очередь."})
+  return
+ }
  items:=make([]gin.H,0,len(rows))
- for _,r:=range rows{items=append(items,gin.H{"id":r.ID,"dedup_key":r.DedupKey,"saved_search_id":r.SavedSearchID,"search_name":r.SearchName,"status":r.Status,"attempts":r.Attempts,"photo_attempts":r.PhotoAttempts,"next_attempt_at":r.NextAttemptAt,"sent_at":r.SentAt,"last_error":r.LastError,"created_at":r.CreatedAt})}
+ for _,r:=range rows{
+  var listing map[string]any
+  _=json.Unmarshal(r.ListingSnapshot,&listing)
+  photos,_:=listing["photos"].([]any)
+  items=append(items,gin.H{
+   "id":r.ID,"dedup_key":r.DedupKey,"saved_search_id":r.SavedSearchID,
+   "search_name":r.SearchName,"status":r.Status,"attempts":r.Attempts,
+   "photo_attempts":r.PhotoAttempts,"photo_count":len(photos),
+   "listing_title":listing["title"],"source":listing["source"],
+   "original_url":listing["original_url"],"filters_snapshot":decodeRawJSON(r.FiltersSnapshot),
+   "notifications_enabled_at":r.NotificationsEnabledAt,"lease_until":r.LeaseUntil,
+   "next_attempt_at":r.NextAttemptAt,"sent_at":r.SentAt,
+   "last_error":r.LastError,"created_at":r.CreatedAt,
+  })
+ }
  c.JSON(200,gin.H{"user_id":userID,"items":items})
 }
+
 func(s *Server)clearUserNotificationQueue(c *gin.Context){
  userID,err:=strconv.ParseUint(c.Param("id"),10,64);if err!=nil{c.JSON(400,gin.H{"error":"Некорректный пользователь."});return}
  result:=s.db.Where("user_id = ? AND status IN ?",userID,[]string{"pending","failed"}).Delete(&models.TelegramDelivery{})

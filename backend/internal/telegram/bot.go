@@ -44,7 +44,7 @@ func(b *Bot)Call(ctx context.Context,method string,payload any)(map[string]any,e
  if response.StatusCode>=500{return nil,&Error{RetryAfter:20*time.Second,Message:fmt.Sprintf("Telegram HTTP %d",response.StatusCode)}}
  if response.StatusCode>=400||result["ok"]!=true{
   retry:=time.Duration(0);if p,ok:=result["parameters"].(map[string]any);ok{if v,ok:=p["retry_after"].(float64);ok&&v>0{retry=time.Duration(v)*time.Second}}
-  description,_:=result["description"].(string);if description==""{description="Telegram Bot API rejected the request"};if retry==0{retry=15*time.Second}
+  description,_:=result["description"].(string);if description==""{description="Telegram Bot API rejected the request"};if retry==0{retry=20*time.Second}
   return nil,&Error{RetryAfter:retry,Message:description}
  }
  return result,nil

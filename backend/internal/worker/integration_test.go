@@ -272,3 +272,99 @@ func TestFilterMutationDuringPhotoUploadCancelsRemainingMessage(t *testing.T) {
  if row.Status!="cancelled"{t.Fatalf("delivery must be cancelled after filter mutation, got %s",row.Status)}
  if !strings.Contains(row.LastError,"измен"){t.Fatalf("cancellation reason not saved: %q",row.LastError)}
 }
+
+
+func TestReconciliationLeasePreventsParallelWorkersAndExpires(t *testing.T){
+ db:=testDB(t)
+ _,search:=addActiveUser(t,db)
+ state:=models.SavedSearchFeedState{
+  SavedSearchID:search.ID,
+  FilterSnapshot:cleanFilterJSON(search.Filters),
+  SinceAt:searchStart(search),
+  NextPollAt:time.Now().UTC(),
+ }
+ if err:=db.Create(&state).Error;err!=nil{t.Fatal(err)}
+ first:=New(db,"","")
+ second:=New(db,"","")
+ claimed,err:=first.claimReconcileLease(search)
+ if err!=nil||!claimed{t.Fatalf("first worker should acquire lease: claimed=%v err=%v",claimed,err)}
+ claimed,err=second.claimReconcileLease(search)
+ if err!=nil{t.Fatal(err)}
+ if claimed{t.Fatal("second worker must not acquire an active reconciliation lease")}
+ expired:=time.Now().UTC().Add(-time.Second)
+ if err:=db.Model(&models.SavedSearchFeedState{}).Where("saved_search_id = ?",search.ID).Update("reconcile_lease_until",expired).Error;err!=nil{t.Fatal(err)}
+ claimed,err=second.claimReconcileLease(search)
+ if err!=nil||!claimed{t.Fatalf("another worker should recover an expired lease: claimed=%v err=%v",claimed,err)}
+ second.releaseReconcileLease(search.ID)
+}
+
+func TestReconciliationUsesExactLowerBoundAndPreservesConcurrentFeedCursor(t *testing.T){
+ db:=testDB(t)
+ _,search:=addActiveUser(t,db)
+ now:=time.Now().UTC()
+ feedCursor:="cursor-written-by-live-reader"
+ state:=models.SavedSearchFeedState{
+  SavedSearchID:search.ID,
+  FilterSnapshot:cleanFilterJSON(search.Filters),
+  SinceAt:searchStart(search),
+  Cursor:"old-feed-cursor",
+  NextPollAt:now,
+ }
+ if err:=db.Create(&state).Error;err!=nil{t.Fatal(err)}
+ var gotDateFrom,gotDateTo string
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.URL.Path!="/v1/items"{t.Errorf("unexpected path %s",r.URL.Path)}
+  if r.URL.Query().Get("limit")!="100"{t.Errorf("expected 100 rows per page")}
+  gotDateFrom=r.URL.Query().Get("date_from")
+  gotDateTo=r.URL.Query().Get("date_to")
+  // Simulate the independent feed reader committing its cursor while reconciliation runs.
+  if err:=db.Model(&models.SavedSearchFeedState{}).Where("saved_search_id = ?",search.ID).Update("cursor",feedCursor).Error;err!=nil{
+   t.Errorf("update live cursor: %v",err)
+  }
+  w.Header().Set("Content-Type","application/json")
+  _=json.NewEncoder(w).Encode(map[string]any{"items":[]any{}})
+ }))
+ defer server.Close()
+ service:=New(db,server.URL,"")
+ if _,err:=service.ReconcileSearch(context.Background(),metrapi.New("test-key",server.URL),search);err!=nil{t.Fatal(err)}
+ lower,err:=time.Parse(time.RFC3339,gotDateFrom)
+ if err!=nil{t.Fatalf("date_from must be an RFC3339 timestamp: %q",gotDateFrom)}
+ if !lower.Equal(enabledAt(search)){t.Fatalf("date_from must be the latest of 24h, creation and enabled dates: got %s want %s",lower,enabledAt(search))}
+ upper,err:=time.Parse(time.RFC3339,gotDateTo)
+ if err!=nil{t.Fatalf("date_to must be an RFC3339 timestamp: %q",gotDateTo)}
+ if upper.Before(lower)||time.Since(upper)>10*time.Second{t.Fatalf("invalid reconciliation upper date: %s",upper)}
+ var saved models.SavedSearchFeedState
+ if err:=db.First(&saved,search.ID).Error;err!=nil{t.Fatal(err)}
+ if saved.Cursor!=feedCursor{t.Fatalf("reconciliation overwrote the live feed cursor: got %q want %q",saved.Cursor,feedCursor)}
+ if saved.LastReconcileAt==nil||saved.LastReconcileError!=""{t.Fatalf("reconciliation diagnostics were not saved: %+v",saved)}
+}
+
+func TestOldDeliveryIsInvalidAfterNotificationsAreDisabledAndEnabledAgain(t *testing.T){
+ db:=testDB(t)
+ user,search:=addActiveUser(t,db)
+ w:=New(db,"","")
+ row:=models.TelegramDelivery{
+  UserID:user.ID,
+  DedupKey:"group:notification-toggle",
+  SavedSearchID:search.ID,
+  SearchName:search.Name,
+  FiltersSnapshot:cleanFilterJSON(search.Filters),
+  NotificationsEnabledAt:*search.NotificationsEnabledAt,
+  ListingSnapshot:json.RawMessage(`{"title":"Test","photos":[]}`),
+  Status:"pending",
+  NextAttemptAt:time.Now().UTC(),
+  LeaseOwner:w.OwnerID,
+ }
+ if err:=db.Create(&row).Error;err!=nil{t.Fatal(err)}
+ search.NotificationsEnabled=false
+ search.NotificationsEnabledAt=nil
+ if err:=db.Save(&search).Error;err!=nil{t.Fatal(err)}
+ _,_,valid:=w.deliveryStillValid(row)
+ if valid{t.Fatal("delivery must become invalid when notifications are disabled")}
+ enabledAgain:=time.Now().UTC().Add(time.Second)
+ search.NotificationsEnabled=true
+ search.NotificationsEnabledAt=&enabledAgain
+ if err:=db.Save(&search).Error;err!=nil{t.Fatal(err)}
+ _,_,valid=w.deliveryStillValid(row)
+ if valid{t.Fatal("delivery from the previous enable period must stay invalid after re-enabling")}
+}

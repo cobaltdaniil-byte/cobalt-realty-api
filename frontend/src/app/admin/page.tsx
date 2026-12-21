@@ -4,8 +4,8 @@ import Link from "next/link";
 import {api} from "@/lib/api";
 
 type IntegrationItem={configured:boolean;updated_at?:string;username?:string};
-type SearchDiag={id:number;user_id:number;name:string;notifications_enabled:boolean;notifications_enabled_at?:string;cursor?:string;next_poll_at?:string;last_error?:string;last_reconcile_at?:string;last_reconcile_count:number;last_reconcile_error?:string;last_event_at?:string;last_event_count:number};
-type QueueItem={id:number;dedup_key:string;search_name:string;status:string;attempts:number;photo_attempts:number;next_attempt_at:string;sent_at?:string;last_error?:string};
+type SearchDiag={id:number;user_id:number;name:string;notifications_enabled:boolean;notifications_enabled_at?:string;since_at?:string;cursor?:string;next_poll_at?:string;last_successful_poll_at?:string;feed_lease_until?:string;reconcile_lease_until?:string;last_error?:string;last_reconcile_at?:string;last_reconcile_count:number;last_reconcile_error?:string;last_event_at?:string;last_event_count:number};
+type QueueItem={id:number;dedup_key:string;saved_search_id:number;search_name:string;listing_title?:string;source?:string;original_url?:string;photo_count:number;notifications_enabled_at?:string;lease_until?:string;status:string;attempts:number;photo_attempts:number;next_attempt_at:string;sent_at?:string;last_error?:string};
 type UserRow={id:number;email:string;name:string;is_active:boolean;balance_cents:number;subscription_status:string;subscription_expires_at?:string};
 type Payout={id:number;user_id:number;amount_cents:number;bank_code:string;status:string;created_at:string};
 type Referral={id:number;referrer_id:number;referred_id:number;status:string;reward_cents:number;created_at:string};
@@ -83,14 +83,14 @@ export default function Admin(){
   </section>
   <section className="admin-section"><div className="admin-section-head"><div><h2>Состояние мониторинга</h2><p>Курсоры, события, сверка и ошибки.</p></div><b>{searches.length} поисков</b></div>
    <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Поиск / пользователь</th><th>Telegram</th><th>Следующая проверка</th><th>Последнее событие</th><th>Сверка</th><th>Ошибка</th></tr></thead><tbody>
-    {searches.map(s=><tr key={s.id}><td><b>{s.name}</b><small>ID {s.id} · пользователь {s.user_id}</small><small>Курсор: {s.cursor||"начальный since"}</small></td><td>{s.notifications_enabled?"Включены":"Выключены"}<small>{fmt(s.notifications_enabled_at)}</small></td><td>{fmt(s.next_poll_at)}</td><td>{s.last_event_count} событий<small>{fmt(s.last_event_at)}</small></td><td>{s.last_reconcile_count} совпадений<small>{fmt(s.last_reconcile_at)}</small></td><td className="admin-error">{s.last_error||s.last_reconcile_error||"—"}</td></tr>)}
+    {searches.map(s=><tr key={s.id}><td><b>{s.name}</b><small>ID {s.id} · пользователь {s.user_id}</small><small>Курсор: {s.cursor||"начальный since"}</small><small>С начала: {fmt(s.since_at)}</small><small>Успешное чтение: {fmt(s.last_successful_poll_at)}</small><small>Аренда ленты: {fmt(s.feed_lease_until)}</small><small>Аренда сверки: {fmt(s.reconcile_lease_until)}</small></td><td>{s.notifications_enabled?"Включены":"Выключены"}<small>{fmt(s.notifications_enabled_at)}</small></td><td>{fmt(s.next_poll_at)}</td><td>{s.last_event_count} событий<small>{fmt(s.last_event_at)}</small></td><td>{s.last_reconcile_count} совпадений<small>{fmt(s.last_reconcile_at)}</small></td><td className="admin-error">{s.last_error||s.last_reconcile_error||"—"}</td></tr>)}
     {!searches.length&&<tr><td colSpan={6}>Подходящих поисков нет.</td></tr>}
    </tbody></table></div>
   </section>
   <section className="admin-section"><div className="admin-section-head"><div><h2>Очередь пользователя</h2><p>Ближайшая попытка и причина задержки.</p></div></div>
    <div className="queue-lookup"><label>ID пользователя<input inputMode="numeric" value={userId} onChange={e=>setUserId(e.target.value)} placeholder="Например, 42"/></label><button className="btn primary" disabled={!userId.trim()} onClick={()=>void loadQueue()}>Показать</button><button className="btn quiet danger" disabled={!userId.trim()||!queue.length} onClick={()=>void clearQueue()}>Очистить ожидающие</button></div>
    <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>ID / Поиск</th><th>Статус</th><th>Попытки</th><th>Следующая попытка</th><th>Отправлено</th><th>Ошибка</th></tr></thead><tbody>
-    {queue.map(q=><tr key={q.id}><td>#{q.id}<small>{q.search_name}</small><small>{q.dedup_key}</small></td><td>{q.status}</td><td>{q.attempts} / фото {q.photo_attempts}</td><td>{fmt(q.next_attempt_at)}</td><td>{fmt(q.sent_at)}</td><td className="admin-error">{q.last_error||"—"}</td></tr>)}
+    {queue.map(q=><tr key={q.id}><td>#{q.id}<small>{q.search_name} · поиск #{q.saved_search_id}</small><small>{q.listing_title||"Объявление"} · {q.source||"площадка не указана"} · фото {q.photo_count}</small><small>{q.dedup_key}</small><small>Включено: {fmt(q.notifications_enabled_at)} · аренда: {fmt(q.lease_until)}</small>{q.original_url&&<small><a href={q.original_url} target="_blank" rel="noreferrer">Оригинал</a></small>}</td><td>{q.status}</td><td>{q.attempts} / фото {q.photo_attempts}</td><td>{fmt(q.next_attempt_at)}</td><td>{fmt(q.sent_at)}</td><td className="admin-error">{q.last_error||"—"}</td></tr>)}
     {!queue.length&&<tr><td colSpan={6}>Очередь не загружена или пуста.</td></tr>}
    </tbody></table></div>
   </section>

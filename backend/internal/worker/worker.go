@@ -32,6 +32,7 @@ const (
  ReconcileInterval = 5*time.Minute
  ReconcilePageLimit = 100
  ReconcileMaxPages = 4
+ ReconcileLeaseDuration = 3*time.Minute
  TelegramRetryDelay = 20*time.Second
  TelegramUserDelay = 5*time.Second
  TelegramLeaseDuration = 60*time.Second
@@ -216,56 +217,133 @@ func(w *Worker)claimFeedState()(models.SavedSearchFeedState,error){
  return picked,err
 }
 func(w *Worker)releaseFeedError(state models.SavedSearchFeedState,err error){
- now:=time.Now().UTC();delay:=FeedRetryDelay
+ now:=time.Now().UTC()
+ delay:=FeedRetryDelay
  var apiErr *metrapi.Error
  cursorExpired:=false
- if errors.As(err,&apiErr){if apiErr.RetryAfter>delay{delay=apiErr.RetryAfter};if apiErr.StatusCode==410{state.Cursor="";cursorExpired=true}}
- state.LastError=truncate(err.Error(),500)
- if cursorExpired{state.LastError="Metrapi cursor expired (410); only this saved search will restart from its since date"}
- state.NextPollAt=now.Add(delay)
- state.LeaseOwner=""
- state.LeaseUntil=nil
- _=w.DB.Save(&state).Error
+ if errors.As(err,&apiErr){
+  if apiErr.RetryAfter>delay{delay=apiErr.RetryAfter}
+  if apiErr.StatusCode==410{cursorExpired=true}
+ }
+ updates:=map[string]any{
+  "last_error":truncate(err.Error(),500),
+  "next_poll_at":now.Add(delay),
+  "lease_owner":"",
+  "lease_until":nil,
+ }
+ if cursorExpired{
+  updates["cursor"]=""
+  updates["last_error"]="Metrapi cursor expired (410); only this saved search will restart from its since date"
+ }
+ // A worker that lost its lease must not modify a newer worker's state.
+ _=w.DB.Model(&models.SavedSearchFeedState{}).
+  Where("saved_search_id = ? AND lease_owner = ?",state.SavedSearchID,w.OwnerID).
+  Updates(updates).Error
 }
+
+func(w *Worker)commitFeedPage(state models.SavedSearchFeedState,search models.SavedSearch,nextCursor string,pageSize,processed int,latestEvent *time.Time)(bool,error){
+ changed:=false
+ now:=time.Now().UTC()
+ err:=w.DB.Transaction(func(tx *gorm.DB)error{
+  var current models.SavedSearchFeedState
+  if err:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).First(&current,state.SavedSearchID).Error;err!=nil{return err}
+  if current.LeaseOwner!=w.OwnerID||current.LeaseUntil==nil||!current.LeaseUntil.After(now){
+   return errors.New("feed lease was lost before cursor commit")
+  }
+  var fresh models.SavedSearch
+  searchErr:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).First(&fresh,search.ID).Error
+  if errors.Is(searchErr,gorm.ErrRecordNotFound){
+   current.LeaseOwner=""
+   current.LeaseUntil=nil
+   current.NextPollAt=now.Add(24*time.Hour)
+   current.LastError="saved search was deleted during feed read"
+   changed=true
+   return tx.Save(&current).Error
+  }
+  if searchErr!=nil{return searchErr}
+  valid:=fresh.NotificationsEnabled&&fresh.NotificationsEnabledAt!=nil&&
+   searchEligible(tx,fresh)&&
+   sameDatabaseTime(*fresh.NotificationsEnabledAt,*search.NotificationsEnabledAt)&&
+   sameJSON(cleanFilterJSON(fresh.Filters),cleanFilterJSON(search.Filters))&&
+   sameJSON(cleanFilterJSON(fresh.Filters),current.FilterSnapshot)&&
+   sameDatabaseTime(searchStart(fresh),current.SinceAt)
+  if !valid{
+   current.Cursor=""
+   current.FilterSnapshot=cleanFilterJSON(fresh.Filters)
+   current.SinceAt=searchStart(fresh)
+   current.NextPollAt=now
+   current.LastError="saved search filters, notification date or delivery eligibility changed during feed read"
+   current.LeaseOwner=""
+   current.LeaseUntil=nil
+   changed=true
+   return tx.Save(&current).Error
+  }
+  current.Cursor=nextCursor
+  current.NextPollAt=now.Add(FeedNormalPageDelay)
+  if pageSize==FeedLimit{current.NextPollAt=now.Add(FeedFullPageDelay)}
+  current.LastSuccessfulPollAt=&now
+  current.LastEventAt=latestEvent
+  current.LastEventCount=processed
+  current.LastError=""
+  current.LeaseOwner=""
+  current.LeaseUntil=nil
+  return tx.Save(&current).Error
+ })
+ return changed,err
+}
+
 func(w *Worker)PollNextFeed(ctx context.Context)error{
  if err:=w.syncFeedStates();err!=nil{return err}
- state,err:=w.claimFeedState();if err!=nil{return err}
+ state,err:=w.claimFeedState()
+ if err!=nil{return err}
  var search models.SavedSearch
- if err:=w.DB.First(&search,state.SavedSearchID).Error;err!=nil{state.LeaseOwner="";state.LeaseUntil=nil;state.NextPollAt=time.Now().UTC().Add(FeedRetryDelay);_=w.DB.Save(&state).Error;return nil}
+ if err:=w.DB.First(&search,state.SavedSearchID).Error;err!=nil{
+  _=w.DB.Model(&models.SavedSearchFeedState{}).
+   Where("saved_search_id = ? AND lease_owner = ?",state.SavedSearchID,w.OwnerID).
+   Updates(map[string]any{"lease_owner":"","lease_until":nil,"next_poll_at":time.Now().UTC().Add(FeedRetryDelay)}).Error
+  return nil
+ }
  savedFilters:=metrapi.CleanFilters(decodeMap(search.Filters))
  if !hasGeography(savedFilters)||catalog.IsNationwideFilters(savedFilters){
-  state.LeaseOwner="";state.LeaseUntil=nil;state.NextPollAt=time.Now().UTC().Add(24*time.Hour);state.LastError="Telegram monitoring requires a specific city or region; nationwide searches are disabled";_=w.DB.Save(&state).Error;return nil
+  _=w.DB.Model(&models.SavedSearchFeedState{}).
+   Where("saved_search_id = ? AND lease_owner = ?",state.SavedSearchID,w.OwnerID).
+   Updates(map[string]any{
+    "lease_owner":"","lease_until":nil,"next_poll_at":time.Now().UTC().Add(24*time.Hour),
+    "last_error":"Telegram monitoring requires a specific city or region; nationwide searches are disabled",
+   }).Error
+  return nil
  }
- if !searchEligible(w.DB,search)||!sameJSON(state.FilterSnapshot,cleanFilterJSON(search.Filters)){state.LeaseOwner="";state.LeaseUntil=nil;state.NextPollAt=time.Now().UTC().Add(FeedRetryDelay);state.LastError="search settings or eligibility changed";_=w.DB.Save(&state).Error;return nil}
- _,client,err:=w.metrapiClient();if err!=nil{w.releaseFeedError(state,err);return err}
+ if !searchEligible(w.DB,search)||!sameJSON(state.FilterSnapshot,cleanFilterJSON(search.Filters)){
+  _=w.DB.Model(&models.SavedSearchFeedState{}).
+   Where("saved_search_id = ? AND lease_owner = ?",state.SavedSearchID,w.OwnerID).
+   Updates(map[string]any{"lease_owner":"","lease_until":nil,"next_poll_at":time.Now().UTC().Add(FeedRetryDelay),"last_error":"search settings or eligibility changed"}).Error
+  return nil
+ }
+ _,client,err:=w.metrapiClient()
+ if err!=nil{w.releaseFeedError(state,err);return err}
  filters:=metrapi.TranslateFilters(decodeMap(search.Filters))
  params:=metrapi.Query(filters,state.Cursor,FeedLimit)
  if state.Cursor==""{params.Set("since",state.SinceAt.UTC().Format(time.RFC3339Nano))}
  response,err:=w.request(ctx,client,"/v1/feed",params)
  if err!=nil{w.releaseFeedError(state,err);return err}
- items:=metrapi.Items(response);latestEvent:=state.LastEventAt;processed:=0
+ items:=metrapi.Items(response)
+ latestEvent:=state.LastEventAt
+ processed:=0
  for _,item:=range items{
   if metrapi.String(item["event"])!="new"||!catalog.SupportedItem(item)||!catalog.MatchSavedSearch(search.Filters,item){continue}
-  city:=catalog.CanonicalCity(metrapi.String(item["locality"]));if city==""{city=catalog.CanonicalCity(metrapi.String(item["city_name"]))};if city==""{continue}
-  _,err:=w.persistItem(item);if err!=nil{w.releaseFeedError(state,err);return err}
+  city:=catalog.CanonicalCity(metrapi.String(item["locality"]))
+  if city==""{city=catalog.CanonicalCity(metrapi.String(item["city_name"]))}
+  if city==""{continue}
+  if _,err:=w.persistItem(item);err!=nil{w.releaseFeedError(state,err);return err}
   if err:=w.enqueueDelivery(search,item,"new");err!=nil{w.releaseFeedError(state,err);return err}
   processed++
   if eventAt:=parseItemDate(item,"event_at");eventAt!=nil&&(latestEvent==nil||eventAt.After(*latestEvent)){latestEvent=eventAt}
  }
- // Do not advance the old cursor if the saved search changed while the provider request was in flight.
- var fresh models.SavedSearch
- now:=time.Now().UTC()
- if w.DB.First(&fresh,search.ID).Error!=nil||!fresh.NotificationsEnabled||fresh.NotificationsEnabledAt==nil||
-   !sameDatabaseTime(*fresh.NotificationsEnabledAt,*search.NotificationsEnabledAt)||!sameJSON(fresh.Filters,search.Filters){
-  state.Cursor="";state.FilterSnapshot=cleanFilterJSON(fresh.Filters);state.SinceAt=searchStart(fresh);state.NextPollAt=now
-  state.LastError="search settings changed while the feed page was being processed";state.LeaseOwner="";state.LeaseUntil=nil
-  _=w.DB.Save(&state).Error;return nil
- }
- // Commit the provider cursor only after every item and its delivery intent have been persisted.
- nextCursor:=metrapi.Cursor(response)
- state.Cursor=nextCursor;state.NextPollAt=now.Add(FeedNormalPageDelay);if len(items)==FeedLimit{state.NextPollAt=now.Add(FeedFullPageDelay)}
- state.LastSuccessfulPollAt=&now;state.LastEventAt=latestEvent;state.LastEventCount=processed;state.LastError="";state.LeaseOwner="";state.LeaseUntil=nil
- if err:=w.DB.Save(&state).Error;err!=nil{return err}
+ // Commit the cursor only while this worker still owns the lease and the current
+ // search, notification timestamp, subscription, Telegram link and filters are unchanged.
+ changed,err:=w.commitFeedPage(state,search,metrapi.Cursor(response),len(items),processed,latestEvent)
+ if err!=nil{return err}
+ if changed{return nil}
  return nil
 }
 

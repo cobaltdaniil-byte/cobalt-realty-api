@@ -94,6 +94,8 @@ type SavedSearchFeedState struct {
  LastReconcileAt *time.Time
  LastReconcileCount int
  LastReconcileError string `gorm:"size:500"`
+ ReconcileLeaseOwner string `gorm:"size:100;index"`
+ ReconcileLeaseUntil *time.Time `gorm:"index"`
  UpdatedAt time.Time
 }
 type Favorite struct { ID uint64 `gorm:"primaryKey" json:"id"`; UserID uint64 `gorm:"uniqueIndex:ux_user_favorite;not null" json:"user_id"`; PropertyObjectID uint64 `gorm:"uniqueIndex:ux_user_favorite;not null" json:"property_object_id"`; CreatedAt time.Time }

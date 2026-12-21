@@ -24,7 +24,7 @@ func main(){
   db,err=gorm.Open(mysql.Open(cfg.MySQLDSN),&gorm.Config{})
   if err==nil{
    sqlDB,e:=db.DB()
-   if e==nil&&sqlDB.Ping()==nil&&db.Migrator().HasTable(&models.User{}){ready=true;break}
+   if e==nil&&sqlDB.Ping()==nil&&workerSchemaReady(db){ready=true;break}
   }
   time.Sleep(time.Second)
  }
@@ -47,4 +47,15 @@ func main(){
  case "", "all":service.Run(ctx)
  default:log.Fatalf("unknown WORKER_PROCESS=%q",process)
  }
+}
+
+func workerSchemaReady(db *gorm.DB)bool{
+ required:=[]any{
+  &models.User{},&models.SavedSearch{},&models.SavedSearchFeedState{},
+  &models.Subscription{},&models.TelegramLink{},&models.TelegramDelivery{},
+  &models.TelegramUserDeliveryState{},&models.IntegrationSetting{},&models.RealtyWorkerState{},
+ }
+ for _,model:=range required{if !db.Migrator().HasTable(model){return false}}
+ return db.Migrator().HasColumn(&models.SavedSearchFeedState{},"ReconcileLeaseOwner")&&
+  db.Migrator().HasColumn(&models.SavedSearchFeedState{},"ReconcileLeaseUntil")
 }
