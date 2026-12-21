@@ -83,7 +83,7 @@ def _active_searches(db: Session) -> list[SavedSearch]:
 
 
 def _has_location(filters: dict) -> bool:
-    return bool(filters.get("city_code") or filters.get("metrapi_city_code") or filters.get("city") or filters.get("locality") or filters.get("region"))
+    return bool(filters.get("city") or filters.get("locality") or filters.get("region"))
 
 
 def _ensure_search_cursors(db: Session, searches: list[SavedSearch]) -> None:
