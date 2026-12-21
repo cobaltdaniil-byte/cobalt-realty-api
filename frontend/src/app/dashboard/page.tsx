@@ -9,6 +9,7 @@ type Saved={id:number;name:string;filters:Record<string,unknown>;notifications_e
 type TelegramStatus={connected:boolean;username?:string;first_name?:string;notifications_enabled:boolean;bot_username?:string;linked_at?:string};
 type Ticket={id:number;subject:string;status:string;created_at:string;updated_at:string};
 type Favorite={id:number;property_object_id:number;created_at:string};
+type APIKeyRow={id:number;name:string;prefix:string;created_at:string;last_used_at?:string;revoked_at?:string};
 
 export default function Dashboard(){
  const [me,setMe]=useState<Me|null>(null);
@@ -16,6 +17,9 @@ export default function Dashboard(){
  const [telegram,setTelegram]=useState<TelegramStatus|null>(null);
  const [tickets,setTickets]=useState<Ticket[]>([]);
  const [favorites,setFavorites]=useState<Favorite[]>([]);
+ const [apiKeys,setApiKeys]=useState<APIKeyRow[]>([]);
+ const [apiKeyName,setApiKeyName]=useState("");
+ const [createdApiKey,setCreatedApiKey]=useState("");
  const [ticketSubject,setTicketSubject]=useState("");
  const [ticketMessage,setTicketMessage]=useState("");
  const [busy,setBusy]=useState(false);
@@ -25,14 +29,15 @@ export default function Dashboard(){
  const load=useCallback(async()=>{
   setBusy(true);setError("");
   try{
-   const [u,s,t,k,f]=await Promise.all([
+   const [u,s,t,k,f,a]=await Promise.all([
     api<Me>("/v1/account/me"),
     api<{items:Saved[]}>("/v1/account/saved-searches"),
     api<TelegramStatus>("/v1/account/telegram"),
     api<{items:Ticket[]}>("/v1/account/tickets"),
-    api<{items:Favorite[]}>("/v1/account/favorites")
+    api<{items:Favorite[]}>("/v1/account/favorites"),
+    api<{items:APIKeyRow[]}>("/v1/account/api-keys")
    ]);
-   setMe(u);setSearches(s.items||[]);setTelegram(t);setTickets(k.items||[]);setFavorites(f.items||[]);
+   setMe(u);setSearches(s.items||[]);setTelegram(t);setTickets(k.items||[]);setFavorites(f.items||[]);setApiKeys(a.items||[]);
   }catch(e){setError(e instanceof Error?e.message:"Не удалось открыть кабинет.")}finally{setBusy(false)}
  },[]);
  useEffect(()=>{void load()},[load]);
@@ -83,6 +88,23 @@ export default function Dashboard(){
   setError("");try{await api("/v1/account/saved-searches/"+id,{method:"DELETE"});setSearches(v=>v.filter(s=>s.id!==id));}
   catch(e){setError(e instanceof Error?e.message:"Не удалось удалить поиск.")}
  }
+ async function createAPIKey(){
+  setError("");setMessage("");setCreatedApiKey("");
+  if(!apiKeyName.trim()){setError("Укажите название API-ключа.");return}
+  try{
+   const result=await api<{item:APIKeyRow;key:string}>("/v1/account/api-keys",{method:"POST",body:JSON.stringify({name:apiKeyName})});
+   setApiKeys(v=>[result.item,...v]);setCreatedApiKey(result.key);setApiKeyName("");
+   setMessage("API-ключ создан. Скопируйте полное значение — повторно оно не будет показано.");
+  }catch(e){setError(e instanceof Error?e.message:"Не удалось создать API-ключ.")}
+ }
+ async function revokeAPIKey(id:number){
+  setError("");setMessage("");
+  try{
+   const result=await api<{revoked_at:string}>("/v1/account/api-keys/"+id,{method:"DELETE"});
+   setApiKeys(v=>v.map(k=>k.id===id?{...k,revoked_at:result.revoked_at}:k));
+   setMessage("API-ключ отозван.");
+  }catch(e){setError(e instanceof Error?e.message:"Не удалось отозвать API-ключ.")}
+ }
  async function createTicket(){
   setError("");setMessage("");
   try{const row=await api<Ticket>("/v1/account/tickets",{method:"POST",body:JSON.stringify({subject:ticketSubject,message:ticketMessage})});setTickets(v=>[row,...v]);setTicketSubject("");setTicketMessage("");setMessage("Обращение создано.");}
@@ -114,6 +136,13 @@ export default function Dashboard(){
      <label className="switch-row"><input type="checkbox" checked={!!row.notifications_enabled} onChange={e=>void toggleSearch(row,e.target.checked)} disabled={!telegram?.connected||!telegram.notifications_enabled}/><span>Telegram</span></label>
      <div className="saved-search-actions"><Link href={savedSearchHref(row)}>Открыть</Link><Link href={savedSearchHref(row,true)}>Изменить</Link><button onClick={()=>void deleteSearch(row.id)}>Удалить</button></div>
     </article>)}{!searches.length&&<div className="empty-account">Пока нет сохранённых поисков. Создайте поиск в каталоге и сохраните его здесь.</div>}</div>
+   </section>
+   <section className="account-section">
+    <div className="account-section-head"><div><h2>CRM и API-интеграции</h2><p>Ключи дают read-only доступ к каталогу и фильтрам. Полный ключ показывается только один раз.</p></div><b>{apiKeys.filter(k=>!k.revoked_at).length} / 10 активных</b></div>
+    <div className="save-search-row"><input value={apiKeyName} onChange={e=>setApiKeyName(e.target.value)} maxLength={80} placeholder="Например, CRM основной сайт"/><button className="btn primary" disabled={!apiKeyName.trim()} onClick={()=>void createAPIKey()}>Создать API-ключ</button></div>
+    {createdApiKey&&<div className="created-api-key"><b>Новый ключ — скопируйте сейчас</b><code>{createdApiKey}</code><button className="btn quiet" onClick={()=>{void navigator.clipboard.writeText(createdApiKey).then(()=>setMessage("API-ключ скопирован."),()=>setError("Не удалось скопировать ключ."))}}>Копировать ключ</button></div>}
+    <div className="saved-search-list">{apiKeys.map(key=><article className="saved-search-card" key={key.id}><div className="saved-search-main"><b>{key.name}</b><small>{key.prefix}••••••</small><small>Создан: {fmt(key.created_at)} · Последнее использование: {fmt(key.last_used_at)}</small></div><span className={key.revoked_at?"status-off":"status-on"}>{key.revoked_at?"Отозван":"Активен"}</span><div className="saved-search-actions">{!key.revoked_at&&<button onClick={()=>void revokeAPIKey(key.id)}>Отозвать</button>}</div></article>)}{!apiKeys.length&&<div className="empty-account">API-ключей пока нет.</div>}</div>
+    <small className="account-hint">Запросы выполняются на сервере интеграции с заголовком X-API-Key. Не вставляйте секретный ключ в публичный JavaScript.</small>
    </section>
    <section className="account-section">
     <div className="account-section-head"><div><h2>Поддержка</h2><p>Создайте обращение и следите за его статусом.</p></div><b>{tickets.length} обращений</b></div>

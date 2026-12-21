@@ -150,6 +150,9 @@ func(s *Server)adminSetReferralStatus(c *gin.Context){
   if event.Status=="approved"||event.Status=="paid"{return fmt.Errorf("approved referral cannot be reversed here")}
   if body.Status=="approved"{
    if body.RewardCents<=0{return fmt.Errorf("reward amount must be positive")}
+   var referred models.User
+   if e:=tx.First(&referred,event.ReferredID).Error;e!=nil{return e}
+   if !referred.IsActive||referred.EmailVerifiedAt==nil{return fmt.Errorf("referred account is not verified and active")}
    var referrer models.User;if e:=tx.Clauses(clause.Locking{Strength:"UPDATE"}).First(&referrer,event.ReferrerID).Error;e!=nil{return e}
    entry:=models.BalanceLedgerEntry{UserID:event.ReferrerID,IdempotencyKey:fmt.Sprintf("referral:%d",event.ID),AmountCents:body.RewardCents,Operation:"referral_reward",Reason:"Реферальное начисление"}
    result:=tx.Clauses(clause.OnConflict{DoNothing:true}).Create(&entry);if result.Error!=nil{return result.Error}
@@ -158,7 +161,7 @@ func(s *Server)adminSetReferralStatus(c *gin.Context){
   }
   event.Status=body.Status;return tx.Save(&event).Error
  })
- if err!=nil{if strings.Contains(err.Error(),"cannot be changed")||strings.Contains(err.Error(),"cannot be reversed"){c.JSON(409,gin.H{"error":"Начисление уже обработано."});return};if strings.Contains(err.Error(),"positive"){c.JSON(400,gin.H{"error":"Сумма начисления должна быть положительной."});return};c.JSON(500,gin.H{"error":"Не удалось изменить начисление."});return}
+ if err!=nil{if strings.Contains(err.Error(),"cannot be changed")||strings.Contains(err.Error(),"cannot be reversed"){c.JSON(409,gin.H{"error":"Начисление уже обработано."});return};if strings.Contains(err.Error(),"positive"){c.JSON(400,gin.H{"error":"Сумма начисления должна быть положительной."});return};if strings.Contains(err.Error(),"not verified"){c.JSON(409,gin.H{"error":"Начисление можно одобрить только после подтверждения email приглашённым пользователем."});return};c.JSON(500,gin.H{"error":"Не удалось изменить начисление."});return}
  c.JSON(200,event)
 }
 

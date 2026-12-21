@@ -22,6 +22,7 @@ type User struct {
  DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
 }
 type UserSession struct { ID uint64 `gorm:"primaryKey"`; UserID uint64 `gorm:"index;not null"`; TokenHash string `gorm:"size:64;uniqueIndex;not null"`; ExpiresAt time.Time `gorm:"index;not null"`; RevokedAt *time.Time; CreatedAt time.Time }
+type CustomerAPIKey struct { ID uint64 `gorm:"primaryKey" json:"id"`; UserID uint64 `gorm:"index;not null" json:"user_id"`; Name string `gorm:"size:80;not null" json:"name"`; Prefix string `gorm:"size:24;index;not null" json:"prefix"`; KeyHash string `gorm:"size:64;uniqueIndex;not null" json:"-"`; LastUsedAt *time.Time `json:"last_used_at,omitempty"`; RevokedAt *time.Time `gorm:"index" json:"revoked_at,omitempty"`; CreatedAt time.Time `json:"created_at"` }
 type Subscription struct { ID uint64 `gorm:"primaryKey" json:"id"`; UserID uint64 `gorm:"uniqueIndex;not null" json:"user_id"`; Status string `gorm:"size:24;index;not null;default:inactive" json:"status"`; ExpiresAt *time.Time `gorm:"index" json:"expires_at,omitempty"`; UpdatedAt time.Time }
 type PropertyObject struct {
  ID uint64 `gorm:"primaryKey" json:"id"`
@@ -134,5 +135,5 @@ type TelegramDelivery struct {
 type EmailActionToken struct { TokenHash string `gorm:"primaryKey;size:64"`; UserID uint64 `gorm:"index;not null"`; Purpose string `gorm:"size:24;not null;index"`; ExpiresAt time.Time `gorm:"index;not null"`; UsedAt *time.Time; CreatedAt time.Time }
 
 func AutoMigrate(db *gorm.DB) error {
- return db.AutoMigrate(&User{},&UserSession{},&Subscription{},&PropertyObject{},&SourceListing{},&ListingPriceHistory{},&SavedSearch{},&SavedSearchFeedState{},&Favorite{},&SupportTicket{},&SupportMessage{},&ReferralProfile{},&ReferralEvent{},&BalanceLedgerEntry{},&PayoutRequest{},&IntegrationSetting{},&RealtyWorkerState{},&TelegramLink{},&TelegramLinkToken{},&TelegramUserDeliveryState{},&TelegramDelivery{},&EmailActionToken{})
+ return db.AutoMigrate(&User{},&UserSession{},&CustomerAPIKey{},&Subscription{},&PropertyObject{},&SourceListing{},&ListingPriceHistory{},&SavedSearch{},&SavedSearchFeedState{},&Favorite{},&SupportTicket{},&SupportMessage{},&ReferralProfile{},&ReferralEvent{},&BalanceLedgerEntry{},&PayoutRequest{},&IntegrationSetting{},&RealtyWorkerState{},&TelegramLink{},&TelegramLinkToken{},&TelegramUserDeliveryState{},&TelegramDelivery{},&EmailActionToken{})
 }

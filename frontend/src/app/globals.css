@@ -136,3 +136,10 @@
 :root[data-theme="light"] .map-panel input{background:#f7f9fd;color:#1b2742}
 
 .listing-bottom button{border:0;background:transparent;color:#9bb5ff;font-size:9px;cursor:pointer;padding:0}
+
+
+.created-api-key{display:grid;gap:9px;padding:14px;border:1px solid #4775d455;border-radius:12px;background:#1a2c4a66;margin:12px 0}
+.created-api-key b{font-size:11px;color:#cfe0ff}
+.created-api-key code{display:block;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:#080f20;color:#a8c9ff;font-size:11px}
+.created-api-key .btn{justify-self:start}
+.admin-payout-recipient{max-width:280px;white-space:normal;overflow-wrap:anywhere;font-size:11px;color:#cbd8ef}
