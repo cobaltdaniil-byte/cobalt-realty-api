@@ -52,6 +52,39 @@ def sample_metrapi_item(**overrides):
     return item
 
 
+def test_metrapi_429_honors_retry_after_response_header(monkeypatch):
+    import pytest
+    from app.metrapi_client import MetrapiClient, MetrapiError
+
+    class RateLimitedResponse:
+        status_code = 429
+        headers = {"Retry-After": "137"}
+        text = "Too many requests"
+
+        def json(self):
+            raise ValueError("not a JSON response")
+
+    class FakeHttpClient:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, *args, **kwargs):
+            return RateLimitedResponse()
+
+    monkeypatch.setattr("app.metrapi_client.httpx.Client", FakeHttpClient)
+    with pytest.raises(MetrapiError) as error:
+        MetrapiClient("test-api-key").get("/v1/items", {"locality": "Салават"})
+
+    assert error.value.status_code == 429
+    assert error.value.retry_after == 137
+
+
 def test_metrapi_filter_mapping_searches_locality_across_all_zones():
     filters = search_filters({
         "city": "Стерлитамак",
