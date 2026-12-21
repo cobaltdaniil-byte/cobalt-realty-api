@@ -739,9 +739,12 @@
     const switchLink = isAdmin
       ? '<a href="/login">Войти как пользователь</a>'
       : '<a href="' + registerHref + '">Создать аккаунт</a>';
+    const credentialField = isAdmin
+      ? '<div class="field"><label>Логин администратора</label><input name="login" type="text" autocomplete="username" maxlength="320" placeholder="Логин или имя учётной записи" required></div>'
+      : '<div class="field"><label>E-mail</label><input name="email" type="email" autocomplete="username" maxlength="320" required></div>';
     shell('<section class="page"><div class="wrap"><div class="panel"><h1>' + title +
       '</h1><p class="muted">' + intro + '</p><form id="authForm">' +
-      '<div class="field"><label>Email</label><input name="email" type="email" autocomplete="username" required></div>' +
+      credentialField +
       '<div class="field"><label>Пароль</label><input name="password" type="password" autocomplete="current-password" required></div>' +
       '<div id="formError" class="error hidden"></div><button class="btn" type="submit">' +
       (isAdmin ? "Войти в админ-панель" : "Войти в личный кабинет") +
@@ -749,7 +752,10 @@
       '</p><p class="muted">' + (isAdmin ? "Доступ к закрытой панели." : "Новый аккаунт открывает личные ленты, сохранённый поиск и уведомления.") + '</p></div></div></section>');
     document.getElementById("authForm").onsubmit = async (event) => {
       event.preventDefault();
-      const payload = Object.fromEntries(new FormData(event.target).entries());
+      const formData = new FormData(event.target);
+      const payload = isAdmin
+        ? { login: formData.get("login"), password: formData.get("password") }
+        : Object.fromEntries(formData.entries());
       try {
         await api(isAdmin ? "/api/v1/admin/login" : "/api/v1/account/login", {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
