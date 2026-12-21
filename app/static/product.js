@@ -49,10 +49,15 @@
       Number.isInteger(buildYear) && buildYear > 2000;
   }
 
+  function photoUrl(item, index) {
+    if (!item || !item.id || !Array.isArray(item.photos) || !item.photos[index]) return "";
+    return "/media/listings/" + encodeURIComponent(item.id) + "/" + index;
+  }
+
   function card(item) {
     const p = item.property || {};
     const govSuitable = isGovSuitable(item);
-    const image = safeUrl((item.photos || [])[0]);
+    const image = photoUrl(item, 0);
     const seller = item.seller || null;
     const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
     const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
@@ -64,7 +69,7 @@
       unknown: "Не определён"
     };
     const sellerLabel = seller ? (sellerLabels[sellerType] || "Не определён") : "";
-    const photoCount = (item.photos || []).map(safeUrl).filter(Boolean).length;
+    const photoCount = (item.photos || []).filter((photo) => safeUrl(photo)).length;
     const badges = [
       sellerLabel ? '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' +
         esc(sellerLabel) + '</span>' : "",
@@ -530,7 +535,7 @@
       const govSuitabilityHtml = govSuitable
         ? '<span class="gov-eligibility-detail">Подходит под ГОС</span>'
         : "";
-      const photos = (item.photos || []).map(safeUrl).filter(Boolean);
+      const photos = (item.photos || []).map((photo, index) => photoUrl(item, index)).filter(Boolean);
       const seller = item.seller || null;
       const sellerTypeNames = {
         private_owner: "Частник",
