@@ -90,8 +90,8 @@ def _has_location(filters: dict) -> bool:
 
 def _is_disabled_city_filter(filters: dict) -> bool:
     value = str(filters.get("city") or filters.get("locality") or "").casefold().replace("ё", "е")
-    value = re.sub(r"^(?:г\\.?\\s*|город\\s+)", "", value).strip()
-    return re.sub(r"\\s+", " ", value) == "уфа"
+    value = re.sub(r"^(?:г\.?\s*|город\s+)", "", value).strip()
+    return re.sub(r"\s+", " ", value) == "уфа"
 
 
 def _ensure_search_cursors(db: Session, searches: list[SavedSearch]) -> None:
