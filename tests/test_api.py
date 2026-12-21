@@ -814,6 +814,9 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     assert '<select name="region"' in browser_bundle.text
     assert "Сохранённые поиски" in browser_bundle.text
     assert "detailMainPhoto" in browser_bundle.text
+    assert "function addressLabel(property)" in browser_bundle.text
+    assert "sellerName ||" in browser_bundle.text
+    assert "listing-card-seller" in browser_bundle.text
     luxury_css = client.get("/static/luxury.css?v=8")
     assert luxury_css.status_code == 200
     assert "floatLuxury" in luxury_css.text
@@ -1324,6 +1327,8 @@ def test_all_cities_catalogue_search_queues_only_three_selected_cities(monkeypat
     population = response.json()["catalog_population"]
     assert population["location"] == "все города"
     assert population["status"] == "pending"
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["property"]["city"] == "Стерлитамак"
 
     with TestingSessionLocal() as db:
         seeds = db.query(MetrapiCatalogSeed).all()
@@ -1419,6 +1424,89 @@ def test_only_configured_cities_are_available_and_queue_history_imports():
     assert _is_supported_city_filter({"locality": "г. Салават"}) is True
     assert _is_supported_city_filter({"city": "Ишимбай"}) is True
     assert _is_supported_city_filter({"city": "Казань"}) is False
+
+
+def test_metrapi_worker_uses_slow_shared_request_and_feed_intervals():
+    from app import worker as worker_module
+
+    assert worker_module.REQUEST_INTERVAL_SECONDS == 30.0
+    assert worker_module.METRAPI_FEED_POLL_INTERVAL_SECONDS == 600.0
+    assert worker_module.METRAPI_DELISTED_POLL_INTERVAL_SECONDS == 1800.0
+
+
+def test_new_city_feed_cursor_is_initialized_before_stale_due_feed(monkeypatch):
+    from app import worker as worker_module
+    from datetime import timedelta
+
+    with TestingSessionLocal() as db:
+        new_city = MetrapiFeedScope(
+            scope_hash="a" * 64,
+            filters={"locality": "Салават", "realty_type": ["flat", "house", "land", "commercial"]},
+            cursor=None,
+            last_polled_at=worker_module._utcnow(),
+        )
+        old_city = MetrapiFeedScope(
+            scope_hash="b" * 64,
+            filters={"locality": "Ишимбай", "realty_type": ["flat", "house", "land", "commercial"]},
+            cursor="old-cursor",
+            last_polled_at=worker_module._utcnow() - timedelta(hours=1),
+        )
+        db.add_all([new_city, old_city])
+        db.commit()
+
+        calls = []
+        def fake_api_get(session, api_client, path, params):
+            calls.append((path, dict(params)))
+            return {"items": [], "next_cursor": "live-from-now"}
+
+        monkeypatch.setattr(worker_module, "_api_get", fake_api_get)
+        assert worker_module._poll_one_feed_scope(db, object(), None) is True
+        db.expire_all()
+        refreshed = db.get(MetrapiFeedScope, "a" * 64)
+        untouched = db.get(MetrapiFeedScope, "b" * 64)
+        assert refreshed.cursor == "live-from-now"
+        assert untouched.cursor == "old-cursor"
+
+    assert calls == [("/v1/feed", {
+        "locality": "Салават",
+        "realty_type": ["flat", "house", "land", "commercial"],
+        "limit": worker_module.FEED_PAGE_LIMIT,
+    })]
+
+
+def test_feed_scope_cleanup_removes_broad_region_and_unconfigured_cities():
+    from app import worker as worker_module
+
+    with TestingSessionLocal() as db:
+        db.add_all([
+            MetrapiCatalogSeed(
+                scope_hash="r" * 64,
+                filters={"region": "Башкортостан", "realty_type": ["flat", "house", "land", "commercial"]},
+                seeded=False,
+            ),
+            MetrapiCatalogSeed(
+                scope_hash="k" * 64,
+                filters={"locality": "Казань", "realty_type": ["flat", "house", "land", "commercial"]},
+                seeded=False,
+            ),
+            MetrapiCatalogSeed(
+                scope_hash="s" * 64,
+                filters={"locality": "Салават", "realty_type": ["flat", "house", "land", "commercial"]},
+                seeded=False,
+            ),
+        ])
+        db.add_all([
+            MetrapiFeedScope(scope_hash="r" * 64, filters={"region": "Башкортостан"}),
+            MetrapiFeedScope(scope_hash="k" * 64, filters={"locality": "Казань"}),
+            MetrapiFeedScope(scope_hash="s" * 64, filters={"locality": "Салават"}),
+        ])
+        db.commit()
+
+        worker_module._ensure_feed_scopes(db, [])
+        seeds = db.query(MetrapiCatalogSeed).all()
+        feeds = db.query(MetrapiFeedScope).all()
+        assert [row.filters["locality"] for row in seeds] == ["Салават"]
+        assert [row.filters["locality"] for row in feeds] == ["Салават"]
 
 
 def test_catalogue_history_worker_prioritizes_selected_city_over_broad_region(monkeypatch):
