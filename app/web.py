@@ -1636,7 +1636,7 @@ def register_web_routes(app: FastAPI) -> None:
     def catalog_locations(db: Session = Depends(get_db)) -> dict:
         """Expose only the three selected cities; counts remain local PostgreSQL data."""
         city_rows = (
-            db.query(PropertyObject.city, func.count(PropertyObject.id))
+            db.query(PropertyObject.city, PropertyObject.region, func.count(PropertyObject.id))
             .filter(
                 PropertyObject.merged_into_id.is_(None),
                 PropertyObject.country_code == "RU",
@@ -1645,13 +1645,13 @@ def register_web_routes(app: FastAPI) -> None:
                 PropertyObject.region.isnot(None),
                 PropertyObject.region != "",
             )
-            .group_by(PropertyObject.city)
+            .group_by(PropertyObject.city, PropertyObject.region)
             .all()
         )
         city_counts = {city: 0 for city in CATALOG_CITIES}
-        for city_name, count in city_rows:
+        for city_name, region_name, count in city_rows:
             canonical = canonical_catalog_city(city_name)
-            if canonical:
+            if canonical and is_catalog_region(region_name):
                 city_counts[canonical] += int(count or 0)
         cities = [
             {"value": city_name, "region": CATALOG_REGION, "count": city_counts[city_name]}
