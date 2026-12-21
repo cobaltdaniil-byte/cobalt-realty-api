@@ -27,6 +27,7 @@ export default function Dashboard(){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
  const [message,setMessage]=useState("");
+ const [telegramLinkUrl,setTelegramLinkUrl]=useState("");
 
  const load=useCallback(async()=>{
   setBusy(true);setError("");
@@ -74,12 +75,20 @@ export default function Dashboard(){
   }catch(e){setError(e instanceof Error?e.message:"Не удалось изменить Telegram.")}
  }
  async function connectTelegram(){
-  setError("");setMessage("");
+  setError("");setMessage("");setTelegramLinkUrl("");
+  // Open the tab synchronously in the click handler so popup blockers do not
+  // discard the Telegram link after the network request completes.
+  const popup=window.open("about:blank","_blank");
+  if(popup)popup.opener=null;
   try{
    const result=await api<{url:string;expires_at:string}>("/v1/account/telegram/link-code",{method:"POST"});
-   window.open(result.url,"_blank","noopener,noreferrer");
+   setTelegramLinkUrl(result.url);
+   if(popup&&!popup.closed){popup.location.href=result.url;popup.focus();}
    setMessage("Ссылка привязки действует до "+new Date(result.expires_at).toLocaleTimeString("ru-RU")+". Откройте Telegram и нажмите Start.");
-  }catch(e){setError(e instanceof Error?e.message:"Не удалось создать ссылку подключения.")}
+  }catch(e){
+   if(popup&&!popup.closed)popup.close();
+   setError(e instanceof Error?e.message:"Не удалось создать ссылку подключения.");
+  }
  }
  async function unlinkTelegram(){
   setError("");setMessage("");
@@ -128,7 +137,7 @@ export default function Dashboard(){
    </div>
    <section className="account-section">
     <div className="account-section-head"><div><h2>Telegram-уведомления</h2><p>Новые объявления по вашим сохранённым поискам.</p></div><span className={telegram?.connected?"status-on":"status-off"}>{telegram?.connected?"Подключён":"Не подключён"}</span></div>
-    {telegram?.connected?<div className="telegram-connected"><div><b>{telegram.username?"@"+telegram.username:telegram.first_name||"Telegram"}</b><small>Подключён: {fmt(telegram.linked_at)}</small></div><div className="account-tools"><button className="btn quiet" onClick={()=>void toggleTelegram(!telegram.notifications_enabled)}>{telegram.notifications_enabled?"Выключить уведомления":"Включить уведомления"}</button><button className="btn quiet danger" onClick={unlinkTelegram}>Отключить Telegram</button></div></div>:<div className="telegram-connect"><p>Привяжите Telegram через одноразовую ссылку. Код действует 10 минут.</p><button className="btn primary" onClick={connectTelegram}>Подключить Telegram →</button></div>}
+    {telegram?.connected?<div className="telegram-connected"><div><b>{telegram.username?"@"+telegram.username:telegram.first_name||"Telegram"}</b><small>Подключён: {fmt(telegram.linked_at)}</small></div><div className="account-tools"><button className="btn quiet" onClick={()=>void toggleTelegram(!telegram.notifications_enabled)}>{telegram.notifications_enabled?"Выключить уведомления":"Включить уведомления"}</button><button className="btn quiet danger" onClick={unlinkTelegram}>Отключить Telegram</button></div></div>:<div className="telegram-connect"><p>Привяжите Telegram через одноразовую ссылку. Код действует 10 минут.</p><button className="btn primary" onClick={connectTelegram}>Подключить Telegram →</button>{telegramLinkUrl&&<a className="btn quiet" href={telegramLinkUrl} target="_blank" rel="noopener noreferrer">Открыть Telegram ↗</a>}</div>}
     <small className="account-hint">Для автоматической доставки нужна действующая подписка. Повторное включение уведомлений начинает мониторинг с момента включения. Подключение и продление подписки сейчас выполняются администратором; онлайн-оплата будет добавлена после выбора платёжного провайдера.</small>
    </section>
    <section className="account-section">

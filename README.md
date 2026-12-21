@@ -13,7 +13,7 @@ The isolated migration branch `migration/next-go-mysql-static-2026-12-21` contai
 5. Remove `ADMIN_BOOTSTRAP_TOKEN` from the server environment and restart the API service. MySQL also records completion under a locked one-time bootstrap row, so subsequent requests cannot create another first administrator. Later administrators and normal users must confirm their email before signing in.
 6. Additional administrators can be created or have their roles changed from the protected Administrators section.
 
-Administrator accounts require email verification. If SMTP is not configured at first setup, the account is still created but cannot log in until the email is sent and confirmed after SMTP is configured.
+The first bootstrap administrator is immediately email-verified because setup requires the server-only bootstrap token and can sign in before SMTP is configured. Additional administrator accounts and ordinary users must confirm their email; configure SMTP first so their verification links can be delivered.
 
 The initial-admin endpoint is disabled when `ADMIN_BOOTSTRAP_TOKEN` is absent and refuses to run after bootstrap completion. The existing production site remains unchanged by work on this branch.
 
