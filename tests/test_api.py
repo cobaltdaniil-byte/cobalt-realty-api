@@ -799,8 +799,8 @@ def test_product_account_api_key_lifecycle_and_integration_access(monkeypatch):
     home = client.get("/")
     assert home.status_code == 200
     assert "COBALT REALTY" in home.text
-    assert "/static/product.js?v=0.3.31" in home.text
-    browser_bundle = client.get("/static/product.js?v=0.3.31")
+    assert "/static/product.js?v=0.3.32" in home.text
+    browser_bundle = client.get("/static/product.js?v=0.3.32")
     assert browser_bundle.status_code == 200
     assert "Сохранить поиск" in browser_bundle.text
     assert "Показать ещё" in browser_bundle.text
@@ -961,7 +961,7 @@ def test_temporary_admin_registration_and_bootstrap_are_removed(monkeypatch):
 def test_admin_and_user_authentication_are_separate():
     assert client.get("/admin/login").status_code == 200
     assert client.get("/login").status_code == 200
-    browser_bundle = client.get("/static/product.js?v=0.3.31")
+    browser_bundle = client.get("/static/product.js?v=0.3.32")
     assert browser_bundle.status_code == 200
     assert "Вход администратора" in browser_bundle.text
     assert "Вход пользователя" in browser_bundle.text
@@ -1014,6 +1014,34 @@ def test_admin_and_user_authentication_are_separate():
         json={"email": "admin@cobaltinc.example", "password": "secure-admin-password"},
     ).status_code == 403
     assert client.get("/api/v1/admin/integrations/status").status_code == 401
+
+
+def test_admin_login_accepts_account_login_without_email_input():
+    username = "CobaltRoot"
+    password = "secure-admin-password"
+    with TestingSessionLocal() as db:
+        db.add(models.WebUser(
+            email="internal-admin@cobaltinc.example",
+            display_name=username,
+            password_hash=web_module._password_hash(password),
+            is_active=True,
+            is_admin=True,
+        ))
+        db.commit()
+
+    browser_bundle = client.get("/static/product.js?v=0.3.32")
+    assert browser_bundle.status_code == 200
+    assert "Логин администратора" in browser_bundle.text
+    assert 'name="login" type="text"' in browser_bundle.text
+
+    login = client.post(
+        "/api/v1/admin/login",
+        json={"login": "cobalTroot", "password": password},
+    )
+    assert login.status_code == 200, login.text
+    assert login.json()["admin"] is True
+    assert login.json()["user"]["is_admin"] is True
+    assert client.get("/api/v1/admin/users").status_code == 200
 
 
 def test_gov_suitability_note_only_marks_one_room_apartment_sales_after_2000():
@@ -1332,7 +1360,7 @@ def test_public_catalog_ui_has_registration_but_no_admin_login_link():
     page = client.get("/login")
     assert page.status_code == 200
     assert 'href="/admin/login"' not in page.text
-    bundle = client.get("/static/product.js?v=0.3.31")
+    bundle = client.get("/static/product.js?v=0.3.32")
     assert bundle.status_code == 200
     assert 'href="/register?next=' in bundle.text
     assert 'href="/admin/login">Вход администратора' not in bundle.text
@@ -1673,9 +1701,9 @@ def test_property_duplicate_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/properties")
     assert page.status_code == 200
     assert "Дубли объектов" in page.text
-    assert "product.js?v=0.3.31" in page.text
+    assert "product.js?v=0.3.32" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.31")
+    bundle = client.get("/static/product.js?v=0.3.32")
     assert bundle.status_code == 200
     assert "async function propertyModeration()" in bundle.text
     assert "/api/v1/moderation/properties/merge-candidates" in bundle.text
@@ -1811,9 +1839,9 @@ def test_partner_feed_moderation_browser_screen_is_routed_and_served():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
     assert "Партнёрские ленты" in page.text
-    assert "product.js?v=0.3.31" in page.text
+    assert "product.js?v=0.3.32" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.31")
+    bundle = client.get("/static/product.js?v=0.3.32")
     assert bundle.status_code == 200
     assert "async function partnerFeeds()" in bundle.text
     assert "/api/v1/moderation/feeds" in bundle.text
@@ -1958,9 +1986,9 @@ def test_partner_yrl_upload_requires_moderator_and_feed_allowlist(monkeypatch):
 def test_partner_feed_browser_has_native_yrl_file_picker():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.31" in page.text
+    assert "product.js?v=0.3.32" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.31")
+    bundle = client.get("/static/product.js?v=0.3.32")
     assert bundle.status_code == 200
     assert "feed-yrl-import" in bundle.text
     assert r'type=\"file\"' in bundle.text
@@ -2079,9 +2107,9 @@ def test_partner_yrl_preview_is_side_effect_free_and_uses_feed_allowlist(monkeyp
 def test_partner_feed_browser_has_non_destructive_yrl_preview_step():
     page = client.get("/moderation/feeds")
     assert page.status_code == 200
-    assert "product.js?v=0.3.31" in page.text
+    assert "product.js?v=0.3.32" in page.text
 
-    bundle = client.get("/static/product.js?v=0.3.31")
+    bundle = client.get("/static/product.js?v=0.3.32")
     assert bundle.status_code == 200
     assert "/runs/yrl/preview" in bundle.text
     assert "Предварительно проверить YRL" in bundle.text
