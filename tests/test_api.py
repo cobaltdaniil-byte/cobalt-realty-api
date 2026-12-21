@@ -2146,22 +2146,6 @@ def test_admin_dashboard_reports_real_database_metrics_and_luxury_shell(monkeypa
 
 
 
-def test_product_theme_uses_bright_luxury_visual_system():
-    from pathlib import Path
-
-    styles = (Path(__file__).resolve().parents[1] / "app" / "static" / "luxury.css").read_text(
-        encoding="utf-8"
-    )
-    assert "--paper:#f6f7f8" in styles
-    assert ".top{position:sticky" in styles
-    assert "background:rgba(255,255,255,.92)" in styles
-    assert ".hero-luxury{" in styles
-    assert "background:#fff" in styles
-    assert ".gov-eligibility-card-note" in styles
-    assert "background:#1b1e1a" not in styles
-    assert "linear-gradient(118deg,#171b18" not in styles
-
-
 
 def test_product_theme_matches_cobalt_blue_violet_glass_design():
     from pathlib import Path
