@@ -236,6 +236,7 @@ func(w *Worker)PollNextFeed(ctx context.Context)error{
  for _,item:=range items{
   if metrapi.String(item["event"])!="new"||!catalog.SupportedItem(item)||!catalog.MatchSavedSearch(search.Filters,item){continue}
   published:=catalog.PublishedAt(item)
+  if published!=nil&&published.Before(state.SinceAt){continue}
   
   _,err:=w.persistItem(item);if err!=nil{w.releaseFeedError(state,err);return err}
   if err:=w.enqueueDelivery(search,item,"new");err!=nil{w.releaseFeedError(state,err);return err}
