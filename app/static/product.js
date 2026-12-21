@@ -59,9 +59,14 @@
     const city = String(p.city || p.region || "").trim();
     const directAddress = [p.street, p.house_number].filter(Boolean).join(", ").trim();
     const normalize = (value) => String(value || "").toLocaleLowerCase("ru-RU")
-      .replace(/ё/g, "е").replace(/^\s*(?:г\.?\s*|город\s+)/, "").replace(/\s+/g, " ").trim();
-    let rawParts = String(p.address_raw || "").split(",").map((part) => part.trim()).filter(Boolean);
-    if (city && rawParts.length && normalize(rawParts[0]) === normalize(city)) rawParts = rawParts.slice(1);
+      .replace(/ё/g, "е")
+      .replace(/^\s*(?:г\.?\s*|город\s+)/, "")
+      .replace(/^\s*(?:республика|респ\.?\s+)/, "")
+      .replace(/\s+/g, " ").trim();
+    const cityKey = normalize(city);
+    const regionKey = normalize(p.region);
+    const rawParts = String(p.address_raw || "").split(",").map((part) => part.trim()).filter(Boolean)
+      .filter((part) => normalize(part) !== cityKey && normalize(part) !== regionKey);
     const streetLine = directAddress || rawParts.join(", ") || String(p.district || "").trim();
     return [city, streetLine].filter(Boolean).join(", ") || "Адрес не указан";
   }
