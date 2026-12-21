@@ -1021,8 +1021,8 @@ def test_admin_login_accepts_account_login_without_email_input():
     password = "secure-admin-password"
     with TestingSessionLocal() as db:
         db.add(models.WebUser(
-            email="internal-admin@cobaltinc.example",
-            display_name=username,
+            email="cobaltroot@cobaltinc.example",
+            display_name="Основной администратор",
             password_hash=web_module._password_hash(password),
             is_active=True,
             is_admin=True,
