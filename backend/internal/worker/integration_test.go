@@ -207,3 +207,68 @@ func TestExpiredFeedCursorResetsOnlyTheClaimedSearch(t *testing.T) {
  if gotFirst.Cursor!="" {t.Fatalf("expired cursor was not reset: %s",gotFirst.Cursor)}
  if gotSecond.Cursor!="cursor-202" {t.Fatalf("unrelated search cursor changed: %s",gotSecond.Cursor)}
 }
+
+func TestFilterMutationDuringPhotoUploadCancelsRemainingMessage(t *testing.T) {
+ db:=testDB(t)
+ user,search:=addActiveUser(t,db)
+ setIntegrationSecret(t,db,"telegram_bot_token","fake-bot-token")
+ var photoCalls atomic.Int32
+ var messageCalls atomic.Int32
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("Content-Type","application/json")
+  switch {
+  case strings.HasSuffix(r.URL.Path,"/sendMediaGroup"):
+   photoCalls.Add(1)
+   changed:=json.RawMessage(`{"city":"Ишимбай","property_type":"apartment","deal_type":"sale"}`)
+   if err:=db.Model(&models.SavedSearch{}).Where("id = ?",search.ID).Update("filters",changed).Error;err!=nil{
+    t.Errorf("change saved search during Telegram photo send: %v",err)
+    http.Error(w,err.Error(),http.StatusInternalServerError);return
+   }
+   _=json.NewEncoder(w).Encode(map[string]any{"ok":true,"result":[]any{map[string]any{"message_id":41}}})
+  case strings.HasSuffix(r.URL.Path,"/sendMessage"):
+   messageCalls.Add(1)
+   _=json.NewEncoder(w).Encode(map[string]any{"ok":true,"result":map[string]any{"message_id":42}})
+  default:
+   t.Errorf("unexpected Telegram method %s",r.URL.Path)
+   http.Error(w,"unexpected method",http.StatusNotFound)
+  }
+ }))
+ defer server.Close()
+
+ service:=New(db,"","https://example.invalid")
+ service.TelegramBaseURL=server.URL
+ snapshot,_:=json.Marshal(map[string]any{
+  "title":"Однокомнатная квартира",
+  "price":5200000,
+  "address":"Салават, улица Ленина",
+  "area":38.0,
+  "floor":3,
+  "year_built":2012,
+  "seller_type":"private_owner",
+  "seller_label":"Собственник",
+  "published_at":time.Now().UTC().Format(time.RFC3339),
+  "photos":[]string{"https://images.example.invalid/photo.webp"},
+  "original_url":"https://avito.example.invalid/item/42",
+  "source":"avito",
+  "property_id":42,
+ })
+ row:=models.TelegramDelivery{
+  UserID:user.ID,
+  DedupKey:"group:race-change",
+  SavedSearchID:search.ID,
+  SearchName:search.Name,
+  FiltersSnapshot:cleanFilterJSON(search.Filters),
+  NotificationsEnabledAt:*search.NotificationsEnabledAt,
+  ListingSnapshot:snapshot,
+  EventType:"new",
+  Status:"pending",
+  NextAttemptAt:time.Now().UTC(),
+ }
+ if err:=db.Create(&row).Error;err!=nil{t.Fatal(err)}
+ if err:=service.DispatchTelegram(context.Background(),1);err!=nil{t.Fatal(err)}
+ if photoCalls.Load()!=1{t.Fatalf("expected one successful photo upload, got %d",photoCalls.Load())}
+ if messageCalls.Load()!=0{t.Fatalf("text/card was sent after filters changed during upload: %d",messageCalls.Load())}
+ if err:=db.First(&row,row.ID).Error;err!=nil{t.Fatal(err)}
+ if row.Status!="cancelled"{t.Fatalf("delivery must be cancelled after filter mutation, got %s",row.Status)}
+ if !strings.Contains(row.LastError,"измен"){t.Fatalf("cancellation reason not saved: %q",row.LastError)}
+}
