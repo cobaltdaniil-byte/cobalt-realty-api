@@ -139,7 +139,7 @@ func TestReconciliationUsesPublicationDateAndQueuesOnlyMatchingDay(t *testing.T)
   page:=requests.Add(1)
   w.Header().Set("Content-Type","application/json")
   if page==1{
-   item:=map[string]any{"source":"avito","source_id":"new-1","group_id":"g-new","realty_type":"flat","deal_type":"sale","price":5200000,"locality":"Салават","address":"ул. Ленина, 1","rooms":1,"area_total":38.5,"build_year":2012,"seller_type":"собственник","published_at":now.Add(-time.Hour).Format(time.RFC3339),"photos":[]string{},"url":"https://example.invalid/new"}
+   item:=map[string]any{"source":"avito","source_id":"new-1","group_id":"g-new","realty_type":"flat","deal_type":"sale","price":5200000,"locality":"Салават","address":"ул. Ленина, 1","rooms":1,"area_total":38.5,"build_year":2012,"seller_type":"собственник","published_at":now.Add(-10*time.Minute).Format(time.RFC3339),"photos":[]string{},"url":"https://example.invalid/new"}
    _=json.NewEncoder(w).Encode(map[string]any{"items":[]any{item},"next_cursor":"page-2"});return
   }
   item:=map[string]any{"source":"avito","source_id":"old-1","group_id":"g-old","realty_type":"flat","deal_type":"sale","price":4800000,"locality":"Салават","address":"ул. Ленина, 2","rooms":1,"area_total":37.0,"build_year":2010,"seller_type":"собственник","published_at":now.Add(-30*time.Hour).Format(time.RFC3339),"photos":[]string{},"url":"https://example.invalid/old"}

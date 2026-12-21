@@ -1,6 +1,5 @@
 package httpapi
-import("crypto/hmac";"crypto/rand";"crypto/sha256";"encoding/base64";"encoding/json";"fmt";"net/mail";"net/http";"strconv";"strings";"sync";"time";"github.com/gin-gonic/gin";"github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/config";"github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models";"gorm.io/gorm"
- "gorm.io/gorm/clause")
+import("crypto/hmac";"crypto/rand";"crypto/sha256";"encoding/base64";"encoding/json";"fmt";"net/mail";"net/http";"strconv";"strings";"sync";"time";"github.com/gin-gonic/gin";"github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/config";"github.com/cobaltdaniil-byte/cobalt-realty-api/backend/internal/models";"gorm.io/gorm")
 const cookieName="cobalt_session";const sessionTTL=14*24*time.Hour
 type Server struct{db *gorm.DB;cfg config.Config;mu sync.Mutex;failed map[string][]time.Time}
 type listingDTO struct{ID uint64 `json:"id"`;Title string `json:"title"`;City string `json:"city"`;Address string `json:"address,omitempty"`;PropertyType string `json:"property_type"`;DealType string `json:"deal_type"`;Price int64 `json:"price"`;Currency string `json:"currency"`;Area *float64 `json:"area,omitempty"`;Rooms *int `json:"rooms,omitempty"`;YearBuilt *int `json:"year_built,omitempty"`;Source string `json:"source"`;SellerType string `json:"seller_type"`;Photos []string `json:"photos"`;OriginalURL string `json:"original_url,omitempty"`;Status string `json:"status"`;PriceHistory []models.ListingPriceHistory `json:"price_history,omitempty"`}

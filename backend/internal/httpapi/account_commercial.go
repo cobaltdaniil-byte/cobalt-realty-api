@@ -134,3 +134,35 @@ func(s *Server)adminSetReferralStatus(c *gin.Context){
  if err!=nil{if strings.Contains(err.Error(),"cannot be changed")||strings.Contains(err.Error(),"cannot be reversed"){c.JSON(409,gin.H{"error":"Начисление уже обработано."});return};if strings.Contains(err.Error(),"positive"){c.JSON(400,gin.H{"error":"Сумма начисления должна быть положительной."});return};c.JSON(500,gin.H{"error":"Не удалось изменить начисление."});return}
  c.JSON(200,event)
 }
+
+
+func(s *Server)adminUserLedger(c *gin.Context){
+ userID,err:=strconv.ParseUint(c.Param("id"),10,64)
+ if err!=nil{c.JSON(400,gin.H{"error":"Некорректный ID пользователя."});return}
+ var rows []models.BalanceLedgerEntry
+ if err:=s.db.Where("user_id = ?",userID).Order("created_at DESC").Limit(500).Find(&rows).Error;err!=nil{
+  c.JSON(500,gin.H{"error":"Не удалось загрузить историю баланса."});return
+ }
+ c.JSON(200,gin.H{"user_id":userID,"items":rows})
+}
+func(s *Server)adminUpdateUserActive(c *gin.Context){
+ userID,err:=strconv.ParseUint(c.Param("id"),10,64)
+ if err!=nil{c.JSON(400,gin.H{"error":"Некорректный ID пользователя."});return}
+ var body struct{Active bool `json:"active"`}
+ if c.ShouldBindJSON(&body)!=nil{c.JSON(400,gin.H{"error":"Не задано состояние пользователя."});return}
+ err=s.db.Transaction(func(tx *gorm.DB)error{
+  result:=tx.Model(&models.User{}).Where("id = ?",userID).Update("is_active",body.Active)
+  if result.Error!=nil{return result.Error}
+  if result.RowsAffected==0{return gorm.ErrRecordNotFound}
+  if !body.Active{
+   now:=time.Now().UTC()
+   return tx.Model(&models.UserSession{}).Where("user_id = ? AND revoked_at IS NULL",userID).Update("revoked_at",&now).Error
+  }
+  return nil
+ })
+ if err!=nil{
+  if err==gorm.ErrRecordNotFound{c.JSON(404,gin.H{"error":"Пользователь не найден."});return}
+  c.JSON(500,gin.H{"error":"Не удалось изменить доступ пользователя."});return
+ }
+ c.JSON(200,gin.H{"user_id":userID,"active":body.Active})
+}
