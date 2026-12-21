@@ -93,3 +93,27 @@
 .payout-form .recipient-field{grid-column:1/-1}
 .payout-form button{height:42px}
 @media(max-width:700px){.referral-link{flex-direction:column}.payout-form{grid-template-columns:1fr}.payout-form .recipient-field{grid-column:auto}}
+
+.profile-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end}
+.profile-form label{display:grid;gap:6px;color:#b9c9e6;font-size:10px;font-weight:700}
+.profile-form input,.profile-form select{height:42px;background:#080f20;color:#eaf0ff;border:1px solid #ffffff20;border-radius:9px;padding:0 10px;font-size:11px;min-width:0}
+.favorite-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.favorite-link{display:flex;justify-content:space-between;align-items:center;padding:12px;border:1px solid #ffffff17;border-radius:10px;font-size:11px}
+.favorite-link span{font-size:9px;color:#9bb5ff}
+.support-conversation{display:grid;grid-template-columns:minmax(210px,.7fr) minmax(0,1.3fr);gap:10px}
+.ticket-select{width:100%;text-align:left;color:inherit;background:#ffffff05;cursor:pointer}
+.ticket-select.active{border-color:#638dff;background:#18315b88}
+.conversation-panel{border:1px solid #ffffff17;border-radius:11px;padding:12px;min-width:0;display:grid;gap:10px}
+.conversation-panel>b{font-size:11px}
+.conversation-messages{max-height:300px;overflow:auto;display:grid;align-content:start;gap:8px}
+.conversation-message{border:1px solid #ffffff17;border-radius:9px;padding:9px;background:#ffffff05;max-width:90%}
+.conversation-message.own{justify-self:end;background:#23396688}
+.conversation-message small{font-size:8px;color:#96a7ca}
+.conversation-message p{white-space:pre-wrap;font-size:11px;line-height:1.5;margin:6px 0 0}
+.conversation-compose{display:grid;gap:8px}
+.conversation-compose textarea{min-height:70px;background:#080f20;color:#eaf0ff;border:1px solid #ffffff20;border-radius:8px;padding:10px;font:11px/1.5 inherit}
+:root[data-theme="light"]{--bg:#f4f6fb;--line:#14264b20;--text:#1b2742;--muted:#60708f}
+:root[data-theme="light"] body{background:#f4f6fb;color:#1b2742}
+:root[data-theme="light"] .account-section,:root[data-theme="light"] .account-card,:root[data-theme="light"] .panel,:root[data-theme="light"] .admin-section{background:#fff;color:#1b2742;border-color:#1a37651c}
+:root[data-theme="light"] .profile-form input,:root[data-theme="light"] .profile-form select,:root[data-theme="light"] .conversation-compose textarea{background:#f7f9fd;color:#1b2742;border-color:#1a376526}
+@media(max-width:700px){.profile-form{grid-template-columns:1fr}.favorite-links{grid-template-columns:1fr}.support-conversation{grid-template-columns:1fr}}
