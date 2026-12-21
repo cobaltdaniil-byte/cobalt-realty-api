@@ -17,6 +17,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, init_db
+from app.catalog_config import canonical_catalog_city
 from app.integration_models import (
     IntegrationSettings, MetrapiCatalogSeed, MetrapiFeedScope, MetrapiSearchCursor, RealtyWorkerState,
     TelegramDelivery, TelegramLink, TelegramLinkToken,
@@ -36,8 +37,13 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
 )
 logger = logging.getLogger("cobalt-realty-worker")
-REQUEST_INTERVAL_SECONDS = 2.2
-METRAPI_SYNC_INTERVAL_SECONDS = 180.0
+# One shared read request every 30 seconds across history imports and live feeds.
+# This is intentionally much slower than Metrapi's hard minimum of two seconds.
+REQUEST_INTERVAL_SECONDS = 30.0
+# A city's incremental feed is checked every ten minutes after its initial snapshot.
+METRAPI_FEED_POLL_INTERVAL_SECONDS = 600.0
+# Global pause after provider errors; 429 retry_after is also honored by the main loop.
+METRAPI_RETRY_GATE_SECONDS = 180.0
 SEED_PAGE_LIMIT = 50
 FEED_PAGE_LIMIT = 50
 DELISTED_PAGE_LIMIT = 50
@@ -89,10 +95,13 @@ def _has_location(filters: dict) -> bool:
     return bool(filters.get("city") or filters.get("locality") or filters.get("region"))
 
 
-def _is_disabled_city_filter(filters: dict) -> bool:
-    value = str(filters.get("city") or filters.get("locality") or "").casefold().replace("ё", "е")
-    value = re.sub(r"^(?:г\.?\s*|город\s+)", "", value).strip()
-    return re.sub(r"\s+", " ", value) == "уфа"
+def _catalog_city_filter(filters: dict) -> str | None:
+    value = filters.get("locality") or filters.get("city")
+    return canonical_catalog_city(str(value)) if value else None
+
+
+def _is_supported_city_filter(filters: dict) -> bool:
+    return _catalog_city_filter(filters) is not None
 
 
 def _ensure_search_cursors(db: Session, searches: list[SavedSearch]) -> None:
@@ -125,9 +134,8 @@ def _persist_item(db: Session, item: dict) -> bool:
     payload = item_to_listing_payload(item)
     if payload is None:
         return False
-    # Ufa has been disabled as an import direction, including when it appears
-    # inside a broader Bashkortostan feed. Keep previously imported rows intact.
-    if _is_disabled_city_filter({"city": payload.get("city")}):
+    # Only the three explicitly selected cities are imported into this private catalogue.
+    if not _is_supported_city_filter({"city": payload.get("city")}):
         return False
     try:
         request = ListingCreateRequest.model_validate(payload)
@@ -366,17 +374,13 @@ def _process_telegram_updates(db: Session, bot: TelegramBot | None) -> None:
             db.commit()
 
 
-def _search_feed_scope(filters: dict) -> dict:
-    """Return only geography parameters; personal prices/categories are matched locally."""
-    translated = search_filters(filters)
+def _search_feed_scope(filters: dict) -> dict | None:
+    """Return one allowed city geography; personal criteria are matched locally."""
+    city = _catalog_city_filter(filters)
+    if not city:
+        return None
     return {
-        **{
-            key: translated[key]
-            for key in ("city", "locality", "region")
-            if translated.get(key) not in (None, "", [])
-        },
-        # Metrapi's default catalogue omits commercial property. Keep the
-        # shared change feed explicit about all four requested product types.
+        "locality": city,
         "realty_type": ["flat", "house", "land", "commercial"],
     }
 
@@ -391,13 +395,20 @@ def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
             json.dumps(geographic, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
         desired[scope_hash] = geographic
-    # City/region backfills also need an ongoing change-feed cursor even when
-    # nobody has created a personal saved search for that geography.
+
+    # Historical city snapshots also need a live change-feed cursor. Remove any
+    # old broad-region or out-of-scope requests so they cannot consume API quota.
     for seed in db.query(MetrapiCatalogSeed).all():
-        if _is_disabled_city_filter(seed.filters or {}):
+        city = _catalog_city_filter(seed.filters or {})
+        if not city:
             db.delete(seed)
             continue
-        desired[seed.scope_hash] = dict(seed.filters or {})
+        filters = {"locality": city, "realty_type": ["flat", "house", "land", "commercial"]}
+        if seed.filters != filters:
+            seed.filters = filters
+            db.add(seed)
+        desired[seed.scope_hash] = filters
+
     existing = {row.scope_hash: row for row in db.query(MetrapiFeedScope).all()}
     for scope_hash, geographic in desired.items():
         row = existing.get(scope_hash)
@@ -417,7 +428,7 @@ def _ensure_feed_scopes(db: Session, searches: list[SavedSearch]) -> None:
 
 def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
     """Import one historical page for the oldest requested city/region catalogue scope."""
-    retry_cutoff = _utcnow() - timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS)
+    retry_cutoff = _utcnow() - timedelta(seconds=METRAPI_RETRY_GATE_SECONDS)
     candidates = (
         db.query(MetrapiCatalogSeed)
         .filter(
@@ -509,8 +520,8 @@ def _poll_one_feed_scope(
     client: MetrapiClient,
     bot: TelegramBot | None,
 ) -> bool:
-    # Each geographic feed is polled at most once every three minutes.
-    due_before = _utcnow() - timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS)
+    # Each allowed city's incremental feed is polled at most once every ten minutes.
+    due_before = _utcnow() - timedelta(seconds=METRAPI_FEED_POLL_INTERVAL_SECONDS)
     scope = (
         db.query(MetrapiFeedScope)
         .filter(
@@ -593,8 +604,8 @@ def _seed_one_search(db: Session, client: MetrapiClient, searches: list[SavedSea
         cursor = db.get(MetrapiSearchCursor, search.id)
         if cursor is None or cursor.seeded or not _has_location(cursor.filter_snapshot):
             continue
-        # Finish the one-time historical snapshot at the provider's shared
-        # 2.2-second request limit. Recurring updates use the separate feed timer.
+        # Finish the one-time snapshot at the shared 30-second global request pace.
+        # Recurring updates use the separate ten-minute city feed timer.
         params = search_filters(cursor.filter_snapshot)
         params["limit"] = SEED_PAGE_LIMIT
         params["price_history"] = 1
@@ -669,7 +680,7 @@ def _process_delisted(db: Session, client: MetrapiClient) -> bool:
     if last_poll is not None:
         if last_poll.tzinfo is None:
             last_poll = last_poll.replace(tzinfo=timezone.utc)
-        if _utcnow() - last_poll < timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS):
+        if _utcnow() - last_poll < timedelta(seconds=METRAPI_RETRY_GATE_SECONDS):
             return False
 
     # Save the attempt timestamp before the request so rate-limit errors back off.
@@ -715,7 +726,7 @@ def tick() -> None:
         searches = _active_searches(db)
         scoped_searches = [
             search for search in searches
-            if _has_location(search.filters or {}) and not _is_disabled_city_filter(search.filters or {})
+            if _has_location(search.filters or {}) and _is_supported_city_filter(search.filters or {})
         ]
         bot = TelegramBot(telegram_token, proxy) if telegram_token else None
         _process_telegram_updates(db, bot)
