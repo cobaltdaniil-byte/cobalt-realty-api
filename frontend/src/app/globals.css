@@ -47,3 +47,49 @@
 .payout-form .recipient-field{grid-column:1/-1}
 .payout-form button{height:42px}
 @media(max-width:700px){.referral-link{flex-direction:column}.payout-form{grid-template-columns:1fr}.payout-form .recipient-field{grid-column:auto}}
+
+
+.admin-page{padding:52px 0 90px}
+.admin-heading{display:flex;justify-content:space-between;align-items:end;gap:18px;margin-bottom:25px}
+.admin-heading h1{font:800 36px Manrope;margin:10px 0}
+.admin-heading p,.admin-section-head p{font-size:12px;color:#99a8c8;line-height:1.55;margin:0}
+.admin-actions,.admin-row-actions{display:flex;gap:9px;flex-wrap:wrap}
+.admin-section{border:1px solid var(--line);border-radius:18px;background:#0d162aee;padding:22px;margin-top:18px}
+.admin-section-head{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:18px}
+.admin-section-head h2{font:700 19px Manrope;margin:0 0 7px}
+.admin-section-head>b{font-size:11px;color:#9bb5ff}
+.admin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin:12px 0}
+.admin-card{min-width:0;border:1px solid #ffffff19;border-radius:13px;padding:15px;background:#ffffff05;display:flex;flex-direction:column;gap:10px}
+.admin-card h3{font:700 13px Manrope;margin:0}
+.admin-card label,.queue-lookup label{display:grid;gap:6px;color:#b9c5df;font-size:10px;font-weight:700}
+.admin-card input,.queue-lookup input,.mini-input,.wide-mini-input{height:39px;background:#080f20;color:#eaf0ff;border:1px solid #ffffff20;border-radius:8px;padding:0 10px;font-size:11px;min-width:0}
+.admin-card small{color:#8f9dbd;font-size:9px;line-height:1.45}
+.admin-card-head{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:12px}
+.status-on,.status-off{font-size:9px;padding:5px 8px;border-radius:20px}
+.status-on{color:#80e6c6;background:#14513b55}.status-off{color:#f3be8a;background:#63401d55}
+.admin-row-actions{margin:15px 0}
+.admin-json{white-space:pre-wrap;word-break:break-word;margin:0;color:#b7c8f2;font:10px/1.5 ui-monospace,monospace}
+.admin-table-wrap{overflow:auto;border:1px solid #ffffff17;border-radius:12px}
+.admin-table{width:100%;border-collapse:collapse;min-width:740px;font-size:10px}
+.admin-table th,.admin-table td{text-align:left;padding:11px 12px;border-bottom:1px solid #ffffff12;vertical-align:top}
+.admin-table th{color:#91a7d6;font-weight:700;background:#ffffff06;white-space:nowrap}
+.admin-table td{color:#cad4eb}.admin-table td b{display:block;color:#f1f4ff;font-size:11px}.admin-table td small{display:block;color:#8998b9;margin-top:4px;max-width:230px;word-break:break-word}
+.admin-error{max-width:240px;color:#ffb6c0!important;word-break:break-word}
+.queue-lookup{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin-bottom:14px}.queue-lookup label{width:min(230px,100%)}
+.btn.danger{border-color:#9c4a5a;color:#ffb2bd}
+.table-actions{display:flex;gap:6px;flex-wrap:wrap}.table-actions button,.text-button{background:#ffffff0b;border:1px solid #ffffff18;border-radius:7px;color:#b8caff;padding:6px 8px;font-size:9px;cursor:pointer}
+.mini-input{width:85px;height:29px;font-size:9px}.wide-mini-input{width:100%;margin-top:10px}
+.click-row{cursor:pointer}.click-row:hover{background:#ffffff08}
+.admin-support-grid{display:grid;grid-template-columns:1.1fr 1fr;gap:12px}
+.ticket-messages{max-height:300px;overflow:auto;display:grid;gap:8px}.ticket-message{border:1px solid #ffffff17;border-radius:9px;padding:9px}.ticket-message b{font-size:9px;color:#9bb5ff}.ticket-message p{white-space:pre-wrap;font-size:11px;margin:6px 0;color:#e3eaff}.ticket-message small{font-size:8px;color:#8493b4}
+.reply-textarea{min-height:80px;background:#080f20;color:#eaf0ff;border:1px solid #ffffff20;border-radius:8px;padding:10px;font:11px/1.5 inherit}
+@media(max-width:700px){.admin-heading{align-items:flex-start;flex-direction:column}.admin-heading h1{font-size:29px}.admin-section{padding:14px}.admin-grid,.admin-support-grid{grid-template-columns:1fr}.admin-row-actions .btn{flex:1}.queue-lookup label{width:100%}.queue-lookup .btn{flex:1}}
+
+
+.referral-link{display:flex;gap:9px}
+.referral-link input,.payout-form input,.payout-form select{min-width:0;height:42px;flex:1;background:#080f20;color:#eaf0ff;border:1px solid #ffffff20;border-radius:9px;padding:0 11px;font-size:11px}
+.payout-form{display:grid;grid-template-columns:1fr 1fr;gap:11px;align-items:end}
+.payout-form label{display:grid;gap:6px;color:#b9c9e6;font-size:10px;font-weight:700}
+.payout-form .recipient-field{grid-column:1/-1}
+.payout-form button{height:42px}
+@media(max-width:700px){.referral-link{flex-direction:column}.payout-form{grid-template-columns:1fr}.payout-form .recipient-field{grid-column:auto}}
