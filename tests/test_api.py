@@ -1024,7 +1024,7 @@ def test_gov_suitability_note_only_marks_one_room_apartment_sales_after_2000():
     assert 'gov-eligibility-detail">Подходит под ГОС' in script
     assert 'gov-eligibility-badge' not in script
     assert '.gov-eligibility-card-note' in styles
-    assert 'color:#b42318' in styles
+    assert 'color:#ff777d' in styles
 
 
 def test_catalogue_frontend_hides_results_until_registered_user_signs_in():
