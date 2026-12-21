@@ -12,7 +12,7 @@ import os
 import time
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal, init_db
@@ -25,7 +25,7 @@ from app.metrapi_client import (
     MetrapiClient, MetrapiError, item_matches_filters, item_to_listing_payload,
     search_filters, reserve_request_slot, parse_iso_datetime,
 )
-from app.models import ListingPriceHistory, SavedSearch, SellerEntity, SourceListing, WebUser
+from app.models import ListingPriceHistory, PropertyObject, SavedSearch, SellerEntity, SourceListing, WebUser
 from app.persistence import create_or_update_listing
 from app.schemas import ListingCreateRequest
 from app.secret_store import decrypt_secret
@@ -450,10 +450,26 @@ def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
         if _catalog_city_filter(candidate.filters or {}) is not None
     ]
 
-    def scope_priority(candidate: MetrapiCatalogSeed) -> tuple[int, str, str]:
+    # Give a city with no imported objects its first successful historical
+    # page before continuing already-populated catalogues. This is especially
+    # important after a provider 429: otherwise older, larger city snapshots
+    # could keep taking turns before a newly selected city gets its first page.
+    city_object_counts: dict[str, int] = {}
+    for city_name, count in (
+        db.query(PropertyObject.city, func.count(PropertyObject.id))
+        .filter(PropertyObject.merged_into_id.is_(None), PropertyObject.city.isnot(None))
+        .group_by(PropertyObject.city)
+        .all()
+    ):
+        city = _catalog_city_filter({"city": city_name})
+        if city:
+            city_object_counts[city] = city_object_counts.get(city, 0) + int(count or 0)
+
+    def scope_priority(candidate: MetrapiCatalogSeed) -> tuple[int, str, str, str]:
         filters = candidate.filters or {}
-        # A city seed always takes priority; broad regional seeds are removed
-        # before this query and cannot consume request quota.
+        city = _catalog_city_filter(filters) or ""
+        # Empty cities first; then oldest last-sync timestamp for fair paging.
+        empty_city_priority = 0 if city_object_counts.get(city, 0) == 0 else 1
         synced = candidate.last_sync_at
         if synced is None:
             synced_key = ""
@@ -461,7 +477,7 @@ def _seed_one_catalog_scope(db: Session, client: MetrapiClient) -> bool:
             synced_key = synced.replace(tzinfo=timezone.utc).isoformat()
         else:
             synced_key = synced.astimezone(timezone.utc).isoformat()
-        return 0, synced_key, candidate.scope_hash
+        return empty_city_priority, synced_key, city, candidate.scope_hash
 
     scope = min(candidates, key=scope_priority) if candidates else None
     if scope is None:
