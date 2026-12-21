@@ -221,7 +221,8 @@ func(w *Worker)releaseFeedError(state models.SavedSearchFeedState,err error){
  cursorExpired:=false
  if errors.As(err,&apiErr){if apiErr.RetryAfter>delay{delay=apiErr.RetryAfter};if apiErr.StatusCode==410{state.Cursor="";cursorExpired=true}}
  state.LastError=truncate(err.Error(),500)
- if cursorExpired{state.LastError="Metrapi cursor expired (410); only this saved search will restart from its since date"}if strings.Contains(err.Error(),"cursor expired"){state.LastError="Metrapi cursor expired (410); only this saved search will restart from its since date"};state.NextPollAt=now.Add(delay);state.LeaseOwner="";state.LeaseUntil=nil;_=w.DB.Save(&state).Error
+ if cursorExpired{state.LastError="Metrapi cursor expired (410); only this saved search will restart from its since date"}
+ state.NextPollAt=now.Add(delay);state.LeaseOwner="";state.LeaseUntil=nil;_=w.DB.Save(&state).Error
 }
 func(w *Worker)PollNextFeed(ctx context.Context)error{
  if err:=w.syncFeedStates();err!=nil{return err}
