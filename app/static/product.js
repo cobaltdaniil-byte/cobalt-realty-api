@@ -244,6 +244,11 @@
         .trim();
     }
 
+    regionSelect.innerHTML = '<option value="">Все регионы</option>' +
+      locationDirectory.regions.map((region) =>
+        '<option value="' + esc(region.value) + '">' + esc(region.value) + '</option>'
+      ).join("");
+
     function updateCityOptions() {
       const previous = citySelect.value;
       const selectedRegion = regionSelect.value;
