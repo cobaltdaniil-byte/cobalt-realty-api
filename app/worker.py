@@ -35,6 +35,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("cobalt-realty-worker")
 REQUEST_INTERVAL_SECONDS = 2.2
+METRAPI_SYNC_INTERVAL_SECONDS = 180.0
 SEED_PAGE_LIMIT = 50
 FEED_PAGE_LIMIT = 50
 DELISTED_PAGE_LIMIT = 50
@@ -400,15 +401,26 @@ def _poll_one_feed_scope(
     client: MetrapiClient,
     bot: TelegramBot | None,
 ) -> bool:
+    # Each geographic feed is polled at most once every three minutes.
+    due_before = _utcnow() - timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS)
     scope = (
         db.query(MetrapiFeedScope)
-        .filter(MetrapiFeedScope.last_error.is_(None))
+        .filter(
+            MetrapiFeedScope.last_error.is_(None),
+            (MetrapiFeedScope.last_polled_at.is_(None))
+            | (MetrapiFeedScope.last_polled_at <= due_before),
+        )
         .order_by(MetrapiFeedScope.last_polled_at.asc().nullsfirst(), MetrapiFeedScope.scope_hash.asc())
         .first()
     )
     if scope is None:
         return False
 
+    # Persist the attempt time before contacting the provider. A 429 or network
+    # failure must not make the worker retry the same cursor every few seconds.
+    scope.last_polled_at = _utcnow()
+    db.add(scope)
+    db.commit()
     filters = dict(scope.filters or {})
     if not scope.cursor:
         # Metrapi's first feed call establishes the live point and intentionally returns
@@ -541,8 +553,19 @@ def _apply_delisted_events(db: Session, events: list[dict]) -> int:
 
 
 def _process_delisted(db: Session, client: MetrapiClient) -> bool:
-    """Track removal/relisting events for source listings already present in our local database."""
+    """Track removal/relisting events no more than once every three minutes."""
     state = _get_or_create_state(db)
+    last_poll = state.last_worker_at
+    if last_poll is not None:
+        if last_poll.tzinfo is None:
+            last_poll = last_poll.replace(tzinfo=timezone.utc)
+        if _utcnow() - last_poll < timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS):
+            return False
+
+    # Save the attempt timestamp before the request so rate-limit errors back off.
+    state.last_worker_at = _utcnow()
+    db.add(state)
+    db.commit()
     if not state.delisted_cursor:
         # Process any events returned by the first page before persisting its cursor.
         response = _api_get(db, client, "/v1/feed/delisted", {"limit": DELISTED_PAGE_LIMIT})
@@ -597,6 +620,17 @@ def tick() -> None:
 
         client = MetrapiClient(api_key)
         state = _get_or_create_state(db)
+        # A provider error pauses every query, not just the cursor that received
+        # the 429. This prevents a burst of retries across all saved-search feeds.
+        if state.last_error and state.last_worker_at is not None:
+            last_error_at = state.last_worker_at
+            if last_error_at.tzinfo is None:
+                last_error_at = last_error_at.replace(tzinfo=timezone.utc)
+            if _utcnow() - last_error_at < timedelta(seconds=METRAPI_SYNC_INTERVAL_SECONDS):
+                return
+            state.last_error = None
+            db.add(state)
+            db.commit()
 
         # A single worker cycles through all geographic scopes and initial snapshots.
         # Each actual Metrapi read still passes through the one shared 2.2-second limiter.
@@ -618,7 +652,6 @@ def tick() -> None:
             state = _get_or_create_state(db)
             state.next_channel = "seed"
 
-        state.last_worker_at = _utcnow()
         db.add(state)
         db.commit()
 
@@ -635,6 +668,7 @@ def main() -> None:
             with SessionLocal() as db:
                 state = _get_or_create_state(db)
                 state.last_error = str(exc)[:500]
+                state.last_worker_at = _utcnow()
                 if exc.status_code == 410:
                     # Metrapi cursors expire. Restart feed/delisted cursors and
                     # re-seed all saved searches idempotently; initial seed never alerts.
