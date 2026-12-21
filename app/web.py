@@ -22,14 +22,11 @@ from sqlalchemy import String, cast, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.integration_models import IntegrationSettings
-from app.metrapi_client import MetrapiClient, MetrapiError, item_to_listing_payload, reserve_request_slot, search_filters
-from app.secret_store import decrypt_secret
 from app.schemas import ListingBatchRequest, ListingCreateRequest
 from app.sources.yrl import YRLFeedError, parse_yrl_feed
 
 from app.database import get_db
-from app.models import DeveloperAPIKey, DeveloperSession, ListingPriceHistory, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
+from app.models import DeveloperAPIKey, DeveloperSession, LoginAttempt, PartnerFeed, PartnerFeedIngestionRun, PropertyMergeAudit, PropertyObject, SavedSearch, SellerActivitySnapshot, SellerEntity, SourceListing, WebUser
 from app.persistence import create_or_update_listing, listing_to_dict, listing_to_public_dict, save_seller_review, seller_to_dict
 
 SESSION_COOKIE = "cobalt_session"
@@ -40,7 +37,6 @@ PASSWORD_ITERATIONS = 310_000
 LOGIN_ATTEMPT_WINDOW = timedelta(minutes=15)
 LOGIN_ATTEMPT_LIMIT = 8
 LOGIN_ATTEMPT_RETENTION = timedelta(days=1)
-_METRAPI_PREVIEW_CACHE: dict[str, tuple[float, dict]] = {}
 
 
 def _now() -> datetime:
@@ -684,109 +680,9 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a><a id="registerNav" class="nav-cta" href="/register">Регистрация</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.29"></script></body></html>"""
+<script src="/static/product.js?v=0.3.30"></script></body></html>"""
 
 
-
-
-def _load_metrapi_preview(db: Session, filters: dict, limit: int) -> dict:
-    """Load a bounded Metrapi page when the local catalogue cannot fill its first page."""
-    settings = db.get(IntegrationSettings, 1)
-    if settings is None or not settings.metrapi_key_enc:
-        return {"status": "not_configured", "message": "Ключ Metrapi ещё не настроен администратором."}
-    try:
-        api_key = decrypt_secret(settings.metrapi_key_enc)
-        params = search_filters(filters)
-        # A first-page fill should bring enough real offers to browse, even when
-        # only one local object was available. 50 is supported by trial and full keys.
-        params["limit"] = 50
-        params["price_history"] = 1
-        reserve_request_slot(db)
-        response = MetrapiClient(api_key).get("/v1/items", params)
-        records = response.get("items")
-        if not isinstance(records, list):
-            raise MetrapiError("Metrapi вернул неожиданный формат списка объявлений.")
-        imported = 0
-        for item in records:
-            if not isinstance(item, dict):
-                continue
-            try:
-                payload = item_to_listing_payload(item)
-                if payload is None:
-                    continue
-                listing = create_or_update_listing(db, ListingCreateRequest.model_validate(payload))
-                for point in (item.get("price_history") or []):
-                    if not isinstance(point, dict) or point.get("new") is None:
-                        continue
-                    try:
-                        parsed = datetime.fromisoformat(str(point.get("at")).replace("Z", "+00:00"))
-                        if parsed.tzinfo is None:
-                            parsed = parsed.replace(tzinfo=timezone.utc)
-                        price_value = float(point["new"])
-                    except (TypeError, ValueError):
-                        continue
-                    exists = db.query(ListingPriceHistory.id).filter(
-                        ListingPriceHistory.source_listing_id == listing.id,
-                        ListingPriceHistory.observed_at == parsed,
-                        ListingPriceHistory.price == price_value,
-                    ).first()
-                    if not exists:
-                        db.add(ListingPriceHistory(
-                            source_listing_id=listing.id, price=price_value, currency="RUB",
-                            observed_at=parsed, change_kind="metrapi_history",
-                        ))
-                db.commit()
-                imported += 1
-            except Exception:
-                db.rollback()
-        reported_count = response.get("count")
-        message = (
-            f"Metrapi: обработано объявлений — {imported}."
-            if imported else
-            (f"Metrapi сообщил о {reported_count} объявлениях, но ни одно не удалось добавить в каталог."
-             if reported_count else "Metrapi ответил, но по этим параметрам нет подходящих объявлений.")
-        )
-        return {
-            "status": "loaded",
-            "imported": imported,
-            "received": len(records),
-            "reported_count": reported_count,
-            "message": message,
-        }
-    except MetrapiError as exc:
-        db.rollback()
-        return {"status": "error", "message": str(exc), "retry_after": exc.retry_after}
-    except Exception:
-        db.rollback()
-        return {"status": "error", "message": "Не удалось загрузить каталог из Metrapi. Проверьте ключ и статус интеграции в админ-панели."}
-
-def _load_cached_metrapi_preview(db: Session, filters: dict, limit: int) -> dict:
-    """Avoid repeatedly spending the shared Metrapi request budget for the same search."""
-    cache_key = hashlib.sha256(
-        json.dumps(filters, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
-    ).hexdigest()
-    now = time.monotonic()
-    cached = _METRAPI_PREVIEW_CACHE.get(cache_key)
-    if cached and cached[0] > now:
-        return {**cached[1], "cached": True}
-
-    result = _load_metrapi_preview(db, filters, limit)
-    if result.get("status") == "loaded":
-        ttl = 180.0
-    elif result.get("status") == "error":
-        ttl = float(min(max(int(result.get("retry_after") or 30), 5), 24 * 60 * 60))
-    else:
-        ttl = 0.0
-    if ttl:
-        _METRAPI_PREVIEW_CACHE[cache_key] = (now + ttl, dict(result))
-    # Keep the in-process cache bounded when users search many different places.
-    if len(_METRAPI_PREVIEW_CACHE) > 500:
-        for key, (expires_at, _) in list(_METRAPI_PREVIEW_CACHE.items()):
-            if expires_at <= now:
-                _METRAPI_PREVIEW_CACHE.pop(key, None)
-        while len(_METRAPI_PREVIEW_CACHE) > 500:
-            _METRAPI_PREVIEW_CACHE.pop(next(iter(_METRAPI_PREVIEW_CACHE)))
-    return result
 
 
 def _location_key(value: str | None) -> str:
@@ -1773,31 +1669,6 @@ def register_web_routes(app: FastAPI) -> None:
             region=region, metro=metro, microdistrict=microdistrict,
             exclude_unit_prices=sort_by in {"price_asc", "price_desc"},
         )
-        metrapi_status = None
-        # Count canonical objects rather than source publications: several portals
-        # can publish the same flat, which the UI correctly displays as one card.
-        local_matches = query.with_entities(
-            func.count(func.distinct(func.coalesce(SourceListing.property_object_id, SourceListing.id)))
-        ).scalar() or 0
-        if local_matches < limit and offset == 0:
-            metrapi_filters = {
-                "city": city, "region": region,
-                "district": district, "metro": metro, "microdistrict": microdistrict,
-                "property_type": property_type, "deal_type": deal_type,
-                "min_price": min_price, "max_price": max_price,
-                "min_area": min_area, "max_area": max_area, "rooms": rooms,
-                "floor_min": floor_min, "floor_max": floor_max,
-                "floors_min": floors_min, "floors_max": floors_max,
-                "build_year_min": build_year_min, "build_year_max": build_year_max,
-                "land_area_min": land_area_min, "land_area_max": land_area_max,
-                "published_days": published_days, "source": source, "seller_type": seller_type,
-                "with_photo": with_photo, "land_status": land_status,
-                "commercial_type": commercial_type, "rent_period": rent_period,
-                "private_owner_only": private_owner_only,
-            }
-            metrapi_status = _load_cached_metrapi_preview(db, metrapi_filters, limit)
-            if metrapi_status.get("imported"):
-                db.expire_all()
         if sort_by == "price_asc":
             ordering = (SourceListing.price.asc(), SourceListing.id.asc())
         elif sort_by == "price_desc":
@@ -1822,7 +1693,8 @@ def register_web_routes(app: FastAPI) -> None:
             "items": [listing_to_public_dict(db, item) for item in items],
             "total": total, "limit": limit, "offset": offset,
             "sort_by": sort_by,
-            "metrapi": metrapi_status,
+            "source": "local_database",
+            "refresh_interval_seconds": 180,
         }
 
     @app.get("/web/listings/{listing_id}", tags=["web catalog"], dependencies=[Depends(get_current_user)])
