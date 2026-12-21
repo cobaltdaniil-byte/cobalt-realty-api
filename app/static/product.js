@@ -60,41 +60,48 @@
     const image = photoUrl(item, 0);
     const seller = item.seller || null;
     const sellerType = seller && seller.seller_type ? seller.seller_type : "unknown";
-    const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
     const sellerLabels = {
-      private_owner: "Частник",
-      agent: "Риелтор",
-      agency: "Риелтор",
+      private_owner: "Собственник",
+      agent: "Агент",
+      agency: "Агентство",
       developer: "Застройщик",
-      unknown: "Не определён"
+      unknown: "Продавец не уточнён"
     };
-    const sellerLabel = seller ? (sellerLabels[sellerType] || "Не определён") : "";
+    const sellerLabel = seller ? (sellerLabels[sellerType] || "Продавец не уточнён") : "";
+    const sellerIsConfirmed = Boolean(seller && seller.seller_type === "private_owner" && !seller.needs_review);
     const photoCount = (item.photos || []).filter((photo) => safeUrl(photo)).length;
-    const badges = [
-      sellerLabel ? '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' +
-        esc(sellerLabel) + '</span>' : "",
-      photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : "",
-      Number(item.sources_count || 0) > 1 ? '<span class="listing-badge photo-count-badge">' + Number(item.sources_count) + ' источника</span>' : ""
-    ].filter(Boolean).join("");
-    const streetAddress = [p.street, p.house_number].filter(Boolean).join(", ");
-    const address = [p.city || p.region, p.district, streetAddress].filter(Boolean).join(", ") || "Местоположение уточняется";
-    const details = [
+    const sourceCount = Number(item.sources_count || 0);
+    const transaction = item.deal_type === "rent" ? "Аренда" : "Продажа";
+    const address = [p.city || p.region, p.district].filter(Boolean).join(", ") || "Местоположение уточняется";
+    const specs = [
+      p.rooms ? p.rooms + "-комн." : "",
       p.area_total_m2 ? p.area_total_m2 + " м²" : "",
-      p.rooms ? p.rooms + " комн." : "",
-      p.floor ? p.floor + (p.floors_total ? "/" + p.floors_total : "") + " эт." : "",
-      p.year_built ? "Год постройки: " + p.year_built : ""
-    ].filter(Boolean).map(esc).join(" · ");
+      p.floor ? p.floor + (p.floors_total ? "/" + p.floors_total : "") + " этаж" : "",
+      p.year_built ? "Дом " + p.year_built + " г." : ""
+    ].filter(Boolean);
+    const published = item.source_published_at
+      ? new Date(item.source_published_at).toLocaleDateString("ru-RU")
+      : "";
     const sourceLabel = String(item.source || "Источник").toUpperCase();
-    return '<a class="card luxury-listing-card" href="/listing/' + encodeURIComponent(item.id) + '">' +
-      '<div class="cover">' + (image ? '<img loading="lazy" src="' + esc(image) + '" alt="">' : '<div class="cover-placeholder">COBALT · REALTY</div>') +
-      (badges ? '<div class="card-badges">' + badges + '</div>' : "") +
-      '<span class="cover-arrow" aria-hidden="true">↗</span></div>' +
-      '<div class="body"><div class="listing-overline"><span>' + (item.deal_type === "rent" ? "АРЕНДА" : "ПРОДАЖА") + '</span><span>' + esc(sourceLabel) + '</span></div>' +
-      '<div class="price">' + priceLabel(item) + '</div>' +
-      '<div class="title">' + esc(titleOf(item)) + '</div><div class="listing-address">' + esc(address) + '</div>' +
-      '<div class="spec">' + (details || "Характеристики уточняются") + '</div>' +
-      '<div class="listing-card-footer"><span>' + (sellerLabel ? esc(sellerLabel) : "") + '</span><span>Смотреть объект ↗</span></div>' +
-      (govSuitable ? '<div class="gov-eligibility-card-note">Подходит под ГОС</div>' : "") + '</div></a>';
+    const badges = [
+      sellerLabel ? '<span class="listing-badge ' + (sellerIsConfirmed ? "seller-confirmed" : "seller-neutral") + '">' + esc(sellerLabel) + '</span>' : "",
+      govSuitable ? '<span class="listing-badge gov-card-badge">Подходит под ГОС</span>' : "",
+      photoCount > 1 ? '<span class="listing-badge photo-count-badge">' + photoCount + ' фото</span>' : ""
+    ].filter(Boolean).join("");
+    return '<a class="listing-card luxury-listing-card" href="/listing/' + encodeURIComponent(item.id) + '">' +
+      '<div class="listing-card-media">' +
+        (image ? '<img loading="lazy" src="' + esc(image) + '" alt="Фотография объекта">' : '<div class="listing-card-placeholder"><span>Нет фотографии</span><small>COBALT REALTY</small></div>') +
+        (badges ? '<div class="card-badges">' + badges + '</div>' : "") +
+        (sourceCount > 1 ? '<span class="listing-source-count">' + sourceCount + ' площадки</span>' : "") +
+      '</div>' +
+      '<div class="listing-card-content">' +
+        '<div class="listing-card-meta"><span>' + transaction + '</span><span>' + esc(sourceLabel) + (published ? ' · ' + esc(published) : '') + '</span></div>' +
+        '<div class="listing-card-price">' + esc(priceLabel(item)) + '</div>' +
+        '<div class="listing-card-title">' + esc(titleOf(item)) + '</div>' +
+        (specs.length ? '<div class="listing-card-specs">' + specs.map((part) => '<span>' + esc(part) + '</span>').join('<i>·</i>') + '</div>' : "") +
+        '<div class="listing-card-address">' + esc(address) + '</div>' +
+        '<div class="listing-card-footer"><span>' + (sellerLabel ? esc(sellerLabel) : 'Объявление с ' + esc(sourceLabel)) + '</span><span class="listing-card-open">Подробнее <b>›</b></span></div>' +
+      '</div></a>';
   }
   function locationMap(property) {
     const rawLat = property && property.latitude;
@@ -166,15 +173,10 @@
     }
     shell(
       '<section class="hero hero-luxury"><div class="wrap">' +
-      '<div class="hero-top"><div class="hero-copy"><div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span> COBALT REALTY · INTELLIGENT PROPERTY</div>' +
-      '<h1>Недвижимость,<br><em>выбранная точно.</em></h1>' +
-      '<p>Единое пространство поиска квартир, домов, земельных участков и коммерческих объектов. Сравнивайте публикации, собирайте персональные ленты и первыми узнавайте о новых предложениях.</p>' +
-      '<div class="hero-points"><span>Единый каталог источников</span><span>История цены и объекта</span><span>Персональные уведомления</span></div></div>' +
-      '<div class="hero-visual" aria-hidden="true"><div class="hero-orbit hero-orbit-a"></div><div class="hero-orbit hero-orbit-b"></div>' +
-      '<div class="hero-visual-card"><div class="hero-visual-top"><span>PROPERTY INTELLIGENCE</span><span class="hero-live"><i></i> LIVE</span></div>' +
-      '<div class="hero-visual-line"></div><div class="hero-visual-metric">01 <span>Объекты · Источники · Возможности</span></div>' +
-      '<div class="hero-visual-bottom"><span>COBALT</span><span>REALTY COLLECTION</span></div></div></div></div>' +
-      '<p class="hero-search-label">Найдите объект. Настройте свою ленту.</p>' +
+      '<div class="catalog-intro"><div class="hero-eyebrow"><span class="hero-eyebrow-dot"></span> COBALT REALTY · КАТАЛОГ НЕДВИЖИМОСТИ</div>' +
+      '<h1>Найдите недвижимость</h1>' +
+      '<p>Квартиры, дома, земельные участки и коммерческие объекты. Сравнивайте предложения из разных источников в одном каталоге.</p></div>' +
+      '<p class="hero-search-label">Подберите объект по параметрам</p>' +
       '<form class="filter-box" id="searchForm">' +
       '<div class="filter-grid">' +
       '<label class="filter-field">Город / населённый пункт<select name="city" id="citySelect"><option value="">Все города</option></select></label>' +
@@ -215,8 +217,8 @@
       '<label class="toggle"><input name="private_owner_only" type="checkbox" value="true"><span>Только подтверждённые частные собственники</span></label>' +
       '<div class="filter-actions"><button class="btn" type="submit">Найти объекты</button><button class="btn ghost" type="button" id="saveSearch">Сохранить поиск</button><button class="btn text-btn" type="button" id="resetSearch">Сбросить</button></div></div>' +
       '<div id="searchMessage" class="notice hidden" aria-live="polite"></div></form></div></section>' +
-      '<section class="section"><div class="wrap"><div class="heading"><div><h2>Каталог недвижимости</h2>' +
-      '<div class="muted">Реальные объявления из Metrapi и история наблюдений</div></div><span class="muted" id="count">Загрузка…</span></div>' +
+      '<section class="section"><div class="wrap"><div class="heading"><div><h2>Объявления о недвижимости</h2>' +
+      '<div class="muted">Фотографии, цены и характеристики объектов из разных площадок</div></div><span class="muted" id="count">Загрузка…</span></div>' +
       '<div class="grid" id="cards"><div class="empty">Загружаем каталог…</div></div>' +
       '<div class="load-more-wrap"><button class="btn ghost hidden" id="loadMore" type="button">Показать ещё</button></div></div></section>'
     );
@@ -710,19 +712,35 @@
         '<div class="fact"><small>' + esc(fact[0]) + '</small><b>' + esc(fact[1]) + '</b></div>'
       ).join("") + '</div>';
       const locationHtml = locationMap(p);
-      shell('<section class="page"><div class="wrap"><p><a href="/">← В каталог</a></p>' +
-        '<div class="panel detail-panel"><div class="detailgrid"><div>' +
+      const detailAddress = [p.city || p.region, p.district, [p.street, p.house_number].filter(Boolean).join(", ")].filter(Boolean).join(", ");
+      const detailTransaction = item.deal_type === "rent" ? "Аренда" : "Продажа";
+      const detailPublished = item.source_published_at
+        ? " · опубликовано " + new Date(item.source_published_at).toLocaleDateString("ru-RU")
+        : "";
+      const detailSource = String(item.source || "Источник").toUpperCase();
+      const sourceAction = source
+        ? '<a class="btn source-cta" target="_blank" rel="noopener noreferrer" href="' + esc(source) + '">Перейти к объявлению <span aria-hidden="true">↗</span></a>'
+        : '<p class="notice">Ссылка на исходное объявление не передана площадкой.</p>';
+      shell('<section class="page listing-detail-page"><div class="wrap">' +
+        '<nav class="breadcrumbs"><a href="/">Каталог</a><span>›</span><span>' + esc(typeNames[p.property_type] || "Недвижимость") + '</span><span>›</span><span>' + esc(p.city || p.region || "Объявление") + '</span></nav>' +
+        '<header class="listing-detail-header"><div><div class="listing-detail-meta"><span>' + detailTransaction + '</span><span>Источник: ' + esc(detailSource) + '</span>' + (detailPublished ? '<span>' + esc(detailPublished.replace(" · ", "")) + '</span>' : '') + '</div>' +
+        '<h1 class="listing-detail-heading">' + esc(titleOf(item)) + '</h1>' +
+        (detailAddress ? '<p class="listing-detail-address">' + esc(detailAddress) + '</p>' : '') +
+        '</div>' + govSuitabilityHtml + '</header>' +
+        '<div class="detailgrid avito-detail-grid"><div class="detail-main-column">' +
         photoGallery +
-        '<h2 style="margin-top:24px">Описание</h2><p class="description-text">' + esc(item.description || "Описание не указано в источнике.") + '</p>' +
-        '</div><div><div class="muted">' + (item.deal_type === "rent" ? "Аренда" : "Продажа") + '</div>' +
-        '<h1>' + priceLabel(item) + '</h1><h2 class="listing-detail-title">' + esc(titleOf(item)) + '</h2>' +
-        '<p class="muted">' + esc([p.city, p.district, p.street, p.house_number].filter(Boolean).join(", ")) + '</p>' +
-        detailsHtml + locationHtml + sellerHtml + sourcesHtml + historyHtml +
-        (source ? '<p style="margin-top:20px"><a class="btn" target="_blank" rel="noopener noreferrer" href="' + esc(source) + '">Открыть источник</a></p>' : "") +
-        '<p class="notice">Контактные данные находятся на исходной площадке. Источник: ' + esc(item.source) + '</p>' +
+        '<section class="detail-section"><h2>Характеристики</h2>' + detailsHtml + '</section>' +
+        '<section class="detail-section"><h2>Описание</h2><p class="description-text">' + esc(item.description || "Описание не указано в источнике.") + '</p></section>' +
+        locationHtml + sourcesHtml + historyHtml +
+        '<div class="detail-source-note">Источник данных — ' + esc(detailSource) + '. Контактные данные и условия сделки уточняйте на исходной площадке.</div>' +
         '<p class="notice">Информация о продавце отображается по данным классификации; неподтверждённый статус не означает, что продавец является собственником.</p>' +
-        govSuitabilityHtml +
-        '</div></div></div></div></section>');
+        '</div><aside class="detail-aside">' +
+        '<section class="listing-price-card"><div class="price-card-kicker">Цена в объявлении</div><div class="listing-detail-price">' + esc(priceLabel(item)) + '</div>' +
+        (detailAddress ? '<div class="price-card-address">' + esc(detailAddress) + '</div>' : '') +
+        sourceAction +
+        '<p class="price-card-hint">Откроется оригинальная публикация на площадке-источнике.</p></section>' +
+        sellerHtml +
+        '</aside></div></div></section>');
       const mainPhoto = document.getElementById("detailMainPhoto");
       const counter = document.getElementById("photoCounter");
       document.querySelectorAll(".photo-thumb").forEach((button) => {
