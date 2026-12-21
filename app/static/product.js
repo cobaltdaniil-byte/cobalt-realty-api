@@ -433,12 +433,12 @@
       query.set("offset", String(append ? loaded : 0));
       const data = await api("/web/listings?" + query.toString());
       total = data.total;
+      const population = data.catalog_population;
+      const loadingHistory = population && population.status === "pending";
+      const errorHistory = population && population.status === "error";
       const html = data.items.map(card).join("");
       if (append) cards.insertAdjacentHTML("beforeend", html);
       else {
-        const population = data.catalog_population;
-        const loadingHistory = population && population.status === "pending";
-        const errorHistory = population && population.status === "error";
         const emptyTitle = loadingHistory
           ? "Загружаем объявления по направлению: " + esc(population.location)
           : "По этому запросу пока нет объявлений";
