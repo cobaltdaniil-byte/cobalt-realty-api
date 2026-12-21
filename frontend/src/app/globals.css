@@ -134,3 +134,5 @@
 @media(max-width:850px){.map-layout{grid-template-columns:1fr}.map-canvas{height:520px}}
 :root[data-theme="light"] .map-panel{background:#fff;color:#1b2742}
 :root[data-theme="light"] .map-panel input{background:#f7f9fd;color:#1b2742}
+
+.listing-bottom button{border:0;background:transparent;color:#9bb5ff;font-size:9px;cursor:pointer;padding:0}
