@@ -135,5 +135,6 @@ type TelegramDelivery struct {
 type EmailActionToken struct { TokenHash string `gorm:"primaryKey;size:64"`; UserID uint64 `gorm:"index;not null"`; Purpose string `gorm:"size:24;not null;index"`; ExpiresAt time.Time `gorm:"index;not null"`; UsedAt *time.Time; CreatedAt time.Time }
 
 func AutoMigrate(db *gorm.DB) error {
- return db.AutoMigrate(&User{},&UserSession{},&CustomerAPIKey{},&Subscription{},&PropertyObject{},&SourceListing{},&ListingPriceHistory{},&SavedSearch{},&SavedSearchFeedState{},&Favorite{},&SupportTicket{},&SupportMessage{},&ReferralProfile{},&ReferralEvent{},&BalanceLedgerEntry{},&PayoutRequest{},&IntegrationSetting{},&RealtyWorkerState{},&TelegramLink{},&TelegramLinkToken{},&TelegramUserDeliveryState{},&TelegramDelivery{},&EmailActionToken{})
+ if err:=db.AutoMigrate(&User{},&UserSession{},&CustomerAPIKey{},&Subscription{},&PropertyObject{},&SourceListing{},&ListingPriceHistory{},&SavedSearch{},&SavedSearchFeedState{},&Favorite{},&SupportTicket{},&SupportMessage{},&ReferralProfile{},&ReferralEvent{},&BalanceLedgerEntry{},&PayoutRequest{},&IntegrationSetting{},&RealtyWorkerState{},&TelegramLink{},&TelegramLinkToken{},&TelegramUserDeliveryState{},&TelegramDelivery{},&EmailActionToken{});err!=nil{return err}
+ return db.FirstOrCreate(&RealtyWorkerState{ID:1},RealtyWorkerState{ID:1}).Error
 }

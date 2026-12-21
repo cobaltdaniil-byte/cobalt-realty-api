@@ -56,6 +56,8 @@ func workerSchemaReady(db *gorm.DB)bool{
   &models.TelegramUserDeliveryState{},&models.IntegrationSetting{},&models.RealtyWorkerState{},
  }
  for _,model:=range required{if !db.Migrator().HasTable(model){return false}}
- return db.Migrator().HasColumn(&models.SavedSearchFeedState{},"ReconcileLeaseOwner")&&
-  db.Migrator().HasColumn(&models.SavedSearchFeedState{},"ReconcileLeaseUntil")
+ if !db.Migrator().HasColumn(&models.SavedSearchFeedState{},"ReconcileLeaseOwner")||
+  !db.Migrator().HasColumn(&models.SavedSearchFeedState{},"ReconcileLeaseUntil"){return false}
+ var count int64
+ return db.Model(&models.RealtyWorkerState{}).Where("id = ?",1).Count(&count).Error==nil&&count==1
 }

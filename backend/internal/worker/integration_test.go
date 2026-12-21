@@ -390,3 +390,10 @@ func TestRecordMetrapiFailurePreservesRequestSlot(t *testing.T) {
  if got.LastError!="Metrapi rate limit (429)"{t.Fatalf("provider error was not saved: %q",got.LastError)}
 }
 
+
+func TestAutoMigrateSeedsSharedWorkerState(t *testing.T) {
+ db:=testDB(t)
+ var rows int64
+ if err:=db.Model(&models.RealtyWorkerState{}).Where("id = ?",1).Count(&rows).Error;err!=nil{t.Fatal(err)}
+ if rows!=1{t.Fatalf("expected the shared rate-limit state row to be seeded before workers start, got %d",rows)}
+}
