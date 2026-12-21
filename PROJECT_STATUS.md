@@ -440,3 +440,29 @@ This is a separate migration track. It does not replace the legacy Python/FastAP
 ### Exact next step
 
 The application code on this branch is CI-validated and ready for an isolated staging deployment. Before any staging test, configure the separate host, TLS, MySQL volume, integration credentials and an authorised real source. A production release still requires data migration, legal/security review, backup/restore and rollback rehearsal, plus explicit cutover approval. Keep the existing live deployment unchanged.
+
+
+## Metrapi quota protection and VDS deployment checkpoint — 2026-12-21
+
+- **Code commit:** `57f5b170336bb586e4e3423274c9049b9d1fc1be` — shared Metrapi pacing and daily budget.
+- **Test-only follow-up:** `387b14de88e6d98976ab64ced42e30833ebcf1e7` — integration tests use the provider's 2.2-second minimum rather than waiting through the production daily budget.
+- **GitHub Actions run 50816176018:** completed successfully. Frontend typecheck/build and backend tests, vet and API/worker builds passed.
+
+### Metrapi safety
+
+- `METRAPI_DAILY_REQUEST_BUDGET=500` is the conservative default for the combined feed and reconciliation workers.
+- The worker derives a global request interval from the daily budget: with 500/day, at least 172.8 seconds between requests. The provider minimum of 2.2 seconds always remains in force.
+- The shared pacing timestamp is stored in MySQL under a row lock, so the feed and reconciliation containers cannot each spend a separate allowance.
+- The hard cap applies to all attempts, including 429 responses, because the request slot is reserved before sending the request.
+- Before enabling the production key, verify the exact quota in the Metrapi account and lower `METRAPI_DAILY_REQUEST_BUDGET` in the VDS `.env` if the account allows fewer than 500 calls per day. The account-specific quota cannot be inferred from the API key name or from this repository.
+
+### VDS deployment status
+
+- **Not deployed to the VDS.** The connected GitHub integration can update code and inspect Actions but cannot open an SSH session, read secret values, or execute remote VDS commands.
+- No SSH deployment workflow exists in this repository yet. The available Render integration deploys to Render, not to the user's VDS; it was not used as a substitute.
+- Existing `main`, the previous test/production site, DNS and databases were not changed.
+- A safe VDS rollout must use a separate directory and MySQL volume, a dedicated HTTPS hostname (not the existing `avito.cobaltinc.ru` site), and a GitHub Actions SSH deployment using repository secrets. Do not copy production data or activate Metrapi until the actual plan quota is set.
+
+### Exact next step
+
+Set up the GitHub Actions SSH deployment bridge with the existing VDS host/user/private-key secret names and a free HTTPS staging hostname. Never paste private-key or API-key values into chat. Only after the SSH bridge is confirmed should the isolated Compose stack be installed and its HTTPS health check verified.
