@@ -464,43 +464,82 @@ def _saved_search_item(item: SavedSearch) -> dict:
     }
 
 
+def _known_catalog_backfill_regions(db: Session) -> list[str]:
+    """Return each distinct Russian region represented in the catalogue directory."""
+    rows = (
+        db.query(PropertyObject.region, func.count(PropertyObject.id))
+        .filter(
+            PropertyObject.merged_into_id.is_(None),
+            PropertyObject.country_code == "RU",
+            PropertyObject.region.isnot(None),
+            PropertyObject.region != "",
+        )
+        .group_by(PropertyObject.region)
+        .all()
+    )
+    canonical: dict[str, tuple[str, int]] = {}
+    for region_name, count in rows:
+        key = _location_key(region_name)
+        if not key:
+            continue
+        previous = canonical.get(key)
+        if previous is None or int(count or 0) > previous[1]:
+            canonical[key] = (region_name, int(count or 0))
+    # The catalogue's initial market is Bashkortostan. Keep a useful default
+    # even before the first listing has been imported into PostgreSQL.
+    if not canonical:
+        return ["Башкортостан"]
+    return sorted((entry[0] for entry in canonical.values()), key=str.casefold)
+
+
 def _queue_catalog_backfill(db: Session, city: str | None, region: str | None) -> dict | None:
-    """Queue an all-types historical import for the selected city/region; never calls Metrapi here."""
+    """Queue all-types historical imports; an unfiltered 'all cities' view covers known regions."""
     locality = (city or "").strip()
     region_name = (region or "").strip()
     if locality and _location_key(locality) == "уфа":
         # Ufa is intentionally disabled as a catalogue-import direction.
         # Existing records remain stored and are not deleted.
         return None
+
+    all_regions = not locality and not region_name
     if locality:
-        filters = {"locality": locality, "realty_type": ["flat", "house", "land", "commercial"]}
-        label = locality
+        scopes = [("locality", locality, locality)]
     elif region_name:
-        filters = {"region": region_name, "realty_type": ["flat", "house", "land", "commercial"]}
-        label = region_name
+        scopes = [("region", region_name, region_name)]
     else:
-        return None
+        scopes = [("region", item, item) for item in _known_catalog_backfill_regions(db)]
 
-    scope_hash = hashlib.sha256(
-        json.dumps(filters, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-    seed = db.get(MetrapiCatalogSeed, scope_hash)
-    if seed is None:
-        seed = MetrapiCatalogSeed(scope_hash=scope_hash, filters=filters, seeded=False)
-        db.add(seed)
+    results = []
+    for filter_name, value, label in scopes:
+        filters = {filter_name: value, "realty_type": ["flat", "house", "land", "commercial"]}
+        scope_hash = hashlib.sha256(
+            json.dumps(filters, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        seed = db.get(MetrapiCatalogSeed, scope_hash)
+        if seed is None:
+            seed = MetrapiCatalogSeed(scope_hash=scope_hash, filters=filters, seeded=False)
+            db.add(seed)
 
-    # The same geographic scope also receives ongoing change-feed updates after
-    # its initial historical snapshot has been paginated into PostgreSQL.
-    feed = db.get(MetrapiFeedScope, scope_hash)
-    if feed is None:
-        db.add(MetrapiFeedScope(scope_hash=scope_hash, filters=filters))
+        # The same geographic scope also receives ongoing change-feed updates after
+        # its initial historical snapshot has been paginated into PostgreSQL.
+        feed = db.get(MetrapiFeedScope, scope_hash)
+        if feed is None:
+            db.add(MetrapiFeedScope(scope_hash=scope_hash, filters=filters))
+        results.append({
+            "location": label,
+            "status": "error" if seed.last_error else ("complete" if seed.seeded else "pending"),
+            "last_error": seed.last_error,
+        })
 
     db.commit()
-    db.refresh(seed)
+    if not all_regions:
+        return results[0]
+    pending = any(item["status"] == "pending" for item in results)
+    errors = [item["last_error"] for item in results if item["last_error"]]
     return {
-        "location": label,
-        "status": "error" if seed.last_error else ("complete" if seed.seeded else "pending"),
-        "last_error": seed.last_error,
+        "location": "все города",
+        "status": "pending" if pending else ("error" if errors else "complete"),
+        "last_error": errors[0] if errors else None,
     }
 
 
@@ -736,7 +775,7 @@ h2{margin:0;font-size:26px;letter-spacing:-.7px}.muted{color:var(--muted)}.grid{
 <body><header class="top"><nav class="nav"><a class="brand" href="/"><span class="mark">C</span>COBALT REALTY</a>
 <div class="links"><a href="/">Каталог</a><a href="/docs">API</a><a href="/dashboard">Кабинет</a><a href="/moderation">Модерация</a><a href="/moderation/properties">Дубли объектов</a><a href="/moderation/feeds">Партнёрские ленты</a><a id="auth" class="navbtn" href="/login">Войти</a><a id="registerNav" class="nav-cta" href="/register">Регистрация</a></div></nav></header>
 <main id="root"></main><footer class="footer"><div class="wrap">© Cobalt Realty · Каталог недвижимости и API для интеграций</div></footer>
-<script src="/static/product.js?v=0.3.33"></script></body></html>"""
+<script src="/static/product.js?v=0.3.34"></script></body></html>"""
 
 
 
