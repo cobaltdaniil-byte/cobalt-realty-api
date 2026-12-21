@@ -372,7 +372,7 @@ func TestOldDeliveryIsInvalidAfterNotificationsAreDisabledAndEnabledAgain(t *tes
 
 func TestRecordMetrapiFailurePreservesRequestSlot(t *testing.T) {
  db:=testDB(t)
- sentAt:=time.Now().UTC().Truncate(time.Microsecond)
+ sentAt:=time.Now().UTC().Truncate(time.Second)
  state:=models.RealtyWorkerState{ID:1,LastMetrapiRequestAt:&sentAt}
  if err:=db.Create(&state).Error;err!=nil{t.Fatal(err)}
  service:=New(db,"","")
