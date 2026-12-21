@@ -458,6 +458,7 @@
     form.elements.namedItem("property_type").addEventListener("change", updateDealOptions);
     document.getElementById("resetSearch").addEventListener("click", () => {
       form.reset();
+      updateCityOptions();
       updateDealOptions();
       const filters = readForm();
       setUrl(filters, false);
